@@ -233,13 +233,12 @@ impl Model {
             let td = &s.types[old];
             let order = state_order(&td.states);
             let mut states = Vec::with_capacity(order.len());
+            let mut num = alloc::vec![None; td.states.len()];
+            for (n, &st) in order.iter().enumerate() {
+                num[st] = Some(n as u32);
+            }
             for &st in &order {
-                let new_state = |n: u32| {
-                    order
-                        .iter()
-                        .position(|&o| o == n as usize)
-                        .expect("reachable") as u32
-                };
+                let new_state = |n: u32| num[n as usize].expect("reachable");
                 let prods = td.states[st]
                     .iter()
                     .map(|p| {
@@ -797,20 +796,26 @@ fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
         }
     };
     let first = if nattr > 0 { Node::A(0) } else { Node::C(0) };
+    let slot = |n: Node| match n {
+        Node::A(i) => i,
+        Node::C(j) => nattr + j,
+    };
+    // The number of each node, by slot: a schema can have many states.
+    let mut num = alloc::vec![None; nattr + s.content.len()];
+    num[slot(first)] = Some(0);
     let mut order = alloc::vec![first];
     let mut i = 0;
     while i < order.len() {
-        for (_, to) in prods(order[i]) {
-            if let Some(to) = to {
-                if !order.contains(&to) {
-                    order.push(to);
-                }
+        for to in prods(order[i]).into_iter().filter_map(|(_, to)| to) {
+            let n = &mut num[slot(to)];
+            if n.is_none() {
+                *n = Some(order.len() as u32);
+                order.push(to);
             }
         }
         i += 1;
     }
-    let num =
-        |n: Node| order.iter().position(|&x| x == n).expect("ordered") as u32;
+    let num = |n: Node| num[slot(n)].expect("ordered");
     Ok(order
         .iter()
         .map(|&n| {
@@ -2300,6 +2305,26 @@ mod tests {
     use super::*;
 
     include!("../../tests/support/cases.rs");
+
+    /// A short schema can have thousands of states, so finding a state's
+    /// number must not search a list.
+    #[cfg(feature = "xsd")]
+    #[test]
+    fn many_states_round_trip() {
+        let xsd = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="r"><xs:complexType>
+            <xs:sequence minOccurs="60" maxOccurs="60">
+              <xs:sequence maxOccurs="74">
+                <xs:element name="b"/><xs:element name="c" minOccurs="0"/>
+              </xs:sequence>
+              <xs:element name="d"/>
+            </xs:sequence>
+          </xs:complexType></xs:element>
+        </xs:schema>"#;
+        let set = GrammarSet::from_xsd(xsd).unwrap();
+        let again = GrammarSet::from_exig(&set.to_exig().unwrap()).unwrap();
+        assert_eq!(set.digest().unwrap(), again.digest().unwrap());
+    }
 
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {
         let grammar = exig_grammars().unwrap();
