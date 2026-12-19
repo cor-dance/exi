@@ -71,7 +71,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
 | `src/strings.rs`, `src/strings/hash.rs`, `src/tables.rs` | Global string pool and per-stream string tables |
 | `src/lexical.rs` | Lexical forms of typed values |
-| `src/xml/` | The XML 1.0 text reader and writer (libexi has its own parser on purpose); `whole.rs` reads whole documents in one loop for the DOM and `visit`; `scan.rs` holds the SSE2/SWAR byte scanners |
+| `src/xml/` | XML 1.0 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD compiler (feature `xsd`) |
 | `src/html/` | HTML pipeline and the XHTML5 profile (features `html`, `html5ever`, `xhtml5`) |
 | `src/dom/` | Layer 2 document tree (feature `dom`). `mod.rs` holds the document; `node.rs` ids; `create.rs`, `edit.rs`, `content.rs`, `copy.rs`, `adopt.rs`, `names.rs`, `attr.rs`, `tree.rs`, `path.rs` operations; `ns.rs` and `repair.rs` namespaces; `builder.rs`, `insert.rs`, `events.rs`, `io.rs`, `options.rs` input and output; `parse.rs` XML text straight into a tree |

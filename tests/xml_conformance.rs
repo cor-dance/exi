@@ -479,3 +479,24 @@ fn split_markup_reads_as_whole() {
         }
     }
 }
+
+#[test]
+fn escaping_depends_on_where_the_value_is_written() -> exi::Result<()> {
+    use exi::EventSink;
+    use exi::xml::{XmlWriter, XmlWriterConfig};
+
+    let value = "<&>\"\t\n\r";
+    let mut w = XmlWriter::new(Vec::new(), XmlWriterConfig::new());
+    w.start_element("r")?;
+    w.attribute("a", value)?;
+    w.text(value)?;
+    w.end_element()?;
+    w.end_document()?;
+    let bytes = w.into_sink();
+    assert_eq!(
+        bytes,
+        b"<r a=\"&lt;&amp;>&quot;&#9;&#10;&#13;\">&lt;&amp;&gt;\"\t\n&#13;</r>"
+    );
+    assert_eq!(events(&bytes, 1)?, events(&bytes, bytes.len())?);
+    Ok(())
+}

@@ -28,3 +28,26 @@ pub(crate) mod whole;
 
 pub use reader::{EntityPolicy, StartTag, XmlConfig, XmlReader};
 pub use writer::{PrefixPolicy, XmlWriter, XmlWriterConfig};
+
+use crate::{Error, ErrorKind};
+
+pub(crate) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+pub(crate) const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+
+fn xml_err(detail: &'static str) -> Error {
+    Error::new(ErrorKind::Xml, detail)
+}
+
+fn lookup_ns<'a, S: AsRef<str>>(
+    ns: &'a [(S, S)],
+    prefix: &str,
+) -> Option<&'a str> {
+    if prefix == "xml" {
+        return Some(XML_NS);
+    }
+    match ns.iter().rev().find(|(p, _)| p.as_ref() == prefix) {
+        Some((_, u)) => Some(u.as_ref()),
+        None if prefix.is_empty() => Some(""),
+        None => None,
+    }
+}

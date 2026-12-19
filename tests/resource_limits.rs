@@ -63,6 +63,20 @@ cases!(xml_limit;
     zero_depth(b"<a/>", Limits::new().max_depth(0), false),
 );
 
+#[cfg(feature = "xml")]
+#[test]
+fn entity_limits_in_attributes_and_content() {
+    let dtd = "<!DOCTYPE a [<!ENTITY x 'ab'><!ENTITY y '&x;'>]>";
+    for element in ["<a v='&y;'/>", "<a>&y;</a>"] {
+        let doc = format!("{dtd}{element}");
+        xml_limit(doc.as_bytes(), Limits::new().max_entity_depth(2), true);
+        xml_limit(doc.as_bytes(), Limits::new().max_entity_depth(1), false);
+    }
+    let doc = format!("{dtd}<a v='&x;'>&x;</a>");
+    xml_limit(doc.as_bytes(), Limits::new().max_expanded_bytes(4), true);
+    xml_limit(doc.as_bytes(), Limits::new().max_expanded_bytes(3), false);
+}
+
 fn exi_limit(limits: Limits, detail: &str) {
     use exi::{
         Coding, EventSink, Header, Options, Reader, ReaderConfig, Writer,

@@ -57,11 +57,9 @@ use crate::stream::EventSink;
 use crate::xml::chars::{is_char, is_name, is_ncname, is_pubid_char};
 use crate::{Error, ErrorKind, Result};
 
-const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+mod tag;
 
-fn xml_err(detail: &'static str) -> Error {
-    Error::new(ErrorKind::Xml, detail)
-}
+use super::{XML_NS, lookup_ns, xml_err};
 
 fn state(detail: &'static str) -> Error {
     Error::new(ErrorKind::State, detail)
@@ -398,7 +396,7 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                     return self.put(text);
                 }
                 let mut out = String::with_capacity(text.len());
-                escape_text(&mut out, text);
+                escape(&mut out, text, Escape::Text);
                 self.put(&out)
             }
             Event::Comment(c) => {
@@ -475,48 +473,11 @@ impl<S: Sink> EventSink for XmlWriter<S> {
     }
 }
 
-fn escape_text(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '\r' => out.push_str("&#13;"),
-            c => out.push(c),
-        }
-    }
-}
-
-fn escape_attr(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '"' => out.push_str("&quot;"),
-            '\t' => out.push_str("&#9;"),
-            '\n' => out.push_str("&#10;"),
-            '\r' => out.push_str("&#13;"),
-            c => out.push(c),
-        }
-    }
-}
-
 impl<S: Sink> XmlWriter<S> {
     /// The sink, for the C API's accumulating writer.
     #[cfg(feature = "capi")]
     pub(crate) fn sink_mut(&mut self) -> &mut S {
         &mut self.sink
-    }
-
-    fn lookup(&self, prefix: &str) -> Option<&str> {
-        if prefix == "xml" {
-            return Some(XML_NS);
-        }
-        match self.bindings.iter().rev().find(|(p, _)| p == prefix) {
-            Some((_, u)) => Some(u),
-            None if prefix.is_empty() => Some(""),
-            None => None,
-        }
     }
 
     fn put(&mut self, s: &str) -> Result<()> {
@@ -536,126 +497,6 @@ impl<S: Sink> XmlWriter<S> {
         Ok(())
     }
 
-    /// Writes the buffered start tag, ending it with `>` or, when
-    /// `empty`, `/>`.
-    fn close_tag(&mut self, empty: bool) -> Result<()> {
-        let Some(tag) = self.open.take() else { return Ok(()) };
-        let mark = self.bindings.len();
-        let from_events = self.cfg.prefixes == PrefixPolicy::FromEvents;
-        self.bindings.extend(tag.ns);
-        // The element's name.
-        let uri = &*tag.name.uri;
-        let mut ename = None;
-        if from_events {
-            let p = tag.name.prefix.as_deref().unwrap_or("");
-            if self.lookup(p) == Some(uri) {
-                ename = Some(if p.is_empty() {
-                    tag.name.local.to_string()
-                } else {
-                    format!("{p}:{}", tag.name.local)
-                });
-            }
-        }
-        let ename = match ename {
-            Some(n) => n,
-            None => {
-                if uri == XML_NS {
-                    format!("xml:{}", tag.name.local)
-                } else {
-                    if self.lookup("") != Some(uri) {
-                        self.bindings.push((String::new(), uri.into()));
-                    }
-                    tag.name.local.to_string()
-                }
-            }
-        };
-        let prefixes: Vec<_> = tag
-            .attrs
-            .iter()
-            .map(|(name, _)| self.attribute_prefix(name, from_events))
-            .collect();
-        let mut out = String::new();
-        out.push('<');
-        out.push_str(&ename);
-        for (p, u) in &self.bindings[mark..] {
-            if p.is_empty() {
-                out.push_str(" xmlns=\"");
-            } else {
-                out.push_str(" xmlns:");
-                out.push_str(p);
-                out.push_str("=\"");
-            }
-            escape_attr(&mut out, u);
-            out.push('"');
-        }
-        for ((name, value), prefix) in tag.attrs.iter().zip(prefixes) {
-            out.push(' ');
-            if let Some(i) = prefix {
-                out.push_str(&self.bindings[i].0);
-                out.push(':');
-            } else if &*name.uri == XML_NS {
-                out.push_str("xml:");
-            }
-            out.push_str(&name.local);
-            out.push_str("=\"");
-            escape_attr(&mut out, value);
-            out.push('"');
-        }
-        if empty {
-            out.push_str("/>");
-            self.bindings.truncate(mark);
-        } else {
-            out.push('>');
-            self.stack.push((ename, mark));
-        }
-        self.put(&out)
-    }
-
-    fn attribute_prefix(
-        &mut self,
-        name: &OwnedName,
-        from_events: bool,
-    ) -> Option<usize> {
-        let uri = &*name.uri;
-        if uri.is_empty() || uri == XML_NS {
-            return None;
-        }
-        let own = name.prefix.as_deref().filter(|p| !p.is_empty());
-        if from_events {
-            if let Some(p) = own.filter(|p| *p != "xml") {
-                if let Some(i) =
-                    self.bindings.iter().rposition(|(prefix, _)| prefix == p)
-                {
-                    if self.bindings[i].1 == uri {
-                        return Some(i);
-                    }
-                }
-            }
-        }
-        if let Some(i) = self
-            .bindings
-            .iter()
-            .rposition(|(p, _)| !p.is_empty() && self.lookup(p) == Some(uri))
-        {
-            return Some(i);
-        }
-        let prefix = match own {
-            Some(p) if p != "xmlns" && self.lookup(p).is_none() => p.into(),
-            _ => {
-                let mut k = 1;
-                loop {
-                    let p = format!("ns{k}");
-                    if self.lookup(&p).is_none() {
-                        break p;
-                    }
-                    k += 1;
-                }
-            }
-        };
-        self.bindings.push((prefix, uri.into()));
-        Some(self.bindings.len() - 1)
-    }
-
     fn end_doc(&mut self) -> Result<()> {
         self.begin()?;
         if self.open.is_some() || !self.stack.is_empty() {
@@ -663,5 +504,26 @@ impl<S: Sink> XmlWriter<S> {
         }
         self.done = true;
         Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Escape {
+    Text,
+    Attribute,
+}
+
+fn escape(out: &mut String, s: &str, context: Escape) {
+    for c in s.chars() {
+        match (context, c) {
+            (_, '&') => out.push_str("&amp;"),
+            (_, '<') => out.push_str("&lt;"),
+            (_, '\r') => out.push_str("&#13;"),
+            (Escape::Text, '>') => out.push_str("&gt;"),
+            (Escape::Attribute, '"') => out.push_str("&quot;"),
+            (Escape::Attribute, '\t') => out.push_str("&#9;"),
+            (Escape::Attribute, '\n') => out.push_str("&#10;"),
+            _ => out.push(c),
+        }
     }
 }
