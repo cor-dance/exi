@@ -77,7 +77,12 @@ impl BodyInput<'_> {
 
 impl<'g, const N: usize> Reader<'g, N> {
     fn read_header(&mut self) -> Result<Option<()>> {
-        let Some((n, final_input)) = self.limit() else { return Ok(None) };
+        let Some((n, final_input)) = self.limit() else {
+            // A frame is held whole until `end_frame`.
+            self.check_spill()?;
+            self.spill_if_full();
+            return Ok(None);
+        };
         let (a, b) = input_view(&self.ring, &self.spill, self.spilling, n);
         let Some(h) = parse_header_split(a, b, &self.cfg.limits)? else {
             if final_input {
@@ -148,7 +153,10 @@ impl<'g, const N: usize> Reader<'g, N> {
         let (first, second, final_input) = if let Some(bytes) = inflated {
             (bytes, &[][..], true)
         } else {
-            let Some((n, end)) = self.limit() else { return Ok(None) };
+            let Some((n, end)) = self.limit() else {
+                self.spill_if_full();
+                return Ok(None);
+            };
             let (a, b) = input_view(&self.ring, &self.spill, self.spilling, n);
             (a, b, end)
         };
@@ -175,12 +183,7 @@ impl<'g, const N: usize> Reader<'g, N> {
     /// Decodes one body event into `self.dec`; `None` when more input
     /// is needed.
     fn read_event(&mut self) -> Result<Option<()>> {
-        if self.spilling && self.spill.len() > self.spill_cap() {
-            return Err(err(
-                ErrorKind::Limit,
-                "one event is larger than the limits allow",
-            ));
-        }
+        self.check_spill()?;
         let frames = self.cfg.sequence == Sequence::Frames;
         let sess = self.sess.as_ref().ok_or_else(|| {
             err(ErrorKind::Internal, "body without a session")

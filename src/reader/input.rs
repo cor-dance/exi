@@ -12,8 +12,10 @@
 use alloc::vec::Vec;
 
 use super::{Reader, Sequence};
+use crate::engine::err;
 use crate::error::Position;
 use crate::input::InputRing;
+use crate::{ErrorKind, Result};
 
 /// Input that did not fit the ring: a buffer read from `pos`. Taking
 /// octets from the front moves `pos`; the buffer is compacted only when
@@ -310,6 +312,16 @@ impl<'g, const N: usize> Reader<'g, N> {
         if self.ring.free() == 0 {
             self.spill_now();
         }
+    }
+
+    pub(super) fn check_spill(&self) -> Result<()> {
+        if self.spilling && self.spill.len() > self.spill_cap() {
+            return Err(err(
+                ErrorKind::Limit,
+                "one event is larger than the limits allow",
+            ));
+        }
+        Ok(())
     }
 
     /// Ring full while an event is incomplete: move the input to the

@@ -10,6 +10,7 @@
 //
 //! A type grammar as attribute uses, wildcards and content states.
 
+use super::walk::Numbered;
 use super::*;
 
 fn is_at(p: &Prod) -> bool {
@@ -39,7 +40,7 @@ impl Shape {
 /// The states of a shape, numbered breadth-first from state 0 (the
 /// schema's rules for attribute states).
 pub(super) fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy)]
     pub(super) enum Node {
         A(usize),
         C(usize),
@@ -98,24 +99,30 @@ pub(super) fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
         }
     };
     let first = if nattr > 0 { Node::A(0) } else { Node::C(0) };
-    let mut order = alloc::vec![first];
+    // Attribute states, then content states: a schema can have many.
+    let slot = |n: Node| match n {
+        Node::A(i) => i,
+        Node::C(j) => nattr + j,
+    };
+    let node =
+        |i: usize| if i < nattr { Node::A(i) } else { Node::C(i - nattr) };
+    let mut order = Numbered::new(nattr + s.content.len());
+    order.add(slot(first));
     let mut i = 0;
-    while i < order.len() {
-        for (_, to) in prods(order[i]) {
+    while i < order.order.len() {
+        for (_, to) in prods(node(order.order[i])) {
             if let Some(to) = to {
-                if !order.contains(&to) {
-                    order.push(to);
-                }
+                order.add(slot(to));
             }
         }
         i += 1;
     }
-    let num =
-        |n: Node| order.iter().position(|&x| x == n).expect("ordered") as u32;
+    let num = |n: Node| order.get(slot(n) as u32);
     Ok(order
+        .order
         .iter()
-        .map(|&n| {
-            prods(n)
+        .map(|&i| {
+            prods(node(i))
                 .into_iter()
                 .map(|(p, to)| match to {
                     Some(to) => p.map_next(|_| num(to)),

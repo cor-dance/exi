@@ -15,9 +15,9 @@ use exi::grammar::GrammarSet;
 use exi::grammar::informed::{IntegerRep, Prod, Representation};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::{
-    Coding, Doctype, ErrorKind, Event, EventSink, Header, NsDecl, Options,
-    OwnedEvent, OwnedName, OwnedValue, Preserve, Reader, ReaderConfig,
-    Sequence, Status, Step, Value, Writer, WriterConfig,
+    Coding, Doctype, ErrorKind, Event, EventSink, Header, Limits, NsDecl,
+    Options, OwnedEvent, OwnedName, OwnedValue, Preserve, Reader,
+    ReaderConfig, Sequence, Status, Step, Value, Writer, WriterConfig,
 };
 
 fn read_all<const N: usize>(
@@ -270,6 +270,62 @@ fn schema_informed_non_strict_and_slice_sink() {
     })()
     .unwrap_err();
     assert_eq!(err.kind(), ErrorKind::BufferFull);
+}
+
+/// A frame larger than the reader's buffer is held until it ends, up
+/// to the size limit of one event.
+#[test]
+fn frames_larger_than_the_buffer() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .fragment(true)
+        .build()
+        .unwrap();
+    let cfg = WriterConfig::new(opts, &grammars).sequence(Sequence::Frames);
+    let mut w = Writer::new(Vec::new(), cfg).unwrap();
+    let cfg = ReaderConfig::new(&grammars).sequence(Sequence::Frames);
+    let mut r = Reader::<64>::new(cfg.clone()).unwrap();
+    for _ in 0..3 {
+        w.start_element("m").unwrap();
+        for i in 0..100 {
+            w.start_element("n").unwrap();
+            w.text(i.to_string().as_str()).unwrap();
+            w.end_element().unwrap();
+        }
+        w.end_element().unwrap();
+        let mut rest = w.end_frame().unwrap();
+        assert!(rest.len() > 64);
+        while !rest.is_empty() {
+            assert!(matches!(r.next().unwrap(), Step::NeedInput));
+            let n = r.feed(rest);
+            assert!(n > 0);
+            rest = &rest[n..];
+        }
+        r.end_frame();
+        let mut texts = 0;
+        while let Step::Event(e, _) = r.next().unwrap() {
+            texts += matches!(e, Event::Characters(_)) as u32;
+        }
+        assert_eq!(texts, 100);
+    }
+    r.end_input();
+    assert!(matches!(r.next().unwrap(), Step::End));
+
+    // A frame that never ends does not grow without bound.
+    let limits = Limits::new().max_value_chars(64).max_binary_bytes(64);
+    let mut r = Reader::<64>::new(cfg.limits(limits)).unwrap();
+    let mut fed = 0;
+    let error = loop {
+        fed += r.feed(&[0; 64]);
+        match r.next() {
+            Ok(_) => assert!(fed < 100_000),
+            Err(e) => break e.kind(),
+        }
+    };
+    assert_eq!(error, ErrorKind::Limit);
 }
 
 #[test]

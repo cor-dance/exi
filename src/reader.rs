@@ -68,6 +68,9 @@
 //! complete frame ends the stream normally without an ED (a libexi
 //! convention: long connections close without one).
 //!
+//! A frame is held whole until its `end_frame`, so it has the size
+//! limit of one event (below).
+//!
 //! # Limits and errors
 //!
 //! Every [`Limits`] field the reader checks is checked before

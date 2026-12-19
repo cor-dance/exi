@@ -28,6 +28,8 @@ doing the same thing agree:
 | `roundtrip` | flags byte, XML text | tree to schema-less EXI in each coding and back keeps elements, attributes and text |
 | `learn` | flags byte, XML text | a learned schema compiles to the same digest as its grammars, and encodes its example strictly with the same content |
 | `cdom` | XML text, NUL, calls | the C DOM used as a C program uses it: calls chosen by the input make, move, copy, change and free nodes, attributes and namespaces in two documents, each within its contract; the XML text written at the end reads back to the same tree. `CDOM_TRACE=1` prints the calls when replaying |
+| `csax` | five config bytes, then EXI or XML text | the C reader: `exi_reader_next`, and the handlers of `exi_reader_run` on a reader that was reset, give the same events and end in any pieces; a handler that stops the run stops it there; `exi_reader_skip_element` leaves out only the rest of the element |
+| `cexi` | config bytes, calls | the C writer: calls in any order, with good and bad arguments; a finished document reads back with what it was given, and its events given to a second writer read the same; also as frames and as streams back to back. `CEXI_TRACE=1` prints the calls when replaying |
 
 The first byte of the targets with flags chooses the options: the
 XML reader's reporting, the schema, the size of the pieces, the coding,
@@ -40,6 +42,12 @@ outside the learned one is refused. With lexical values the writer
 keeps `xsi:nil="false"`, which needs a nillable element. It also skips
 inputs over 16 KB: a learned sequence of k optional elements has an EXI
 grammar of about k²/2 productions.
+
+Both C targets choose the options, limits, string tables and grammars
+too. `cexi` does not read back XML text with an attribute twice, a
+declaration given as an attribute, a URI XML cannot hold, or no element:
+the XML writer writes those as given. Nor frames that hold other than one element, which the
+reader refuses.
 
 The C DOM is fuzzed through the Rust tree it wraps; the C tests run
 under valgrind (`tests/c_dom.rs`).

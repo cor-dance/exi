@@ -294,6 +294,26 @@ mod tests {
 
     include!("../../tests/support/cases.rs");
 
+    /// A short schema can have thousands of states, so finding a state's
+    /// number must not search a list.
+    #[cfg(feature = "xsd")]
+    #[test]
+    fn many_states_round_trip() {
+        let xsd = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="r"><xs:complexType>
+            <xs:sequence minOccurs="60" maxOccurs="60">
+              <xs:sequence maxOccurs="74">
+                <xs:element name="b"/><xs:element name="c" minOccurs="0"/>
+              </xs:sequence>
+              <xs:element name="d"/>
+            </xs:sequence>
+          </xs:complexType></xs:element>
+        </xs:schema>"#;
+        let set = GrammarSet::from_xsd(xsd).unwrap();
+        let again = GrammarSet::from_exig(&set.to_exig().unwrap()).unwrap();
+        assert_eq!(set.digest().unwrap(), again.digest().unwrap());
+    }
+
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {
         let grammar = exig_grammars().unwrap();
         let bytes = include_bytes!("../../fixtures/input/complex.exig");

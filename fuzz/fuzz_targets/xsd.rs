@@ -8,7 +8,10 @@ use exi::xsd::XsdCompiler;
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
-    let Ok(set) = XsdCompiler::new().document("main.xsd", data).compile("main.xsd")
+    // The sanitizer makes a grammar near the default cap take longer than
+    // the 10 second limit, though nothing is wrong with it.
+    let compiler = XsdCompiler::new().max_states(10_000);
+    let Ok(set) = compiler.document("main.xsd", data).compile("main.xsd")
     else {
         return;
     };
