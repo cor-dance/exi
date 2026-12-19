@@ -68,6 +68,9 @@
 //! complete frame ends the stream normally without an ED (a libexi
 //! convention: long connections close without one).
 //!
+//! A frame is held whole until its `end_frame`, so it has the size
+//! limit of one event (below).
+//!
 //! # Limits and errors
 //!
 //! Every [`Limits`] field the reader checks is checked before
@@ -1613,6 +1616,16 @@ impl<'g, const N: usize> Reader<'g, N> {
         }
     }
 
+    fn check_spill(&self) -> Result<()> {
+        if self.spilling && self.spill.len() > self.spill_cap() {
+            return Err(err(
+                ErrorKind::Limit,
+                "one event is larger than the limits allow",
+            ));
+        }
+        Ok(())
+    }
+
     /// Ring full while an event is incomplete: move the input to the
     /// spill buffer.
     fn spill_now(&mut self) {
@@ -1627,7 +1640,12 @@ impl<'g, const N: usize> Reader<'g, N> {
     }
 
     fn read_header(&mut self) -> Result<Option<()>> {
-        let Some((n, final_input)) = self.limit() else { return Ok(None) };
+        let Some((n, final_input)) = self.limit() else {
+            // A frame is held whole until `end_frame`.
+            self.check_spill()?;
+            self.spill_if_full();
+            return Ok(None);
+        };
         let (a, b) = self.limited(n);
         let Some(h) = parse_header_split(a, b, &self.cfg.limits)? else {
             if final_input {
@@ -1679,12 +1697,7 @@ impl<'g, const N: usize> Reader<'g, N> {
     /// Decodes one body event into `self.dec`; `None` when more input
     /// is needed.
     fn read_event(&mut self) -> Result<Option<()>> {
-        if self.spilling && self.spill.len() > self.spill_cap() {
-            return Err(err(
-                ErrorKind::Limit,
-                "one event is larger than the limits allow",
-            ));
-        }
+        self.check_spill()?;
         let frames = self.cfg.sequence == Sequence::Frames;
         let sess = self.sess.as_ref().ok_or_else(|| {
             err(ErrorKind::Internal, "body without a session")
@@ -1711,7 +1724,10 @@ impl<'g, const N: usize> Reader<'g, N> {
         let (n, final_input) = if inflated {
             (0, true)
         } else {
-            let Some(l) = self.limit() else { return Ok(None) };
+            let Some(l) = self.limit() else {
+                self.spill_if_full();
+                return Ok(None);
+            };
             l
         };
         let frame_bounded = frames && !self.frame_ends.is_empty();

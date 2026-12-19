@@ -17,8 +17,8 @@ use exi::grammar::{GrammarSet, Grammars};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader};
 use exi::{
-    Coding, ErrorKind, EventSink, Header, Options, OwnedEvent, Preserve, Reader, ReaderConfig,
-    Step, Writer, WriterConfig,
+    Coding, ErrorKind, Event, EventSink, Header, Options, OwnedEvent, OwnedName, Preserve, Reader,
+    ReaderConfig, Step, Value, Writer, WriterConfig,
 };
 
 fn events_of_xml(g: &Grammars<'_>, xml: &[u8], comments: bool) -> Vec<OwnedEvent> {
@@ -162,6 +162,34 @@ fn order_and_splitting_do_not_matter() {
     let blank = events_of_xml(&g, b"<r><p>  </p></r>", false);
     let empty = events_of_xml(&g, b"<r><p/></r>", false);
     assert_ne!(canonical(&g, &opts, &blank), canonical(&g, &opts, &empty));
+}
+
+/// An event the options leave out does not split the text around it.
+#[test]
+fn text_around_dropped_events_is_one() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let g = set.attach(&strings).unwrap();
+    let opts =
+        Options::builder().coding(Coding::ByteAligned).build().unwrap();
+    let write = |between: Option<Event<'_>>| {
+        let a = OwnedName::new("", "a");
+        let mut evs = vec![OwnedEvent::StartElement(a.clone())];
+        evs.push(Event::Characters(Value::Str("x")).to_owned());
+        evs.extend(between.map(|e| e.to_owned()));
+        evs.push(Event::Characters(Value::Str("y")).to_owned());
+        evs.push(OwnedEvent::EndElement(a));
+        evs.push(OwnedEvent::EndDocument);
+        canonical(&g, &opts, &evs)
+    };
+    for e in [
+        Event::Comment("c"),
+        Event::ProcessingInstruction { target: "p", data: "" },
+        Event::EntityReference("e"),
+        Event::SelfContained,
+    ] {
+        assert!(write(Some(e)) == write(None), "{e:?}");
+    }
 }
 
 #[test]

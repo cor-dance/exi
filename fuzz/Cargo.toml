@@ -67,3 +67,17 @@ path = "fuzz_targets/cdom.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "csax"
+path = "fuzz_targets/csax.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cexi"
+path = "fuzz_targets/cexi.rs"
+test = false
+doc = false
+bench = false

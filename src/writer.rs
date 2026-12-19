@@ -1550,22 +1550,9 @@ impl<'g, S: Sink> Writer<'g, S> {
                 });
                 return Ok(());
             }
-            // A comment or PI the options leave out is not there: text
-            // around it is one.
-            Event::Comment(_)
-                if !self
-                    .cfg
-                    .options
-                    .preserve()
-                    .contains(Preserve::COMMENTS) =>
-            {
-                return Ok(());
-            }
-            Event::ProcessingInstruction { .. }
-                if !self.cfg.options.preserve().contains(Preserve::PIS) =>
-            {
-                return Ok(());
-            }
+            // An event the options leave out is not there: text around
+            // it is one.
+            _ if self.leaves_out(ev) => return Ok(()),
             _ => self.flush_text(ev)?,
         }
         match ev {
@@ -1599,6 +1586,19 @@ impl<'g, S: Sink> Writer<'g, S> {
             }
             _ => self.handle_event(ev),
         }
+    }
+
+    /// Whether the options keep no events of this kind.
+    fn leaves_out(&self, ev: &Event<'_>) -> bool {
+        let o = &self.cfg.options;
+        let flag = match ev {
+            Event::Comment(_) => Preserve::COMMENTS,
+            Event::ProcessingInstruction { .. } => Preserve::PIS,
+            Event::Doctype(_) | Event::EntityReference(_) => Preserve::DTD,
+            Event::SelfContained => return !o.self_contained(),
+            _ => return false,
+        };
+        !o.preserve().contains(flag)
     }
 
     /// Canonical EXI: writes the waiting text before `next`, unless it
