@@ -226,6 +226,14 @@ impl<'g, const N: usize> Reader<'g, N> {
         sess.apply(&mut self.dec)?;
         let term = self.dec.term.unwrap();
         if sess.st.opts.self_contained() {
+            if (self.sc_se && !sess.repeats_sc_name(&self.dec))
+                || (self.sc_ed && term != Terminal::ED)
+            {
+                return Err(err(
+                    ErrorKind::Grammar,
+                    "a self-contained element is not that element alone",
+                ));
+            }
             match term {
                 Terminal::SC => {
                     if self.collecting {
@@ -261,7 +269,13 @@ impl<'g, const N: usize> Reader<'g, N> {
         }
         if frames {
             let sess = self.sess.as_ref().expect("checked above");
-            if term == Terminal::EE && sess.st.stack.is_empty() {
+            // A self-contained element ends at the ED of its fragment.
+            let ends = match term {
+                Terminal::EE => !sess.st.in_sc(),
+                Terminal::ED => self.suppress,
+                _ => false,
+            };
+            if ends && sess.st.stack.is_empty() {
                 match self.frame_ends.front() {
                     Some(&end) if end == self.pos => {
                         self.frame_ends.pop_front();

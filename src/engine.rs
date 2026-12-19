@@ -367,6 +367,12 @@ impl<'g> State<'g> {
         });
     }
 
+    /// The name of the element that is self-contained, in the outer
+    /// tables.
+    pub fn sc_name(&self) -> Option<NameId> {
+        Some(self.saved.last()?.stack.last()?.name)
+    }
+
     /// After the self-contained element's ED: puts the outer state back
     /// and ends the element there as if it were an ordinary child.
     pub fn end_sc(&mut self) -> Result<()> {

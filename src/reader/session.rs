@@ -31,6 +31,23 @@ pub(super) struct Session<'g> {
 impl Session<'_> {
     /// Commit a complete production. The popped frame supplies the end
     /// name.
+    /// Whether the event is the start of the self-contained element
+    /// again, as the first in its fragment must be.
+    pub(super) fn repeats_sc_name(&self, dec: &Decoded) -> bool {
+        let se = matches!(
+            dec.term,
+            Some(Terminal::SE(_) | Terminal::SeAny | Terminal::SeUri(_))
+        );
+        let (Some((id, _)), Some(outer)) = (dec.name, self.st.sc_name())
+        else {
+            return false;
+        };
+        let t = &self.tables;
+        se && t.uri_str_at(false, id.uri) == t.uri_str_at(true, outer.uri)
+            && t.local_str_at(false, id.uri, id.local)
+                == t.local_str_at(true, outer.uri, outer.local)
+    }
+
     pub(super) fn apply(&mut self, dec: &mut Decoded) -> Result<()> {
         let term = dec.term.expect("decoded terminal");
         if let Some(next) = dec.value_next {

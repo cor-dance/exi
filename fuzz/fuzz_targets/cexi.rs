@@ -663,6 +663,11 @@ unsafe fn reader(cfg: &exi_writer_config, sequence: u32) -> *mut exi_reader {
     rc.grammars = cfg.grammars;
     rc.strings = cfg.strings;
     rc.input_buffer_size = 256;
+    // The writer takes integers longer than a reader does by default.
+    let mut l = unsafe { core::mem::zeroed::<exi_limits>() };
+    l.size = size_of::<exi_limits>() as u32;
+    l.max_integer_octets = 1 << 20;
+    rc.limits = &l;
     let r = unsafe { exi_reader_new(&rc) };
     assert!(!r.is_null(), "no reader for what was written");
     r
@@ -922,6 +927,10 @@ unsafe fn check(
                 let again = copy(cfg, bytes);
                 let mut copied = read_all(cfg, EXI_SEQ_SINGLE, &[&again]);
                 let mut first = events.clone();
+                if canonical && content.refused {
+                    join_text(&mut first);
+                    join_text(&mut copied);
+                }
                 if schema || canonical {
                     // White space is dropped where the schema has no
                     // text, and by canonical EXI; a typed value may
@@ -935,10 +944,6 @@ unsafe fn check(
                     if e.kind == EXI_EV_AT && e.uri == XSI {
                         (e.vt, e.text) = (0, String::new());
                     }
-                }
-                if canonical && content.refused {
-                    join_text(&mut first);
-                    join_text(&mut copied);
                 }
                 // A flush inside a start tag writes the attributes so
                 // far, unsorted.

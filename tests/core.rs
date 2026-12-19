@@ -272,6 +272,97 @@ fn schema_informed_non_strict_and_slice_sink() {
     assert_eq!(err.kind(), ErrorKind::BufferFull);
 }
 
+/// A self-contained element repeats its start tag, its content and its
+/// end tag as a fragment, and nothing else.
+#[test]
+fn self_contained_fragment_is_that_element() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .self_contained(true)
+        .build()
+        .unwrap();
+    let cfg = WriterConfig::new(opts, &grammars);
+    let mut w = Writer::new(Vec::new(), cfg).unwrap();
+    w.start_element("a").unwrap();
+    w.event(&Event::SelfContained).unwrap();
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    let good = w.into_sink();
+    let read = |bytes: &[u8]| {
+        let cfg = ReaderConfig::new(&grammars);
+        let mut r = Reader::<64>::new(cfg).unwrap();
+        read_all(&mut r, bytes, 1).map(|e| e.len()).map_err(|e| e.kind())
+    };
+    assert_eq!(read(&good), Ok(5)); // SD SE SC EE ED
+
+    // The fragment: SE(*), "", "a", EE, ED.
+    let at = good.iter().rposition(|&b| b == b'a').unwrap() - 3;
+    assert_eq!(good[at..at + 4], [0, 1, 2, b'a']);
+    let damaged = |i: usize, b: u8| {
+        let mut bytes = good.clone();
+        bytes[i] = b;
+        read(&bytes)
+    };
+    assert_eq!(damaged(at, 1), Err(ErrorKind::Grammar)); // ED at once
+    assert_eq!(damaged(at + 3, b'b'), Err(ErrorKind::Grammar)); // <b>
+    let ed = good.iter().rposition(|&b| b == 2).unwrap();
+    assert_eq!(damaged(ed, 0), Err(ErrorKind::Grammar)); // <a> again
+}
+
+/// The end of a self-contained element inside a frame does not end it.
+#[test]
+fn frames_with_self_contained_elements() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .self_contained(true)
+        .fragment(true)
+        .build()
+        .unwrap();
+    let cfg = WriterConfig::new(opts, &grammars).sequence(Sequence::Frames);
+    let mut w = Writer::new(Vec::new(), cfg).unwrap();
+    let cfg = ReaderConfig::new(&grammars).sequence(Sequence::Frames);
+    let mut r = Reader::<64>::new(cfg).unwrap();
+    // <m/>, then <m><n/><n/></m>, each self-contained or not.
+    for n in 0..6 {
+        let mark = |w: &mut Writer<'_, Vec<u8>>, on: bool| {
+            if on {
+                w.event(&Event::SelfContained).unwrap();
+            }
+        };
+        w.start_element("m").unwrap();
+        mark(&mut w, n % 2 == 0);
+        for _ in 0..n / 2 {
+            w.start_element("n").unwrap();
+            mark(&mut w, n > 2);
+            w.end_element().unwrap();
+        }
+        w.end_element().unwrap();
+        r.feed(w.end_frame().unwrap());
+        r.end_frame();
+        let mut open = 0;
+        let mut elements = 0;
+        while let Step::Event(e, _) = r.next().unwrap() {
+            match e {
+                Event::StartElement(_) => {
+                    open += 1;
+                    elements += 1;
+                }
+                Event::EndElement(_) => open -= 1,
+                _ => {}
+            }
+        }
+        assert_eq!((open, elements), (0, 1 + n / 2), "frame {n}");
+    }
+    r.end_input();
+    assert!(matches!(r.next().unwrap(), Step::End));
+}
+
 /// A frame larger than the reader's buffer is held until it ends, up
 /// to the size limit of one event.
 #[test]
