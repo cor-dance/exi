@@ -1,0 +1,160 @@
+// src/xsd/compile.rs
+//
+// Schema components to grammars
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+//! Turns a schema's components into grammars. Each type grammar is
+//! reserved where it is first named and built at the end, so a type may
+//! contain elements of its own type. A definition made of itself is an
+//! error:
+//!
+//! ```
+//! use exi::{ErrorKind, grammar::GrammarSet};
+//! let schema = |body: &str| {
+//!     let xs = "http://www.w3.org/2001/XMLSchema";
+//!     GrammarSet::from_xsd(format!(r#"<xs:schema xmlns:xs="{xs}">{body}</xs:schema>"#).as_bytes())
+//! };
+//! let tree = r#"<xs:complexType name="Tree"><xs:sequence>
+//!   <xs:element name="leaf" type="Tree" minOccurs="0"/>
+//! </xs:sequence></xs:complexType>"#;
+//! assert!(schema(tree).is_ok());
+//!
+//! let cyclic = r#"<xs:simpleType name="A"><xs:restriction base="A"/></xs:simpleType>"#;
+//! assert_eq!(schema(cyclic).unwrap_err().kind(), ErrorKind::Schema);
+//! ```
+
+use super::schema::{Decl, Doc, Index, Kind};
+use super::*;
+
+pub(super) struct Compiler<'s> {
+    pub(super) index: &'s Index<'s>,
+    pub(super) b: GrammarBuilder,
+    pub(super) base: Builtins,
+    max_states: usize,
+    // What the schema defines, by `Decl::key`.
+    pub(super) simple: BTreeMap<usize, SimpleTypeId>,
+    pub(super) types: BTreeMap<usize, TypeId>,
+    pub(super) parts: BTreeMap<usize, Parts>,
+    pub(super) elements: BTreeMap<usize, ElementId>,
+    /// Types reserved and not built, with the names of global ones.
+    pub(super) pending: Vec<(Decl<'s>, Option<Name>, TypeId)>,
+    /// Definitions being read.
+    visiting: BTreeSet<usize>,
+}
+
+impl<'s> Compiler<'s> {
+    pub(super) fn new(index: &'s Index<'s>, max_states: usize) -> Self {
+        let mut b = GrammarSet::builder();
+        Compiler {
+            index,
+            base: Builtins::new(&mut b),
+            b,
+            max_states,
+            simple: BTreeMap::new(),
+            types: BTreeMap::new(),
+            parts: BTreeMap::new(),
+            elements: BTreeMap::new(),
+            pending: Vec::new(),
+            visiting: BTreeSet::new(),
+        }
+    }
+
+    pub(super) fn run(mut self, docs: &[Doc]) -> Result<GrammarSet> {
+        let index = self.index;
+        for (kind, name) in index.0.keys() {
+            match kind {
+                Kind::Element => {
+                    let e = self.global_element(name)?;
+                    self.b.global(e);
+                }
+                Kind::Type => {
+                    self.named_type(name)?;
+                }
+                Kind::Attribute => self.b.name(owned(name)),
+                Kind::Group | Kind::AttributeGroup => {}
+            }
+        }
+        for d in docs {
+            self.b.uri(&d.tns);
+        }
+        // Derivations among named user types: what makes a type
+        // castable.
+        for ((kind, name), decl) in &index.0 {
+            if *kind != Kind::Type {
+                continue;
+            }
+            let t = self.named_type(name)?;
+            let base = match base_of(*decl)? {
+                Some(base) => self.named_type(&base)?,
+                None => self.base.any_type,
+            };
+            self.b.derives(t, base);
+        }
+        while let Some((decl, name, t)) = self.pending.pop() {
+            let states = self.states_of(decl, name.as_ref(), t)?;
+            self.b.set_states(t, states);
+        }
+        self.b.build()
+    }
+
+    /// The states of a reserved type.
+    fn states_of(
+        &mut self,
+        decl: Decl<'s>,
+        name: Option<&Name>,
+        t: TypeId,
+    ) -> Result<Vec<Vec<Prod>>> {
+        if !decl.is("simpleType") {
+            let parts = self.parts_of(decl)?;
+            return assemble(&parts, self.base.string, self.max_states);
+        }
+        let st = self.simple_type(decl, name)?;
+        // Anonymous restrictions of unions also admit xsi:type.
+        if self.info(st).union {
+            self.b.castable(t);
+        }
+        Ok(simple_states(st))
+    }
+
+    /// Reads a definition with `f`, unless it is being read already.
+    pub(super) fn guard<T>(
+        &mut self,
+        decl: Decl<'s>,
+        cyclic: &'static str,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        if !self.visiting.insert(decl.key()) {
+            return Err(schema_err(cyclic));
+        }
+        let res = f(self);
+        self.visiting.remove(&decl.key());
+        res
+    }
+}
+
+/// The named base a type definition derives from; lists and unions
+/// derive from anySimpleType; a complex type with neither content
+/// element derives from anyType (`None`).
+fn base_of(decl: Decl<'_>) -> Result<Option<Name>> {
+    if decl.is("simpleType") {
+        let named = match decl.child(&["restriction"]) {
+            Some(r) => r.qname("base")?,
+            None => None,
+        };
+        return Ok(named.or_else(|| Some((XS.into(), "anySimpleType".into()))));
+    }
+    for content in ["simpleContent", "complexContent"] {
+        for by in ["extension", "restriction"] {
+            let derived = decl.child(&[content]).and_then(|c| c.child(&[by]));
+            if let Some(d) = derived {
+                return d.qname("base");
+            }
+        }
+    }
+    Ok(None)
+}
