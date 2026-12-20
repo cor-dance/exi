@@ -1,4 +1,4 @@
-// src/bin/exi.rs
+// src/cli/main.rs
 //
 // Command line exi tool
 // Copyright © 2026 Arc Riley

@@ -76,7 +76,7 @@ compression = ["std", "dep:flate2"]
 [[bin]]
 # The command-line tool. Commands that need xsd or dom say so when those are off.
 name = "exi"
-path = "src/bin/exi.rs"
+path = "src/cli/main.rs"
 required-features = ["std", "xml", "exig"]
 doc = false
 bench = false
