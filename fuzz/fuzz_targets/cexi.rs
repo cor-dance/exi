@@ -235,6 +235,11 @@ struct Content {
     /// An event was refused. Canonical EXI has then written the text
     /// before it, so text after it stands apart.
     refused: bool,
+    /// A flush inside a start tag wrote what the tag had so far. A copy
+    /// has all its declarations first, sorted if canonical, so its
+    /// names can get other prefixes from the string tables, and its
+    /// values other types from a schema.
+    split: bool,
 }
 
 impl Content {
@@ -588,6 +593,10 @@ impl Calls {
                     let mut bits = 99;
                     let s = exi_writer_flush(self.w, &mut bits);
                     self.ok(s);
+                    self.content.split |= matches!(
+                        self.content.items.last(),
+                        Some(Item::Start(..) | Item::Attribute(..))
+                    );
                     assert!(bits < 8);
                 }
                 17 => self.take(),
@@ -862,12 +871,34 @@ unsafe fn own_grammars() -> *mut exi_grammar_set {
     }
 }
 
-fn sort_tags(events: &mut [Ev]) {
+/// Sorts attributes, and declarations by prefix if `ns`.
+fn sort_tags(events: &mut [Ev], ns: bool) {
     let in_tag = |e: &Ev| [EXI_EV_AT, EXI_EV_NS].contains(&e.kind);
     for tag in events.chunk_by_mut(|a, b| in_tag(a) && in_tag(b)) {
         tag.sort_by(|a, b| {
             (a.kind, &a.uri, &a.local).cmp(&(b.kind, &b.uri, &b.local))
         });
+        if ns {
+            let n = tag.partition_point(|e| e.kind == EXI_EV_AT);
+            tag[n..].sort_by(|a, b| a.more[0].cmp(&b.more[0]));
+        }
+    }
+}
+
+/// The writer marks the NS event that declares its element's prefix. An
+/// element started without a prefix can get one from the string tables
+/// when read, so only a copy of it has the mark. `all` marks go where
+/// the prefixes are not compared.
+fn unmark_prefix(events: &mut [Ev], all: bool) {
+    let mut name = (String::new(), String::new());
+    for e in events {
+        if e.kind == EXI_EV_SE {
+            name = (e.prefix.clone(), e.uri.clone());
+        } else if e.kind == EXI_EV_NS
+            && (all || (&e.more[0], &e.more[1]) == (&name.0, &name.1))
+        {
+            e.more[2].clear();
+        }
     }
 }
 
@@ -953,12 +984,21 @@ unsafe fn check(
                         (e.vt, e.text) = (0, String::new());
                     }
                 }
-                // A flush inside a start tag writes the attributes so
-                // far, unsorted.
-                sort_tags(&mut first);
-                sort_tags(&mut copied);
+                for events in [&mut first, &mut copied] {
+                    if content.split {
+                        events.iter_mut().for_each(|e| e.prefix.clear());
+                    }
+                    unmark_prefix(events, content.split);
+                    sort_tags(events, canonical && content.split);
+                }
+                let same = if schema && content.split {
+                    Content::read(&first).essence(false)
+                        == Content::read(&copied).essence(false)
+                } else {
+                    first == copied
+                };
                 assert!(
-                    content.loose || first == copied,
+                    content.loose || same,
                     "{first:?}\ncopied as\n{copied:?}"
                 );
                 joined.extend_from_slice(bytes);
