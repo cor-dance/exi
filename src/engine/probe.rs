@@ -86,7 +86,7 @@ impl ReadTables for Probe<'_, '_> {
     // A list of strings can name a value it added earlier, so the
     // counts, and with them the widths of later hits, follow.
     fn add_value(&mut self, name: NameId, s: &str) -> Result<Option<ValueId>> {
-        if self.t.keeps_value(s) {
+        if self.t.rules().keeps(s) {
             self.values += 1;
             if self.t.rules().get_local_partitions() {
                 bump(&mut self.local_values, name);

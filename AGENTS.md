@@ -69,7 +69,8 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/canonical.rs` | Canonical EXI rules, value normalization, EXIficient differences |
 | `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, the built form) and the code-table cache. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
-| `src/strings.rs`, `src/strings/hash.rs`, `src/tables.rs` | Global string pool and per-stream string tables |
+| `src/strings.rs`, `src/strings/` | Global string pool. `table.rs` is one table, `held.rs` a counted reference, `pending.rs` strings built in pieces. `arena.rs` holds the bytes, `inner.rs` the entries and index, `freed.rs` the free lists |
+| `src/tables.rs`, `src/tables/` | Per-stream string tables: `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
 | `src/lexical.rs` | Lexical forms of typed values |
 | `src/xml/` | XML 1.0 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD compiler (feature `xsd`) |
