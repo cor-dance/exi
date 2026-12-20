@@ -81,7 +81,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/dom/raw.rs`, `src/dom/arena.rs`, `src/dom/slots.rs`, `src/dom/links.rs`, `src/dom/held.rs` | C structs and the memory behind them |
 | `src/capi/` | C ABI (feature `capi`). `mod.rs` defines layouts and re-exports the stream API. `imp/` holds config, event and handle conversions. `dom.rs` and `dom/` expose the libxml2-style C DOM |
 | `src/python/` | CPython bindings (feature `python`). `sax/` and `dom/` hold one file per Python class: plain functions, then the tables that name them. `tables.rs` has the table macros, `call.rs` argument counts and panics, `value.rs` values and errors, `ffi.rs` the structs shared with `python/cpython.c`, `sax/host.rs` calls into Python, `sax/engine.rs` the event loop |
-| `src/bin/exi.rs` | The `exi` command-line tool |
+| `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs` and `xhtml5.rs` |
 | `include/` | Generated `exi.h` and hand-written `exi_dom.h` and `exi_libxml_compat.h` |
 | `schemas/` | `exig-1.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
 | `fixtures/` | EXIficient reference fixtures and the program that makes them |
