@@ -12,10 +12,21 @@
 
 use alloc::collections::VecDeque;
 
+use super::SessionTables;
 use super::partitions::{Map, check_count, limit};
-use super::{SessionTables, ValueHit};
 use crate::strings::ValueId;
 use crate::{Error, ErrorKind, NameId, Result};
+
+/// Where a value was found (R10).
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ValueHit {
+    /// Its number in the name's local value partition.
+    Local(u32),
+    /// Its number in the global value partition.
+    Global(u32),
+    /// Not in this session's tables: send it as a literal.
+    Miss,
+}
 
 /// A value of the global partition, and the local one it is also in.
 #[derive(Copy, Clone)]

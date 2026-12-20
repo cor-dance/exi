@@ -8,12 +8,14 @@
 // are welcome only if this notice remains unchanged clearly
 // communicating that changes are made under these same conditions.
 //
+use alloc::vec::Vec;
+
 use super::initial::{XML_NS, XSD_NS, XSI_NS};
 use super::*;
-use crate::NameId;
 use crate::strings::{
     GlobalConfig, GlobalStrings, LocalId, PrefixId, ValueId,
 };
+use crate::{ErrorKind, Limits, NameId, Result};
 
 impl SessionTables<'_> {
     fn prefix(&self, uri: u32, n: u32) -> Option<PrefixId> {
