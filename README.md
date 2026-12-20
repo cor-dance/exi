@@ -50,6 +50,36 @@ whitespace-only text between elements, and refuses content the schema does not d
 
 Some EXI options are not supported yet; [CHANGELOG.md](CHANGELOG.md) lists them.
 
+## What the application is responsible for
+
+libexi reads and writes bytes in memory. It never touches the network, so these are
+left to the program that uses it:
+
+- **Input sources.** libexi never opens a socket, file or URL. The XML reader does not
+  fetch external entities or the external subset, and the XSD compiler reads only the
+  documents given to it with `XsdCompiler::document`.
+- **Time.** There are no timeouts. A peer that sends slowly, or never ends a document,
+  keeps a reader and its buffered input. An EXI event cut into pieces is decoded again
+  from its start as each piece arrives, so a long value sent a few bytes at a time also
+  costs CPU time that grows with the square of its length. Limit the time per document
+  or stanza, or require a minimum rate, and drop the connection, not just the stream.
+- **Size.** [`Limits`](src/limits.rs) bound one stream: depth, attributes, value
+  lengths, string tables, inflated blocks and expanded entities. The defaults suit a
+  server; `Limits::device()` suits small devices. The total per connection and the
+  number of connections are the application's to limit.
+- **Errors.** A reader or writer that fails on a limit or a bad stream cannot go on.
+  Drop it, and on a connection start a new stream.
+- **Compression and secrets.** The compressed length of a stream reveals something of
+  its content (as in CRIME). Do not compress data a peer controls together with secrets
+  in one stream.
+- **Schemas.** A schema does not validate. A stream that is not strict carries content
+  the schema does not declare. Checking a document is the application's job. A schema
+  from a peer is untrusted input: compile it with limits.
+- **Text.** Strings are UTF-8. Convert other encodings first.
+- **C strings.** Strings given to the C API are UTF-8 and end at their first NUL, even
+  inside a character or within a length given with them. Invalid UTF-8 is refused.
+  Strings the C DOM returns are freed with `exiFree`.
+
 ## The `exi` tool
 
 ```sh
