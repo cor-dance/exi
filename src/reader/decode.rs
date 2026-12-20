@@ -326,14 +326,13 @@ impl<'g, const N: usize> Reader<'g, N> {
                                     self.phase = Phase::End;
                                     continue;
                                 }
-                                if self.cfg.sequence == Sequence::Single {
-                                    // Bytes after the document are
-                                    // ignored. Drop them, so a full
-                                    // buffer still takes input until
-                                    // the end of input.
-                                    let n = self.available();
-                                    self.consume(n);
-                                }
+                                // Bytes after the document are
+                                // ignored. Drop them, so a full
+                                // buffer still takes input until
+                                // the end of input.
+                                let n = self.available();
+                                self.consume(n);
+                                self.frame_ends.clear();
                                 return Ok(false);
                             }
                         }

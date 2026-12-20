@@ -3,8 +3,8 @@
 use exi::grammar::{GrammarSet, Grammars};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::{
-    Coding, ErrorKind, EventSink, Header, Options, OwnedEvent, Reader,
-    ReaderConfig, Step, Writer, WriterConfig,
+    Coding, ErrorKind, Event, EventSink, Header, Options, OwnedEvent, Reader,
+    ReaderConfig, Sequence, Step, Writer, WriterConfig,
 };
 
 include!("support/cases.rs");
@@ -181,6 +181,35 @@ fn bytes_after_the_document_are_ignored() -> exi::Result<()> {
     stream.extend_from_slice(&[0xb6; 200]);
     let events = decode(&g, &options, &stream, 1)?;
     assert_eq!(events.len(), 4, "{events:?}");
+    Ok(())
+}
+
+/// Frames after the one with ED are ignored in the same way (found by
+/// fuzzing).
+#[test]
+fn frames_after_the_end_are_ignored() -> exi::Result<()> {
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let set = GrammarSet::schemaless();
+    let g = set.attach(&strings)?;
+    let options = Options::builder()
+        .coding(Coding::ByteAligned)
+        .fragment(true)
+        .build()?;
+    let cfg =
+        ReaderConfig::new(&g).options(options).sequence(Sequence::Frames);
+    let mut r = Reader::<64>::new(cfg)?;
+    // A header and ED.
+    r.feed(&[0x80, 0x01]);
+    r.end_frame();
+    assert!(matches!(r.next()?, Step::Event(Event::StartDocument, _)));
+    assert!(matches!(r.next()?, Step::Event(Event::EndDocument, _)));
+    for _ in 0..50 {
+        assert_eq!(r.feed(&[0xb6; 10]), 10);
+        r.end_frame();
+        assert!(matches!(r.next()?, Step::NeedInput));
+    }
+    r.end_input();
+    assert!(matches!(r.next()?, Step::End));
     Ok(())
 }
 
