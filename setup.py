@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tomllib
 
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
@@ -38,7 +39,10 @@ libraries = ["m", "pthread"] if os.name == "posix" else []
 if sys.platform.startswith("linux"):
     libraries.extend(["dl", "rt", "util"])
 
+manifest = Path(__file__).with_name("Cargo.toml").read_text("utf-8")
+
 setup(
+    version=tomllib.loads(manifest)["package"]["version"],
     packages=[],
     ext_modules=[
         Extension("exi", ["python/cpython.c"], depends=["python/exi_py_ffi.h"],
