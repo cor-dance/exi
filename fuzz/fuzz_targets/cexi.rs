@@ -663,9 +663,12 @@ unsafe fn reader(cfg: &exi_writer_config, sequence: u32) -> *mut exi_reader {
     rc.grammars = cfg.grammars;
     rc.strings = cfg.strings;
     rc.input_buffer_size = 256;
-    // The writer takes integers longer than a reader does by default.
+    // The writer takes deeper elements, more attributes and longer
+    // integers than a reader does by default.
     let mut l = unsafe { core::mem::zeroed::<exi_limits>() };
     l.size = size_of::<exi_limits>() as u32;
+    l.max_depth = 1 << 20;
+    l.max_attributes = 1 << 20;
     l.max_integer_octets = 1 << 20;
     rc.limits = &l;
     let r = unsafe { exi_reader_new(&rc) };
@@ -893,9 +896,7 @@ fn xml_text(s: &str) -> bool {
 fn blank(e: &Ev) -> bool {
     e.kind == EXI_EV_CH
         && match e.vt {
-            EXI_V_STRING => {
-                e.text.bytes().all(|b| b" \t\r\n".contains(&b))
-            }
+            EXI_V_STRING => e.text.bytes().all(|b| b" \t\r\n".contains(&b)),
             EXI_V_LIST => e.more.is_empty() && e.text == "list 0 []",
             _ => false,
         }
