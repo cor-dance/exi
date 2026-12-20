@@ -1,0 +1,116 @@
+// src/engine/setup.rs
+//
+// Checking options and starting a stream
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+//! What a stream needs before its first event: options this build can
+//! code, a grammar state and empty session tables.
+
+use super::{State, err};
+use crate::grammar::Grammars;
+use crate::options::{Coding, SchemaId};
+use crate::tables::{Initial, SessionTables, ValueRules};
+use crate::{ErrorKind, Limits, Name, Options, Result};
+
+/// Checks that this build can code a stream with `opts` and `g` (reader
+/// and writer tables).
+pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
+    match opts.coding() {
+        Coding::ByteAligned => {}
+        Coding::BitPacked if cfg!(feature = "bit-packed") => {}
+        Coding::BitPacked => {
+            return Err(err(
+                ErrorKind::Unsupported,
+                "bit-packed bodies need the feature bit-packed",
+            ));
+        }
+        Coding::PreCompression | Coding::Compression
+            if cfg!(feature = "compression") => {}
+        Coding::PreCompression | Coding::Compression => {
+            return Err(err(
+                ErrorKind::Unsupported,
+                "pre-compression and compression need the feature compression",
+            ));
+        }
+    }
+    let informed = g.set().schema.as_ref();
+    match (opts.schema_id(), informed.is_some()) {
+        (SchemaId::Nil, true) => {
+            return Err(err(
+                ErrorKind::Schema,
+                "schemaId nil with schema-informed grammars",
+            ));
+        }
+        (SchemaId::Id(_), false) => {
+            return Err(err(
+                ErrorKind::Schema,
+                "schemaId names a schema but the grammars are schema-less",
+            ));
+        }
+        (SchemaId::BuiltinTypes, _) => {
+            return Err(err(
+                ErrorKind::Unsupported,
+                "schemaId \"\" (built-in types only)",
+            ));
+        }
+        _ => {}
+    }
+    if let Some(s) = informed {
+        if !opts.strict() && opts.self_contained() {
+            return Err(err(
+                ErrorKind::Unsupported,
+                "self-contained elements with schema-informed grammars",
+            ));
+        }
+        if opts.fragment() && s.fragment.is_none() {
+            return Err(err(
+                ErrorKind::Unsupported,
+                "element fragment grammars",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Resolve a lexical xsi:type with the innermost bindings first.
+/// An unbound prefix stays in the local name (EXI §8.4.3, §8.5.4.4.1).
+pub(crate) fn resolve_qname<'a>(
+    text: &'a str,
+    mut bindings: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Name<'a> {
+    let (prefix, local) = text.split_once(':').unwrap_or(("", text));
+    let uri = match prefix {
+        "xml" => "http://www.w3.org/XML/1998/namespace",
+        _ => bindings.find(|(p, _)| *p == prefix).map_or("", |(_, u)| u),
+    };
+    if prefix.is_empty() {
+        Name::new(uri, local)
+    } else if uri.is_empty() {
+        Name::local(text)
+    } else {
+        Name::new(uri, local).with_prefix(prefix)
+    }
+}
+
+/// Starts a stream with its grammar state and empty session partitions.
+pub(crate) fn new_session<'g>(
+    opts: Options,
+    grammars: &'g Grammars<'g>,
+    limits: Limits,
+    make_tables: impl FnOnce(
+        &'g Initial<'g>,
+        ValueRules,
+        &Limits,
+    ) -> SessionTables<'g>,
+) -> (State<'g>, SessionTables<'g>) {
+    let rules = ValueRules::unbounded()
+        .capacity(opts.value_partition_capacity())
+        .max_length(opts.value_max_length());
+    let tables = make_tables(grammars.initial(), rules, &limits);
+    (State::new(opts, grammars, limits), tables)
+}

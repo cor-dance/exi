@@ -1,0 +1,148 @@
+// src/engine/wire/prepare.rs
+//
+// Checking values before they are written
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+//! A value the writer was given, checked against its slot (writer
+//! rule 6) and converted, so that writing it cannot fail.
+
+use alloc::borrow::Cow;
+use alloc::boxed::Box;
+use alloc::string::String;
+use alloc::vec::Vec;
+
+use super::charset::{boolean_charset, lexical_charset};
+use super::typed::prepare_typed;
+use crate::engine::{Slot, err, internal};
+use crate::grammar::informed::Schema;
+use crate::lexical;
+use crate::value::Value;
+use crate::{Error, ErrorKind, Result};
+
+/// A value checked against its slot and ready to write: nothing about
+/// it can be refused any more.
+#[derive(Clone, Debug)]
+pub(crate) enum Prepared<'a> {
+    Str(Cow<'a, str>, Option<Box<[char]>>),
+    /// A name: URI, local name, prefix.
+    QName(String, String, Option<String>),
+    Bool(bool),
+    BoolPattern(bool, bool),
+    Int(i64),
+    UInt(u64),
+    /// The sign bit is absent for an Unsigned Integer.
+    BigInt {
+        sign: Option<bool>,
+        digits: String,
+    },
+    Bounded(i64, i64, i64),
+    Decimal(crate::Decimal),
+    Float(crate::Float),
+    Binary(Vec<u8>),
+    DateTime(crate::DateTime),
+    List(Vec<Prepared<'static>>),
+    Enum(u32, u32),
+}
+
+impl Prepared<'_> {
+    pub(crate) fn into_owned(self) -> Prepared<'static> {
+        match self {
+            Self::Str(s, cs) => Prepared::Str(Cow::Owned(s.into_owned()), cs),
+            Self::QName(u, l, p) => Prepared::QName(u, l, p),
+            Self::Bool(b) => Prepared::Bool(b),
+            Self::BoolPattern(b, d) => Prepared::BoolPattern(b, d),
+            Self::Int(i) => Prepared::Int(i),
+            Self::UInt(i) => Prepared::UInt(i),
+            Self::BigInt { sign, digits } => Prepared::BigInt { sign, digits },
+            Self::Bounded(i, lo, hi) => Prepared::Bounded(i, lo, hi),
+            Self::Decimal(d) => Prepared::Decimal(d),
+            Self::Float(f) => Prepared::Float(f),
+            Self::Binary(b) => Prepared::Binary(b),
+            Self::DateTime(d) => Prepared::DateTime(d),
+            Self::List(v) => Prepared::List(v),
+            Self::Enum(i, n) => Prepared::Enum(i, n),
+        }
+    }
+}
+
+pub(super) fn lexical_text<'a>(v: &Value<'a>) -> Result<Cow<'a, str>> {
+    match v.as_str() {
+        Some(s) => Ok(Cow::Borrowed(s)),
+        None => lexical_string(v).map(Cow::Owned),
+    }
+}
+
+pub(super) fn unencodable(detail: &'static str) -> Error {
+    err(ErrorKind::Unencodable, detail)
+}
+
+/// The text form of any value.
+pub(crate) fn lexical_string(v: &Value<'_>) -> Result<String> {
+    match v.as_str() {
+        Some(s) => Ok(s.into()),
+        None => {
+            let mut size = 64;
+            loop {
+                let mut buf = alloc::vec![0u8; size];
+                match v.write_lexical(&mut buf) {
+                    Ok(s) => return Ok(s.into()),
+                    Err(e)
+                        if e.kind() == ErrorKind::BufferFull
+                            && size < 1 << 26 =>
+                    {
+                        size *= 8
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
+    }
+}
+
+/// Checks `v` against `slot` and converts it (writer rule 6).
+pub(crate) fn prepare<'a>(
+    schema: Option<&Schema>,
+    slot: Slot,
+    v: &Value<'a>,
+) -> Result<Prepared<'a>> {
+    match slot {
+        Slot::Str | Slot::TypeText => {
+            Ok(Prepared::Str(lexical_text(v)?, None))
+        }
+        Slot::QName | Slot::TypeName => match v {
+            Value::QName(n) => Ok(Prepared::QName(
+                n.uri().into(),
+                n.local_name().into(),
+                n.prefix().map(Into::into),
+            )),
+            _ => Err(unencodable("xsi:type needs a QName value")),
+        },
+        Slot::Nil => match v {
+            Value::Bool(b) | Value::BoolDigit(b) => Ok(Prepared::Bool(*b)),
+            _ => lexical::parse_bool(&lexical_text(v)?)
+                .map(|(b, _)| Prepared::Bool(b))
+                .ok_or_else(|| unencodable("xsi:nil needs a Boolean")),
+        },
+        Slot::Typed(ty) => {
+            let schema = schema
+                .ok_or_else(|| internal("typed slot without a schema"))?;
+            prepare_typed(schema, ty, v)
+        }
+        Slot::Lexical(ty) => {
+            let schema = schema
+                .ok_or_else(|| internal("typed slot without a schema"))?;
+            Ok(Prepared::Str(lexical_text(v)?, lexical_charset(schema, ty)))
+        }
+        Slot::NilText => {
+            let s = lexical_text(v)?;
+            lexical::parse_bool(&s)
+                .ok_or_else(|| unencodable("xsi:nil needs a Boolean"))?;
+            Ok(Prepared::Str(s, Some(boolean_charset())))
+        }
+    }
+}

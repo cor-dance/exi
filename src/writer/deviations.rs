@@ -12,13 +12,76 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
+use super::Writer;
 #[cfg(doc)]
 use super::WriterConfig;
-use super::{DeviationKind, Deviations, Writer};
 use crate::coding::Sink;
 use crate::engine;
 use crate::grammar::EventCode;
 use crate::{Name, NameId};
+
+/// What a schema did not declare by name, by kind: names matched by a
+/// wildcard or by EXI's added productions (§8.5.4.4.1), and content
+/// only those could encode.
+///
+/// ```
+/// use exi::{Coding, DeviationKind, EventSink, OwnedName, Options, Writer, WriterConfig};
+/// use exi::grammar::{GrammarSet, informed::Prod};
+/// # use exi::strings::{GlobalConfig, GlobalStrings};
+/// let mut b = GrammarSet::builder();
+/// let empty = b.complex_type(None, vec![vec![Prod::EE]]);
+/// let root = b.element(OwnedName::new("", "root"), empty, false);
+/// b.global(root);
+/// let set = b.build()?;
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// let grammars = set.attach(&strings)?;
+/// let loose = Options::builder().coding(Coding::ByteAligned).build()?;
+/// let mut w = Writer::new(Vec::new(), WriterConfig::new(loose, &grammars).count_deviations(true))?;
+/// w.start_element("root")?;                                // declared empty
+/// w.start_element("extra")?;
+/// w.end_element()?;
+/// w.text("note")?;
+/// w.end_element()?;
+/// w.end_document()?;
+/// let kinds: Vec<DeviationKind> = w.deviations().unwrap().iter().map(|d| d.0).collect();
+/// assert!(kinds.contains(&DeviationKind::Element));
+/// assert!(kinds.contains(&DeviationKind::Text));
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum DeviationKind {
+    /// An element the parent's type does not name: SE(\*) or
+    /// SE(uri:\*).
+    Element,
+    /// An attribute the element's type does not name: AT(\*) or
+    /// AT(uri:\*).
+    Attribute,
+    /// A declared attribute whose value its type cannot hold (AT
+    /// \[untyped value\]).
+    UntypedValue,
+    /// Text where the type declares none, or that its type cannot hold
+    /// (CH \[untyped\]).
+    Text,
+    /// An element that ended before its content model allowed (EE).
+    EarlyEnd,
+}
+
+/// Counts of [`DeviationKind`]s, by element and name: what a page
+/// needed that the schema lacks, for proposing the next schema
+/// version.
+///
+/// ```
+/// use exi::{DeviationKind, Deviations};
+/// let mut d = Deviations::default();
+/// d.add(DeviationKind::Attribute, "{urn:x}p", "{}data-x");
+/// d.add(DeviationKind::Attribute, "{urn:x}p", "{}data-x");
+/// assert_eq!(d.iter().next(), Some((DeviationKind::Attribute, "{urn:x}p", "{}data-x", 2)));
+/// ```
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Deviations {
+    pub(super) counts:
+        alloc::collections::BTreeMap<(DeviationKind, String, String), u64>,
+}
 
 impl Deviations {
     /// One more: names in Clark notation (`{uri}local`); `name` empty

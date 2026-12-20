@@ -11,13 +11,69 @@
 
 #[cfg(doc)]
 use super::Writer;
-use super::WriterConfig;
 use crate::grammar::Grammars;
 use crate::{Header, Limits, Options, Sequence};
 
+/// Configuration for a [`Writer`].
+///
+/// Every coding writes the same events: attributes, prefixed names,
+/// namespaces and repeated values here are read back unchanged.
+///
+/// ```
+/// # #[cfg(all(feature = "bit-packed", feature = "compression"))] {
+/// use exi::{Coding, EventSink, Options, OwnedEvent, Preserve, Reader, ReaderConfig, Step, Writer, WriterConfig};
+/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// # let set = GrammarSet::schemaless();
+/// # let grammars = set.attach(&strings)?;
+/// let mut seen: Vec<Vec<OwnedEvent>> = Vec::new();
+/// for coding in [Coding::BitPacked, Coding::ByteAligned, Coding::PreCompression, Coding::Compression] {
+///     let opts = Options::builder()
+///         .coding(coding)
+///         .preserve(Preserve::PREFIXES)
+///         .build()?;
+///     let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &grammars))?;
+///     w.start_element(("urn:feed", "feed"))?;
+///     w.namespace("", "urn:feed")?;
+///     w.namespace("x", "urn:x")?;
+///     for i in 0..150 {
+///         w.start_element(("urn:feed", "item"))?;
+///         w.attribute("id", i.to_string().as_str())?;
+///         w.attribute(("urn:x", "kind"), if i % 2 == 0 { "even" } else { "odd" })?;
+///         w.text("same text")?;
+///         w.end_element()?;
+///     }
+///     w.end_element()?;
+///     w.end_document()?;
+///     let bytes = w.into_sink();
+///     let mut r: Reader = Reader::new(ReaderConfig::new(&grammars))?;
+///     r.feed(&bytes);
+///     r.end_input();
+///     let mut events = Vec::new();
+///     while let Step::Event(e, _) = r.next()? { events.push(e.to_owned()); }
+///     seen.push(events);
+/// }
+/// assert_eq!(seen[0].len(), 2 + 4 + 150 * 5);              // SD SE NS NS EE ED; SE AT AT CH EE
+/// assert!(seen.windows(2).all(|p| p[0] == p[1]));
+/// # }
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct WriterConfig<'g> {
+    pub(super) options: Options,
+    pub(super) grammars: &'g Grammars<'g>,
+    pub(super) header: Header,
+    pub(super) sequence: Sequence,
+    pub(super) limits: Limits,
+    pub(super) count_deviations: bool,
+    pub(super) deflate_level: u32,
+    pub(super) canonical: bool,
+    pub(super) utc_time: bool,
+}
+
 impl<'g> WriterConfig<'g> {
-    /// Writes streams with `options` informed by `grammars`: one stream, options in the
-    /// header, no cookie, default limits.
+    /// Writes streams with `options` informed by `grammars`: one
+    /// stream, options in the header, no cookie, default limits.
     ///
     /// ```
     /// use exi::{Coding, EventSink, Options, Reader, ReaderConfig, Writer, WriterConfig};
@@ -230,8 +286,8 @@ impl<'g> WriterConfig<'g> {
     pub fn header(self, h: Header) -> Self {
         WriterConfig { header: h, ..self }
     }
-    /// How streams follow each other: [`Sequence`]. Frames are fragments, byte-aligned;
-    /// [`Writer::end_frame`] has an example.
+    /// How streams follow each other: [`Sequence`]. Frames are
+    /// fragments, byte-aligned; [`Writer::end_frame`] has an example.
     ///
     /// ```
     /// use exi::{Coding, ErrorKind, Options, Sequence, Writer, WriterConfig};

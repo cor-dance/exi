@@ -1,6 +1,6 @@
-// src/writer.rs
+// src/writer/setup.rs
 //
-// The EXI writer events in/out and coding options
+// The EXI writer, making it and starting again
 // Copyright © 2026 Arc Riley
 //
 // This file is free software and available for distribution by
@@ -8,237 +8,25 @@
 // are welcome only if this notice remains unchanged clearly
 // communicating that changes are made under these same conditions.
 //
-//! # Use
-//!
-//! Create a [`Writer`] over a [`Sink`], send events through
-//! [`EventSink`] (or its provided methods), and finish with
-//! [`Writer::end_document`]. SD is implicit before the first
-//! event; an explicit `StartDocument` event is accepted once, first.
-//!
-//! # Rules the writer applies
-//!
-//! 1. **Header.** Written before the first event:
-//!    [`WriterConfig::header`], default `Header::WithOptions { cookie:
-//!    false }`.
-//! 2. **Start tags are buffered** until the first content event,
-//!    `end_element` or `flush`, then written in EXI's order: SE, NS
-//!    events, `xsi:type`, `xsi:nil`, then the other attributes. Under
-//!    schema-informed grammars the declared attributes are sorted by
-//!    local name, then URI; callers need not sort. Schema-less streams
-//!    keep the order of the remaining attributes.
-//! 3. **Events the options do not keep are dropped** without error:
-//!    comments without `Preserve.comments`, and so on (see
-//!    [`crate::event`]).
-//! 4. **`xmlns` attributes** given as attributes become NS events with
-//!    `Preserve.prefixes`, and are dropped without it. Namespace
-//!    declarations are never written as attributes.
-//! 5. **Names** use the session's string tables and learned productions are always
-//!    used when they exist.
-//! 6. **Typed values** (schema-informed): a value given as text for a
-//!    typed slot is parsed into the slot's datatype; a typed value is
-//!    checked against it.
-//! 7. **Refused events**: under `strict`, an event that fits no
-//!    production — an undeclared element or attribute, a value the type
-//!    cannot hold, a missing required attribute before content —
-//!    returns `ErrorKind::Unencodable`. Nothing is written and nothing
-//!    changes; the writer stays usable. The caller skips the event (for
-//!    a start element, the whole element) and carries on. A buffered
-//!    start tag (rule 2) is written before the next event is matched,
-//!    because what may follow depends on the whole tag. When the
-//!    element's type has sub-types, its attributes are checked only
-//!    then (an `xsi:type` could still come), and a refusal there
-//!    poisons the writer: the SE is already written.
-//! 8. **Insignificant whitespace** (schema-informed): character data
-//!    that is all XML whitespace, where the state has no CH production,
-//!    is dropped. Indentation between elements of element-only content
-//!    is not part of the document's data (EXIficient does the same).
-//! 9. **Empty values** (schema-informed): an element that ends where
-//!    its state allows only CH, such as `<name/>` of type `xs:string`,
-//!    gets an empty value first. An empty value the type cannot hold,
-//!    such as `<count/>` of type `xs:int`, is `Unencodable`.
-//! 10. **Blocks** (pre-compression and compression): values wait until
-//!     their block of `blockSize` values is complete, then go out in
-//!     channel order, with the string tables updated in that order (EXI
-//!     §9, `crate::coding::block`). The DEFLATE level is
-//!     [`WriterConfig::deflate_level`].
-//! 11. **Ends.** `end_document` writes ED, pads to an octet, writes the
-//!     last block, and flushes. It is an error (`ErrorKind::State`)
-//!     while elements are open, or before the document element of a
-//!     non-fragment stream.
-//!
-//! Every other error poisons the writer: later calls return
-//! `ErrorKind::State`.
-//!
-//! # Flushing
-//!
-//! [`Writer::flush`] commits a buffered start tag and pushes every
-//! complete octet to the sink. What stays behind depends on the coding:
-//!
-//! | Coding | Held after `flush` |
-//! |---|---|
-//! | byte-aligned | nothing: the receiver has every event written so far |
-//! | bit-packed | up to 7 bits of the last event (`flush` returns how many) |
-//! | pre-compression, compression | the whole current block, until it fills or the document ends |
-//!
-//! # Frames
-//!
-//! With `Sequence::Frames` the options must set `fragment` and byte
-//! alignment, or [`Writer::new`] fails with `ErrorKind::Arg`. The
-//! header goes at the start of the first frame. [`Writer::end_frame`]
-//! is valid right after a top-level element ends, and returns
-//! the octets written since the previous frame. Joined end to end, the
-//! frames are one EXI fragment stream; `end_document` adds its ED.
 
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use crate::coding::body::BodyEncoder;
+use super::canonical::{CText, CanonicalElement};
+use super::output::FrameSink;
+use super::{Deviations, WriterConfig};
 use crate::coding::Sink;
+use crate::coding::body::BodyEncoder;
 use crate::engine::{self, State, WriteCode, check_options, err};
 use crate::event::Event;
 use crate::grammar::informed::ElementId;
 use crate::grammar::{Grammars, Terminal};
 use crate::header::Header;
 use crate::name::OwnedName;
-use crate::reader::Sequence;
 use crate::stream::EventSink;
 use crate::tables::{NameCache, SessionTables};
 use crate::value::OwnedValue;
-use crate::{Coding, ErrorKind, Limits, Options, Result};
-
-// EventSink::event enters handle in canonical.rs. After any text
-// buffering, handle_event in body.rs dispatches the event. It shares
-// the wire.rs coding methods with the start tag writer in attributes.rs.
-mod attributes;
-mod body;
-mod canonical;
-mod config;
-mod deviations;
-mod output;
-mod tag;
-mod wire;
-
-use canonical::{CText, CanonicalElement};
-use output::FrameSink;
-
-/// Configuration for a [`Writer`].
-///
-/// Every coding writes the same events: attributes, prefixed names, namespaces and
-/// repeated values here are read back unchanged.
-///
-/// ```
-/// # #[cfg(all(feature = "bit-packed", feature = "compression"))] {
-/// use exi::{Coding, EventSink, Options, OwnedEvent, Preserve, Reader, ReaderConfig, Step, Writer, WriterConfig};
-/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
-/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
-/// # let set = GrammarSet::schemaless();
-/// # let grammars = set.attach(&strings)?;
-/// let mut seen: Vec<Vec<OwnedEvent>> = Vec::new();
-/// for coding in [Coding::BitPacked, Coding::ByteAligned, Coding::PreCompression, Coding::Compression] {
-///     let opts = Options::builder()
-///         .coding(coding)
-///         .preserve(Preserve::PREFIXES)
-///         .build()?;
-///     let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &grammars))?;
-///     w.start_element(("urn:feed", "feed"))?;
-///     w.namespace("", "urn:feed")?;
-///     w.namespace("x", "urn:x")?;
-///     for i in 0..150 {
-///         w.start_element(("urn:feed", "item"))?;
-///         w.attribute("id", i.to_string().as_str())?;
-///         w.attribute(("urn:x", "kind"), if i % 2 == 0 { "even" } else { "odd" })?;
-///         w.text("same text")?;
-///         w.end_element()?;
-///     }
-///     w.end_element()?;
-///     w.end_document()?;
-///     let bytes = w.into_sink();
-///     let mut r: Reader = Reader::new(ReaderConfig::new(&grammars))?;
-///     r.feed(&bytes);
-///     r.end_input();
-///     let mut events = Vec::new();
-///     while let Step::Event(e, _) = r.next()? { events.push(e.to_owned()); }
-///     seen.push(events);
-/// }
-/// assert_eq!(seen[0].len(), 2 + 4 + 150 * 5);              // SD SE NS NS EE ED; SE AT AT CH EE
-/// assert!(seen.windows(2).all(|p| p[0] == p[1]));
-/// # }
-/// # Ok::<(), exi::Error>(())
-/// ```
-#[derive(Clone)]
-pub struct WriterConfig<'g> {
-    options: Options,
-    grammars: &'g Grammars<'g>,
-    header: Header,
-    sequence: Sequence,
-    limits: Limits,
-    count_deviations: bool,
-    deflate_level: u32,
-    canonical: bool,
-    utc_time: bool,
-}
-
-/// What a schema did not declare by name, by kind: names matched by a
-/// wildcard or by EXI's added productions (§8.5.4.4.1), and content
-/// only those could encode.
-///
-/// ```
-/// use exi::{Coding, DeviationKind, EventSink, OwnedName, Options, Writer, WriterConfig};
-/// use exi::grammar::{GrammarSet, informed::Prod};
-/// # use exi::strings::{GlobalConfig, GlobalStrings};
-/// let mut b = GrammarSet::builder();
-/// let empty = b.complex_type(None, vec![vec![Prod::EE]]);
-/// let root = b.element(OwnedName::new("", "root"), empty, false);
-/// b.global(root);
-/// let set = b.build()?;
-/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
-/// let grammars = set.attach(&strings)?;
-/// let loose = Options::builder().coding(Coding::ByteAligned).build()?;
-/// let mut w = Writer::new(Vec::new(), WriterConfig::new(loose, &grammars).count_deviations(true))?;
-/// w.start_element("root")?;                                // declared empty
-/// w.start_element("extra")?;
-/// w.end_element()?;
-/// w.text("note")?;
-/// w.end_element()?;
-/// w.end_document()?;
-/// let kinds: Vec<DeviationKind> = w.deviations().unwrap().iter().map(|d| d.0).collect();
-/// assert!(kinds.contains(&DeviationKind::Element));
-/// assert!(kinds.contains(&DeviationKind::Text));
-/// # Ok::<(), exi::Error>(())
-/// ```
-#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum DeviationKind {
-    /// An element the parent's type does not name: SE(\*) or
-    /// SE(uri:\*).
-    Element,
-    /// An attribute the element's type does not name: AT(\*) or
-    /// AT(uri:\*).
-    Attribute,
-    /// A declared attribute whose value its type cannot hold (AT
-    /// \[untyped value\]).
-    UntypedValue,
-    /// Text where the type declares none, or that its type cannot hold
-    /// (CH \[untyped\]).
-    Text,
-    /// An element that ended before its content model allowed (EE).
-    EarlyEnd,
-}
-
-/// Counts of [`DeviationKind`]s, by element and name: what a page
-/// needed that the schema lacks, for proposing the next schema
-/// version.
-///
-/// ```
-/// use exi::{DeviationKind, Deviations};
-/// let mut d = Deviations::default();
-/// d.add(DeviationKind::Attribute, "{urn:x}p", "{}data-x");
-/// d.add(DeviationKind::Attribute, "{urn:x}p", "{}data-x");
-/// assert_eq!(d.iter().next(), Some((DeviationKind::Attribute, "{urn:x}p", "{}data-x", 2)));
-/// ```
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Deviations {
-    counts: alloc::collections::BTreeMap<(DeviationKind, String, String), u64>,
-}
+use crate::{Coding, ErrorKind, Result};
 
 /// Writes one EXI stream (or a sequence of frames) to a sink.
 ///
@@ -388,7 +176,8 @@ pub struct Deviations {
 /// # Ok::<(), exi::Error>(())
 /// ```
 ///
-/// Values and attributes strict grammars refuse, and a namespace declared too late.
+/// Values and attributes strict grammars refuse, and a namespace
+/// declared too late.
 ///
 /// ```
 /// # #[cfg(feature = "xsd")] {
@@ -448,56 +237,56 @@ pub struct Deviations {
 /// # Ok::<(), exi::Error>(())
 /// ```
 pub struct Writer<'g, S: Sink> {
-    enc: BodyEncoder<FrameSink<S>>,
-    cfg: WriterConfig<'g>,
-    st: State<'g>,
-    tables: SessionTables<'g>,
-    name_cache: NameCache<16>,
+    pub(super) enc: BodyEncoder<FrameSink<S>>,
+    pub(super) cfg: WriterConfig<'g>,
+    pub(super) st: State<'g>,
+    pub(super) tables: SessionTables<'g>,
+    pub(super) name_cache: NameCache<16>,
     /// The header has been written.
-    started: bool,
-    poisoned: bool,
+    pub(super) started: bool,
+    pub(super) poisoned: bool,
     /// A start tag not yet written: its SE was checked, its NS and AT
     /// events wait.
-    pending: Option<Pending>,
-    spare_attrs: Vec<(OwnedName, OwnedValue)>,
-    tag_order: Vec<usize>,
+    pub(super) pending: Option<Pending>,
+    pub(super) spare_attrs: Vec<(OwnedName, OwnedValue)>,
+    pub(super) tag_order: Vec<usize>,
     /// The innermost open element has had no content yet: attributes
     /// may still come.
-    in_start: bool,
+    pub(super) in_start: bool,
     /// With `Preserve.prefixes`: the prefix and URI of that element
     /// while no NS event has been marked `local_element_ns` for it.
-    unmarked: Option<(String, String)>,
+    pub(super) unmarked: Option<(String, String)>,
     /// Namespace bindings in scope, for QName values given as text:
     /// prefix, URI, depth.
-    bindings: Vec<(String, String, u32)>,
-    events: u64,
+    pub(super) bindings: Vec<(String, String, u32)>,
+    pub(super) events: u64,
     /// A top-level element just ended (frames).
-    frame_ready: bool,
-    deviations: Option<Deviations>,
+    pub(super) frame_ready: bool,
+    pub(super) deviations: Option<Deviations>,
     /// Canonical EXI: text waiting for the next event, and for each
     /// open element whether it has had a child element and whether
     /// `xml:space="preserve"` is in scope.
-    ctext: Option<CText>,
-    canonical_elements: Vec<CanonicalElement>,
+    pub(super) ctext: Option<CText>,
+    pub(super) canonical_elements: Vec<CanonicalElement>,
 }
 
-struct Pending {
+pub(super) struct Pending {
     // A declared SE already carries its name when prefixes and SC are
     // off.
-    name: Option<OwnedName>,
-    term: Terminal,
-    code: WriteCode,
+    pub(super) name: Option<OwnedName>,
+    pub(super) term: Terminal,
+    pub(super) code: WriteCode,
     /// The declaration the element enters, when schema-informed.
-    decl: Option<ElementId>,
-    ns: Vec<(String, String)>,
-    attrs: Vec<(OwnedName, OwnedValue)>,
+    pub(super) decl: Option<ElementId>,
+    pub(super) ns: Vec<(String, String)>,
+    pub(super) attrs: Vec<(OwnedName, OwnedValue)>,
 }
 
-fn state(detail: &'static str) -> crate::Error {
+pub(super) fn state(detail: &'static str) -> crate::Error {
     err(ErrorKind::State, detail)
 }
 
-fn unencodable(detail: &'static str) -> crate::Error {
+pub(super) fn unencodable(detail: &'static str) -> crate::Error {
     err(ErrorKind::Unencodable, detail)
 }
 
@@ -627,6 +416,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         }
         old.into_sink().sink
     }
+
     /// Starts a new stream with `grammars` and `sink`, returning the
     /// old sink. Clears learned grammars, session tables, deviation
     /// counts, and any poisoned state.
@@ -676,16 +466,10 @@ impl<'g, S: Sink> Writer<'g, S> {
         self.cfg.grammars = grammars;
         Ok(self.reset(sink))
     }
-}
 
-impl<S: Sink> EventSink for Writer<'_, S> {
-    fn event(&mut self, ev: &Event<'_>) -> Result<()> {
-        self.guard(|w| w.handle(ev))
-    }
-}
-
-impl<'g, S: Sink> Writer<'g, S> {
-    fn new_session(cfg: &WriterConfig<'g>) -> (State<'g>, SessionTables<'g>) {
+    pub(super) fn new_session(
+        cfg: &WriterConfig<'g>,
+    ) -> (State<'g>, SessionTables<'g>) {
         engine::new_session(
             cfg.options.clone(),
             cfg.grammars,
@@ -694,7 +478,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         )
     }
 
-    fn guard<T>(
+    pub(super) fn guard<T>(
         &mut self,
         f: impl FnOnce(&mut Self) -> Result<T>,
     ) -> Result<T> {
@@ -710,11 +494,17 @@ impl<'g, S: Sink> Writer<'g, S> {
         r
     }
 
-    fn informed_non_strict(&self) -> bool {
+    pub(super) fn informed_non_strict(&self) -> bool {
         !self.cfg.options.strict()
             && matches!(
                 self.st.stack.last().map(|f| f.kind),
                 Some(engine::FrameKind::Informed { .. })
             )
+    }
+}
+
+impl<S: Sink> EventSink for Writer<'_, S> {
+    fn event(&mut self, ev: &Event<'_>) -> Result<()> {
+        self.guard(|w| w.handle(ev))
     }
 }

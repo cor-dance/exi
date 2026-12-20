@@ -1,0 +1,156 @@
+// src/header/options_doc/write.rs
+//
+// Writing the options document
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+
+use crate::coding::Encoder;
+use crate::coding::datatypes::{write_chars, write_uint};
+use crate::header::S;
+use crate::options::{Coding, Preserve, SchemaId};
+use crate::{Options, Result};
+
+/// Writes the code `pos` of a state with `n` productions.
+fn code<E: Encoder>(e: &mut E, pos: u32, n: u32) -> Result<()> {
+    e.nbit(S, pos, crate::coding::width(n))
+}
+
+pub(in crate::header) fn write<E: Encoder>(
+    e: &mut E,
+    o: &Options,
+) -> Result<()> {
+    let byte_or_pre =
+        matches!(o.coding(), Coding::ByteAligned | Coding::PreCompression);
+    let uncommon = byte_or_pre
+        || o.self_contained()
+        || o.value_max_length().is_some()
+        || o.value_partition_capacity().is_some();
+    let preserve = o.preserve() != Preserve::empty();
+    // blockSize has an effect only with compression and
+    // pre-compression, so it is sent only then (EXIficient does the
+    // same).
+    let block = o.block_size() != 1_000_000
+        && matches!(o.coding(), Coding::Compression | Coding::PreCompression);
+    let lesscommon = uncommon || preserve || block;
+    let compression = o.coding() == Coding::Compression;
+    let common =
+        compression || o.fragment() || o.schema_id() != &SchemaId::Absent;
+
+    code(e, 0, 2)?; // Doc: SE(header)
+    // Header0..3: lesscommon, common, strict, EE
+    let mut h = 0;
+    if lesscommon {
+        code(e, 0, 4)?;
+        h = 1;
+        let mut l = 0; // Less0..3: uncommon, preserve, blockSize, EE
+        if uncommon {
+            code(e, 0, 4)?;
+            l = 1;
+            // Unc0 has 7 productions (alignment …
+            // datatypeRepresentationMap, SE(*), EE); Unc1..5 drop the
+            // earlier SEs and SE(*).
+            let unc_n = [7u32, 5, 4, 3, 2, 2];
+            let unc_ee = [6u32, 4, 3, 2, 1, 1];
+            let mut u = 0usize;
+            let go = |e: &mut E, target: usize, u: &mut usize| -> Result<()> {
+                // In Unc0, SE(alignment) is 0; in Unc_k the SE leading
+                // to Unc_t is t - k - 1.
+                code(e, (target - *u - 1) as u32, unc_n[*u])?;
+                *u = target;
+                Ok(())
+            };
+            if byte_or_pre {
+                go(e, 1, &mut u)?;
+                code(
+                    e,
+                    if o.coding() == Coding::ByteAligned { 0 } else { 1 },
+                    2,
+                )?; // Align0
+                // byte / pre-compress: EE (0 bits); Align1: EE (0 bits)
+            }
+            if o.self_contained() {
+                go(e, 2, &mut u)?; // selfContained: EE (0 bits)
+            }
+            if let Some(n) = o.value_max_length() {
+                go(e, 3, &mut u)?;
+                write_uint(e, S, n as u64)?; // UInt0: CH; UInt1: EE
+            }
+            if let Some(n) = o.value_partition_capacity() {
+                go(e, 4, &mut u)?;
+                write_uint(e, S, n as u64)?;
+            }
+            code(e, unc_ee[u], unc_n[u])?;
+        }
+        if preserve {
+            code(e, 1 - l, 4 - l)?;
+            l = 2;
+            let flags = [
+                Preserve::DTD,
+                Preserve::PREFIXES,
+                Preserve::LEXICAL_VALUES,
+                Preserve::COMMENTS,
+                Preserve::PIS,
+            ];
+            let mut at = 0usize; // flags before `at` are behind us
+            for (i, f) in flags.iter().enumerate() {
+                if o.preserve().contains(*f) {
+                    code(e, (i - at) as u32, (6 - at) as u32)?; // flag element: EE (0 bits)
+                    at = i + 1;
+                }
+            }
+            code(e, (5 - at) as u32, (6 - at) as u32)?;
+        }
+        if block {
+            code(e, 2 - l, 4 - l)?;
+            l = 3;
+            write_uint(e, S, o.block_size() as u64)?;
+        }
+        code(e, 3 - l, 4 - l)?;
+    }
+    if common {
+        code(e, 1 - h, 4 - h)?;
+        h = 2;
+        let mut c = if compression {
+            code(e, 0, 4)?;
+            1
+        } else {
+            0
+        };
+        if o.fragment() {
+            code(e, 1 - c, 4 - c)?;
+            c = 2;
+        }
+        if !matches!(o.schema_id(), SchemaId::Absent) {
+            code(e, 2 - c, 4 - c)?;
+            c = 3;
+        }
+        match o.schema_id() {
+            SchemaId::Nil => {
+                code(e, 0, 2)?; // Sid0: AT(xsi:nil)
+                e.nbit(S, 1, 1)?; // true; then EE (0 bits)
+            }
+            SchemaId::BuiltinTypes => {
+                code(e, 1, 2)?; // Sid0: CH
+                write_uint(e, S, 2)?; // literal of 0 characters
+            }
+            SchemaId::Id(s) => {
+                code(e, 1, 2)?;
+                write_uint(e, S, s.chars().count() as u64 + 2)?;
+                write_chars(e, S, s)?;
+            }
+            SchemaId::Absent => {}
+        }
+        code(e, 3 - c, 4 - c)?;
+    }
+    if o.strict() {
+        code(e, 2 - h, 4 - h)?;
+        h = 3;
+    }
+    code(e, 3 - h, 4 - h)?;
+    Ok(()) // DocEnd: ED (0 bits)
+}

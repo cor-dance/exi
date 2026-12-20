@@ -9,9 +9,60 @@
 // communicating that changes are made under these same conditions.
 //
 
-use super::{ReaderConfig, Sequence};
+#[cfg(doc)]
+use super::Reader;
+use super::Sequence;
 use crate::grammar::Grammars;
 use crate::{Limits, Options};
+
+/// Configuration for a [`Reader`].
+///
+/// One configuration reads every coding: the header says which.
+/// Pre-compression and compression streams arrive a block at a time.
+///
+/// ```
+/// # #[cfg(all(feature = "bit-packed", feature = "compression"))] {
+/// use exi::{Coding, EventSink, Options, OwnedEvent, Reader, ReaderConfig, Step, Writer, WriterConfig};
+/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// # let set = GrammarSet::schemaless();
+/// # let grammars = set.attach(&strings)?;
+/// let read = |cfg: ReaderConfig<'_>, bytes: &[u8]| -> exi::Result<Vec<OwnedEvent>> {
+///     let mut r: Reader = Reader::new(cfg)?;
+///     r.feed(bytes);
+///     r.end_input();
+///     let mut out = Vec::new();
+///     while let Step::Event(e, _) = r.next()? { out.push(e.to_owned()); }
+///     Ok(out)
+/// };
+/// let mut seen = Vec::new();
+/// for coding in [Coding::BitPacked, Coding::ByteAligned, Coding::PreCompression, Coding::Compression] {
+///     let opts = Options::builder().coding(coding).build()?;
+///     let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &grammars))?;
+///     w.start_element("log")?;
+///     for i in 0..200 {
+///         w.start_element("entry")?;
+///         w.attribute("n", i.to_string().as_str())?;
+///         w.text("ok")?;
+///         w.end_element()?;
+///     }
+///     w.end_element()?;
+///     w.end_document()?;
+///     let events = read(ReaderConfig::new(&grammars), &w.into_sink())?;
+///     assert_eq!(events.len(), 2 + 2 + 200 * 4);
+///     seen.push(events);
+/// }
+/// assert!(seen.windows(2).all(|p| p[0] == p[1]));      // every coding, the same events
+/// # }
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct ReaderConfig<'g> {
+    pub(super) grammars: &'g Grammars<'g>,
+    pub(super) options: Option<Options>,
+    pub(super) sequence: Sequence,
+    pub(super) limits: Limits,
+}
 
 impl<'g> ReaderConfig<'g> {
     /// Reads streams informed by `grammars`, with the header's options,
