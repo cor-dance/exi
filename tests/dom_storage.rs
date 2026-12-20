@@ -2,6 +2,7 @@
 //! ownership.
 #![cfg(feature = "dom")]
 
+use exi::Name;
 use exi::dom::{Document, NodeId, raw::RawNode};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use std::ffi::CStr;
@@ -105,5 +106,26 @@ fn adopted_nodes_from_several_chunks_outlive_both_previous_owners()
         last.remove(id);
         assert!(!last.contains(id));
     }
+    Ok(())
+}
+
+/// A move that fails to repair one element still repairs the rest, so
+/// nothing points at the namespaces of the old ancestors (found by
+/// fuzzing: such a pointer was read after they were freed).
+#[test]
+fn a_failed_repair_leaves_no_outside_namespace() -> exi::Result<()> {
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let mut doc = Document::new(&strings);
+    let top = doc.new_element("top")?;
+    doc.declare_ns(top, Some("x"), "urn:x")?;
+    let mid = doc.new_child(top, "mid", None)?;
+    let low = doc.new_child(mid, Name::new("urn:x", "low"), None)?;
+    assert_eq!(doc.name(low).unwrap().prefix(), Some("x"));
+    // `mid` is in no namespace, so in the tree it needs `xmlns=""`.
+    doc.declare_ns(mid, None, "urn:x")?;
+    assert!(doc.set_root(mid).is_err());
+    assert_eq!(doc.name(low).unwrap().prefix(), None);
+    doc.remove(top);
+    assert_eq!(doc.name(low).unwrap().uri(), "urn:x");
     Ok(())
 }

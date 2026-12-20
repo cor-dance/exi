@@ -215,17 +215,27 @@ impl<'g> Document<'g> {
         el: *mut RawNode,
         mode: Declare,
     ) -> Result<()> {
+        // After an error the rest is still repaired: the subtree may
+        // have moved already, and a pointer to a declaration outside it
+        // would dangle once that is freed.
+        let mut result = Ok(());
         // SAFETY: the subtree stays live and namespace repair edits
         // declarations and bindings without changing the tree links.
         unsafe {
             for element in subtree_elements(el) {
-                self.fix_ns(element, mode)?;
+                if let Err(e) = self.fix_ns(element, mode) {
+                    self.leave_ns(element.cast(), &[]);
+                    result = result.and(Err(e));
+                }
                 for attr in list((*element).properties) {
-                    self.fix_attr_ns(attr, mode)?;
+                    if let Err(e) = self.fix_attr_ns(attr, mode) {
+                        self.leave_ns(attr.cast(), &[]);
+                        result = result.and(Err(e));
+                    }
                 }
             }
         }
-        Ok(())
+        result
     }
 
     /// Whether `p` is in the document's tree (not unlinked, nor inside

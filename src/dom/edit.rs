@@ -234,7 +234,11 @@ impl<'g> Document<'g> {
     /// # Safety
     ///
     /// `p` is a live element or attribute, its declaration live.
-    unsafe fn leave_ns(&mut self, p: *mut RawCommon, inside: &[*mut RawNs]) {
+    pub(super) unsafe fn leave_ns(
+        &mut self,
+        p: *mut RawCommon,
+        inside: &[*mut RawNs],
+    ) {
         // SAFETY: the caller's contract.
         unsafe {
             let field = ns_field(p);
