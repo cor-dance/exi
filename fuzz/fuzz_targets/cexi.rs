@@ -888,10 +888,17 @@ fn xml_text(s: &str) -> bool {
     })
 }
 
+/// White space, or a list without items: what empty text becomes where
+/// the schema has a list.
 fn blank(e: &Ev) -> bool {
     e.kind == EXI_EV_CH
-        && e.vt == EXI_V_STRING
-        && e.text.bytes().all(|b| b" \t\r\n".contains(&b))
+        && match e.vt {
+            EXI_V_STRING => {
+                e.text.bytes().all(|b| b" \t\r\n".contains(&b))
+            }
+            EXI_V_LIST => e.more.is_empty() && e.text == "list 0 []",
+            _ => false,
+        }
 }
 
 unsafe fn check(
