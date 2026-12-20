@@ -131,6 +131,12 @@ unsafe fn check_options(r: *mut exi_reader) {
     }
 }
 
+/// The same status. An event can be both damaged and over a limit, and
+/// how its input was cut decides which is found first.
+fn same_end(a: exi_status, b: exi_status) -> bool {
+    a == b || (a < 0 && b < 0 && (a == EXI_E_LIMIT || b == EXI_E_LIMIT))
+}
+
 /// After an error every call but reset and free is refused.
 unsafe fn check_end(r: *mut exi_reader, s: exi_status) {
     unsafe {
@@ -263,7 +269,7 @@ unsafe fn run(
         let s =
             read(r, &feed(pieces >> 4), &mut |r| exi_reader_run(r, &h, user));
         check_end(r, s);
-        assert_eq!(s, end, "run ends differently");
+        assert!(same_end(s, end), "run ends with {s}, not {end}");
         assert!((*user.cast::<Seen>()).events == all, "run differs");
 
         // Stopped by a handler.
@@ -273,7 +279,11 @@ unsafe fn run(
         let s = read(r, &feed(pieces), &mut |r| exi_reader_run(r, &h, user));
         check_end(r, s);
         let n = all.len().min(stop + 1);
-        assert_eq!(s, if all.len() > stop { EXI_E_ABORTED } else { end });
+        if all.len() > stop {
+            assert_eq!(s, EXI_E_ABORTED);
+        } else {
+            assert!(same_end(s, end), "stopped run ends with {s}, not {end}");
+        }
         assert!((*user.cast::<Seen>()).events == all[..n], "stopped run");
 
         if xml || drop_handlers {
@@ -315,7 +325,7 @@ unsafe fn run(
             }
         });
         check_end(r, s);
-        assert_eq!(s, end, "skipping ends differently");
+        assert!(same_end(s, end), "skipping ends with {s}, not {end}");
         assert!(left == without(&all, every), "skipping differs");
         exi_reader_free(r);
     }
