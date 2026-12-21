@@ -256,12 +256,6 @@ Findings so far (synthetic XMPP data):
   - `selfContained` in schema-informed streams that are not strict;
   - `datatypeRepresentationMap` and user meta-data in the options document.
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
-- Lexical `xsi:type` departs from EXI §7 (Table 7-1), which makes it a String when
-  `lexicalValues` is set; libexi writes a QName (`SPEC-ISSUES.md`). A small
-  reproduction using `fixtures/input/complex.xsd` and `byte,strict,lexical`
-  is `<shape xmlns="urn:c" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Derived" kind="mid"><name>one</name><extra>9</extra></shape>`.
-  EXIficient emits the lexical string `Derived`, while libexi emits
-  a QName and cannot decode the reference stream.
 - The generator for `schemas/xhtml5-1.xsd` (`gen_xhtml5.py`) lives outside the repo.
   Add it, or record how the schema is maintained.
 - No fuzzing harness yet. The goal is 24 hours without a failure on every target.

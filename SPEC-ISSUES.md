@@ -56,11 +56,17 @@ gives QName for "xsi:type attribute values when Preserve.lexicalValues option va
 false". §8.5.4.4.1 assigns xsi:type "the QName datatype representation" with no such
 condition.
 
-libexi codes `xsi:type` as a QName in every stream, which departs from §7. EXIficient
-1.0.7 codes it as a String, which follows §7 (AGENTS.md has a small reproduction). To fix
-in libexi.
+A String names a type by its prefix, and §6.3 notes that `lexicalValues` with `xsi:type`
+calls for preserving prefixes. A strict stream cannot preserve prefixes (§5.4), so it
+carries no namespace declarations, and a reader can resolve only a name in no namespace.
+EXIficient 1.0.7 resolves the name with the XML's declarations when writing, and cannot
+read the stream it wrote when the type is in a namespace.
 
-Proposal: add the condition to §8.5.4.4.1.
+libexi (`src/engine/xsi.rs`): a String in every stream. In a strict stream a name is
+resolved in no namespace, and an `xsi:type` the reader could not resolve is refused.
+
+Proposal: add the condition to §8.5.4.4.1, and say how a strict stream names a type in a
+namespace, or that it cannot.
 
 ### `blockSize` in the options document
 

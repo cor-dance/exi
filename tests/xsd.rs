@@ -444,6 +444,50 @@ fn xsi_type_names_a_derived_type() {
     assert!(!fits(&set, "<e><a/><b/></e>"));
 }
 
+/// Under `Preserve.lexicalValues`, `xsi:type` is a string (EXI §7, Table
+/// 7-1). A strict stream carries no namespace declarations, so a reader
+/// can resolve only a name in no namespace: a type in a namespace is
+/// refused.
+#[test]
+fn strict_lexical_xsi_type_names_types_in_no_namespace() {
+    let body = r#"<xs:complexType name="Base"><xs:sequence><xs:element name="a"/></xs:sequence></xs:complexType>
+           <xs:complexType name="Derived"><xs:complexContent><xs:extension base="{p}Base">
+             <xs:sequence><xs:element name="b"/></xs:sequence>
+           </xs:extension></xs:complexContent></xs:complexType>
+           <xs:element name="e" type="{p}Base"/>"#;
+    let write = |attrs: &str, p: &str, xml: &str| {
+        let set = GrammarSet::from_xsd(&schema(attrs, &body.replace("{p}", p))).unwrap();
+        let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+        let g = set.attach(&s).unwrap();
+        let opts = Options::builder()
+            .coding(Coding::ByteAligned)
+            .strict(true)
+            .preserve(exi::Preserve::LEXICAL_VALUES)
+            .build()
+            .unwrap();
+        let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &g)).unwrap();
+        let mut x: XmlReader = XmlReader::new(XmlConfig::new(), &g);
+        x.feed(xml.as_bytes());
+        x.end_input();
+        exi::transcode(&mut x, &mut w).map(|_| w.into_sink())
+    };
+    let xsi = r#"xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#;
+    let exi = write(
+        "",
+        "",
+        &format!(r#"<e {xsi} xsi:type="Derived"><a/><b/></e>"#),
+    )
+    .unwrap();
+    assert!(exi.windows(7).any(|w| w == b"Derived"), "a string");
+    let e = write(
+        r#"xmlns:t="urn:t" targetNamespace="urn:t""#,
+        "t:",
+        &format!(r#"<t:e xmlns:t="urn:t" {xsi} xsi:type="t:Derived"><a/><b/></t:e>"#),
+    )
+    .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unencodable, "{e}");
+}
+
 /// A member of a substitution group without a type takes the head's.
 #[test]
 fn substitution_members_inherit_the_head_type() {

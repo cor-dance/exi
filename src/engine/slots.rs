@@ -26,7 +26,9 @@ pub(crate) enum Slot {
     QName,
     /// `xsi:nil` under strict: a Boolean.
     Nil,
-    /// `xsi:type` under strict: a type's name.
+    /// `xsi:type` under strict: a type's name. A string
+    /// ([`Slot::TypeText`]) under `Preserve.lexicalValues` instead (EXI
+    /// §7, Table 7-1).
     TypeName,
     Typed(SimpleTypeId),
     /// A typed value under `Preserve.lexicalValues`: a string, with the
@@ -36,7 +38,7 @@ pub(crate) enum Slot {
     /// `xsi:nil` under `Preserve.lexicalValues`: a string with the
     /// Boolean character set, which still decides the grammar.
     NilText,
-    /// `xsi:type` under `Preserve.lexicalValues`, not strict: a string
+    /// `xsi:type` under `Preserve.lexicalValues`: a string
     /// that still decides the grammar. Its prefix is resolved with the
     /// namespace declarations in the stream (EXI §8.5.4.4.1).
     TypeText,

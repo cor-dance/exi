@@ -1,0 +1,1 @@
+<doc xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><shape><name>a</name></shape><shape xsi:type="Derived"><name>b</name><extra>2</extra></shape><shape xsi:type="Base"><name>c</name></shape></doc>

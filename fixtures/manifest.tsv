@@ -283,6 +283,11 @@ string-list-bitp	bit,strict	string-list.xml	string-list.xsd
 loose-xsi-lexical	byte,prefixes,lexical	loose-xsi-lexical.xml	complex.xsd
 loose-xsi-lexical-pre	pre,prefixes,lexical	loose-xsi-lexical.xml	complex.xsd
 loose-xsi-lexical-bitp	bit,prefixes,lexical	loose-xsi-lexical.xml	complex.xsd
+# Strict lexical xsi:type is a String (EXI §7, Table 7-1). A strict stream carries no
+# namespace declarations, so only types in no namespace can be named (SPEC-ISSUES.md).
+xsi-lexical-strict	byte,strict,lexical	xsi-lexical.xml	xsi-lexical.xsd
+xsi-lexical-strict-bitp	bit,strict,lexical	xsi-lexical.xml	xsi-lexical.xsd
+xsi-lexical-strict-pre	pre,strict,lexical	xsi-lexical.xml	xsi-lexical.xsd
 # Not strict: content in an element whose type has none, after which only EE is declared
 loose-empty	byte	loose-empty.xml	complex.xsd
 loose-empty-bitp	bit	loose-empty.xml	complex.xsd

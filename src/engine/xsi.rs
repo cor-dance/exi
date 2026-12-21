@@ -34,7 +34,11 @@ impl<'g> State<'g> {
         };
         let td = self.schema?.ty(ty);
         match t {
-            Terminal::AT(XSI_TYPE) if td.castable => Some(Slot::TypeName),
+            Terminal::AT(XSI_TYPE) if td.castable => Some(if self.lexical() {
+                Slot::TypeText
+            } else {
+                Slot::TypeName
+            }),
             Terminal::AT(XSI_NIL) if nillable => {
                 Some(if self.lexical() { Slot::NilText } else { Slot::Nil })
             }
@@ -51,7 +55,11 @@ impl<'g> State<'g> {
         local: &str,
         kind: ErrorKind,
     ) -> Result<Option<TypeId>> {
-        if matches!(slot, Slot::QName | Slot::TypeText) {
+        // Outside strict streams any name may follow: one that names
+        // no type of the schema leaves the grammar as it is.
+        if slot == Slot::QName
+            || (slot == Slot::TypeText && !self.opts.strict())
+        {
             return Ok(self.schema.and_then(|s| s.type_named(uri, local)));
         }
         let schema = self.schema.ok_or_else(|| internal("no schema"))?;
