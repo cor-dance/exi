@@ -624,6 +624,33 @@ fn strict_xsi_type_names_any_type() {
     assert_eq!(e.unwrap_err().kind(), ErrorKind::Unencodable);
 }
 
+#[test]
+fn schema_order_follows_each_particle() {
+    // a occurs in two particles. After c, SE(a) comes from the later
+    // one, so its code follows SE(c) (EXI §8.5.4.3).
+    let set = compile(
+        "",
+        r#"<xs:element name="r"><xs:complexType><xs:sequence>
+             <xs:choice minOccurs="0" maxOccurs="unbounded">
+               <xs:element name="a"/><xs:element name="b"/>
+             </xs:choice>
+             <xs:sequence minOccurs="0" maxOccurs="unbounded">
+               <xs:element name="c"/>
+               <xs:element name="a" minOccurs="0" maxOccurs="unbounded"/>
+             </xs:sequence>
+           </xs:sequence></xs:complexType></xs:element>"#,
+    )
+    .unwrap();
+    let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&s).unwrap();
+    let after_c = |next: &str| {
+        let e = encode(&g, &format!("<r><c/><{next}/></r>")).unwrap();
+        e[e.len() - 3]
+    };
+    // SE(c) 0, SE(a) 1, EE 2: one byte each when byte-aligned.
+    assert_eq!((after_c("c"), after_c("a")), (0, 1));
+}
+
 /// In a fragment, a name declared with two types uses the element
 /// fragment grammar (EXI §8.5.3): its text, and an attribute declared
 /// with two types, are Strings, and it may be nil.

@@ -43,7 +43,7 @@ pub(super) fn content_states(
         ..Glushkov::default()
     };
     let f = g.particle(m)?;
-    // Each position's group keys: rank, then first appearance.
+    // Each position's group keys: rank, then the terminal.
     let ranks: Vec<Vec<(u8, usize)>> = g
         .keys
         .iter()
@@ -72,21 +72,26 @@ pub(super) fn content_states(
                 }
             }
         }
-        // Group by what each position matches, ordered by rank
-        // then first appearance.
-        let mut groups: BTreeMap<(u8, usize), (TermKey, Vec<usize>)> =
-            BTreeMap::new();
+        // Group by what each position matches. Groups are ordered by
+        // rank, then by the first leaf particle in schema order that
+        // gives this state the terminal (EXI §8.5.4.3).
+        let mut groups: BTreeMap<(u8, usize), Group> = BTreeMap::new();
         for &q in &follows {
-            for (k, gk) in g.keys[q].iter().zip(&ranks[q]) {
-                groups
-                    .entry(*gk)
-                    .or_insert_with(|| (k.clone(), Vec::new()))
-                    .1
-                    .push(q);
+            for (j, (k, gk)) in g.keys[q].iter().zip(&ranks[q]).enumerate() {
+                let at = (gk.0, g.leaf[q], j);
+                let e = groups.entry(*gk).or_insert_with(|| Group {
+                    at,
+                    key: k.clone(),
+                    target: Vec::new(),
+                });
+                e.at = e.at.min(at);
+                e.target.push(q);
             }
         }
+        let mut groups: Vec<Group> = groups.into_values().collect();
+        groups.sort_by_key(|grp| grp.at);
         let mut s = Vec::new();
-        for (_, (k, mut target)) in groups {
+        for Group { key: k, mut target, .. } in groups {
             target.sort();
             target.dedup();
             let next = match state_index.get(&target) {
@@ -118,6 +123,14 @@ pub(super) fn content_states(
         i += 1;
     }
     Ok(out)
+}
+
+/// The positions one terminal leads to from a state.
+struct Group {
+    /// Rank, then the first leaf particle and key that give it.
+    at: (u8, usize, usize),
+    key: TermKey,
+    target: Vec<usize>,
 }
 
 fn collect_all_prods(term: &Term, out: &mut Vec<Prod>) {

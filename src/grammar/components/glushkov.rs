@@ -53,10 +53,16 @@ impl TermKey {
 #[derive(Default)]
 pub(super) struct Glushkov {
     pub(super) keys: Vec<Vec<TermKey>>,
+    /// Each position's leaf particle, in depth-first order: schema
+    /// order for SE productions (EXI §8.5.4.3). Copies of a particle
+    /// unrolled for its occurrences share one leaf.
+    pub(super) leaf: Vec<usize>,
     pub(super) follow: Vec<BTreeSet<usize>>,
-    /// Terminals mapped to order of first appearance: schema order for
-    /// SE productions.
+    /// Terminals mapped to order of first appearance: a terminal's
+    /// identity.
     pub(super) seen: BTreeMap<OrderKey, usize>,
+    /// Leaf particles by address, numbered as first reached.
+    pub(super) leaves: BTreeMap<usize, usize>,
     /// Follow entries added and read so far, and the most allowed.
     pub(super) work: usize,
     pub(super) budget: usize,
@@ -161,6 +167,14 @@ impl Glushkov {
     }
 
     pub(super) fn term(&mut self, t: &Term) -> Result<Frag> {
+        if matches!(t, Term::Elem(_) | Term::Any(_)) {
+            // A particle's first copy is reached before any later
+            // particle, so this numbering is depth-first.
+            let next = self.leaves.len();
+            let leaf =
+                *self.leaves.entry(t as *const Term as usize).or_insert(next);
+            self.leaf.push(leaf);
+        }
         match t {
             Term::Elem(es) => {
                 let keys: Vec<TermKey> = es
