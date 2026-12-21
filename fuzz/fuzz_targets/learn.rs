@@ -48,6 +48,34 @@ fn essence(events: Vec<OwnedEvent>) -> Vec<String> {
     out
 }
 
+/// Whether an element with `xsi:nil="true"` has content: a child, or
+/// text other than white space. XML Schema allows a nilled element no
+/// content, so no schema fits it.
+fn nil_with_content(events: &[OwnedEvent]) -> bool {
+    let mut nil = vec![false];
+    for e in events {
+        match e {
+            OwnedEvent::StartElement(_) if *nil.last().unwrap() => return true,
+            OwnedEvent::StartElement(_) => nil.push(false),
+            OwnedEvent::EndElement(_) => {
+                nil.pop();
+            }
+            OwnedEvent::Attribute(n, v) if n.as_name().is(XSI, "nil") => {
+                let t = v.as_value().as_str().is_some_and(|s| matches!(s.trim(), "true" | "1"));
+                *nil.last_mut().unwrap() |= t;
+            }
+            OwnedEvent::Characters(v) if *nil.last().unwrap() => {
+                let blank = v.as_value().as_str().is_some_and(|s| s.bytes().all(|b| b" \t\r\n".contains(&b)));
+                if !blank {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
 fuzz_target!(|data: &[u8]| {
     let Some((&flags, xml)) = data.split_first() else { return };
     // A sequence of k optional elements makes an EXI grammar of about
@@ -88,9 +116,9 @@ fuzz_target!(|data: &[u8]| {
     // one is refused. With lexical values the writer keeps
     // xsi:nil="false", which the learned schema does not allow on an
     // element that is not nillable. Both are open questions for Arc.
-    // Other xsi: attributes, and an xsi:nil that is not a Boolean, fit
-    // no schema.
-    let plain = original.iter().all(|e| match e {
+    // Other xsi: attributes, an xsi:nil that is not a Boolean, and a
+    // nilled element with content fit no schema.
+    let plain = !nil_with_content(&original) && original.iter().all(|e| match e {
         OwnedEvent::Comment(_)
         | OwnedEvent::ProcessingInstruction { .. }
         | OwnedEvent::Doctype { .. } => false,
