@@ -234,6 +234,14 @@ impl<'a> Value<'a> {
 }
 
 /// How a binary value is written as text.
+///
+/// ```
+/// use exi::{BinaryKind, Value};
+/// let mut buf = [0; 16];
+/// assert_eq!(Value::Binary(b"hi", BinaryKind::Hex).write_lexical(&mut buf)?, "6869");
+/// assert_eq!(Value::Binary(b"hi", BinaryKind::Base64).write_lexical(&mut buf)?, "aGk=");
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BinaryKind {
     Base64,

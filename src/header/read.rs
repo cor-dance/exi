@@ -21,6 +21,19 @@ use crate::options::Coding;
 use crate::{Error, ErrorKind, Limits, Options, Result};
 
 /// A header that was read.
+///
+/// ```
+/// use exi::header::{parse_header, write_header};
+/// use exi::{Coding, Header, Limits, Options};
+/// let opts = Options::builder().coding(Coding::ByteAligned).build()?;
+/// let mut out = Vec::new();
+/// write_header(&mut out, Header::WithOptions { cookie: true }, &opts)?;
+/// let h = parse_header(&out, &Limits::new())?.unwrap();
+/// assert!(h.cookie);
+/// assert_eq!(h.options, Some(opts));
+/// assert_eq!(h.body_offset_bits, 8 * out.len() as u64);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ParsedHeader {
     pub cookie: bool,

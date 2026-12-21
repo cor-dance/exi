@@ -369,6 +369,20 @@ type TopCache = hashbrown::HashMap<
 /// A grammar set attached to global string tables: what readers and
 /// writers borrow. Create one per grammar set and global tables, and
 /// share it among any number of sessions.
+///
+/// ```
+/// use exi::grammar::GrammarSet;
+/// use exi::strings::{GlobalConfig, GlobalStrings};
+/// use exi::{Coding, Options, Reader, ReaderConfig, Writer, WriterConfig};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let set = GrammarSet::schemaless();
+/// let grammars = set.attach(&pool)?;
+/// let opts = Options::builder().coding(Coding::ByteAligned).build()?;
+/// // One `Grammars` serves any number of readers and writers.
+/// let _w = Writer::new(Vec::new(), WriterConfig::new(opts.clone(), &grammars))?;
+/// let _r: Reader = Reader::new(ReaderConfig::new(&grammars).options(opts))?;
+/// # Ok::<(), exi::Error>(())
+/// ```
 pub struct Grammars<'g> {
     set: &'g GrammarSet,
     initial: Initial<'g>,

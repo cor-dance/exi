@@ -30,6 +30,14 @@
 use core::fmt;
 
 /// `Result` with [`Error`] as the default error type.
+///
+/// ```
+/// use exi::{Error, ErrorKind, Result};
+/// fn depth(d: u32) -> Result<u32> {
+///     if d > 64 { Err(Error::new(ErrorKind::Limit, "max_depth")) } else { Ok(d) }
+/// }
+/// assert_eq!(depth(65).unwrap_err().kind(), ErrorKind::Limit);
+/// ```
 pub type Result<T, E = Error> = core::result::Result<T, E>;
 
 /// The broad category of an error.
@@ -52,6 +60,13 @@ pub type Result<T, E = Error> = core::result::Result<T, E>;
 /// | `Aborted` | A handler callback asked to stop | `EXI_E_ABORTED` (−14) |
 /// | `Internal` | A bug: a caught panic or a broken invariant | `EXI_E_INTERNAL` (−13) |
 /// | `Unencodable` | Writer only: the event fits no production; nothing was written; not fatal | `EXI_E_UNENCODABLE` (−16) |
+///
+/// ```
+/// use exi::{ErrorKind, Options, Preserve};
+/// // EXI §5.4: strict streams cannot preserve prefixes.
+/// let e = Options::builder().strict(true).preserve(Preserve::PREFIXES).build().unwrap_err();
+/// assert_eq!(e.kind(), ErrorKind::Arg);
+/// ```
 #[non_exhaustive]
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -81,6 +96,12 @@ pub enum ErrorKind {
 /// | `byte`, `bit` | EXI input: the offset of the event code or value that failed, as a byte offset from the start of the stream and a bit within that byte (0 = most significant). The bit is always 0 in byte-aligned bodies |
 /// | `event` | The index of the event being decoded or encoded, counting from 0 at SD |
 /// | `line`, `column` | XML text input: 1-based line and column, in characters, of the token that failed |
+///
+/// ```
+/// use exi::Position;
+/// let p = Position { line: 3, column: 7, ..Position::default() };
+/// assert_eq!((p.byte, p.bit, p.event), (0, 0, 0)); // EXI fields do not apply to XML text
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Position {
     pub byte: u64,

@@ -85,6 +85,18 @@ pub(crate) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 pub(crate) const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
 
 /// What happens to a name XML does not allow.
+///
+/// ```
+/// # #[cfg(feature = "html5ever")] {
+/// use exi::html::{html_to_xhtml_with, Coercion, HtmlOptions};
+/// let page = "<p @click=go>x";
+/// let rewritten = html_to_xhtml_with(page, &HtmlOptions::new())?;
+/// assert!(rewritten.contains("U000040click"));
+/// let refused = html_to_xhtml_with(page, &HtmlOptions::new().coercion(Coercion::Reject));
+/// assert_eq!(refused.unwrap_err().kind(), exi::ErrorKind::Xml);
+/// # }
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum Coercion {
     /// Each bad character becomes `U` and six uppercase hex digits (the

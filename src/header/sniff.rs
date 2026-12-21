@@ -12,6 +12,13 @@
 use super::COOKIE;
 
 /// What the start of some input looks like.
+///
+/// ```
+/// use exi::header::{sniff, Sniff};
+/// assert_eq!(sniff(b"$EXI\x80"), Sniff::Exi { cookie: true });
+/// assert_eq!(sniff(b"<?xml"), Sniff::NotExi);
+/// assert_eq!(sniff(b"$E"), Sniff::NeedMoreData);
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Sniff {
     /// EXI. Certain with the cookie; without it, only the

@@ -21,6 +21,16 @@ use crate::Result;
 /// documentation).
 ///
 /// `Debug` shows [`TableStats`], not the strings.
+///
+/// ```
+/// use exi::strings::{GlobalConfig, GlobalStrings};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let a = pool.values().intern("hello")?;
+/// let b = pool.values().intern("hello")?;
+/// assert_eq!(a.id(), b.id());
+/// assert_eq!(pool.values().refs(a.id()), 2);
+/// # Ok::<(), exi::Error>(())
+/// ```
 pub struct GlobalTable<K: Kind> {
     inner: UnsafeCell<Inner>,
     _kind: PhantomData<K>,

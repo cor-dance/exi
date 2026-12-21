@@ -74,6 +74,14 @@ use crate::{Error, ErrorKind, Result};
 /// | `ByteAligned` | every event-code part and value starts on an octet and takes whole octets |
 /// | `PreCompression` | byte-aligned, with values regrouped into channels |
 /// | `Compression` | pre-compression, then DEFLATE |
+///
+/// ```
+/// use exi::{Coding, Options};
+/// let o = Options::builder().coding(Coding::Compression).block_size(500).build()?;
+/// assert_eq!((o.coding(), o.block_size()), (Coding::Compression, 500));
+/// assert_eq!(Options::default().coding(), Coding::BitPacked);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[repr(u8)]
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Coding {
@@ -223,6 +231,14 @@ impl core::ops::Not for Preserve {
 /// | `Nil` | `<schemaId xsi:nil="true"/>` | no schema: built-in grammars only |
 /// | `BuiltinTypes` | `<schemaId></schemaId>` (empty) | the XML Schema built-in types only |
 /// | `Id(s)` | `<schemaId>s</schemaId>`, `s` not empty | the schema `s` names; resolved by the application |
+///
+/// ```
+/// use exi::{Options, SchemaId};
+/// let o = Options::builder().schema_id(SchemaId::Id("urn:libexi:xhtml5:1".into())).build()?;
+/// assert_eq!(o.schema_id(), &SchemaId::Id("urn:libexi:xhtml5:1".into()));
+/// assert_eq!(Options::default().schema_id(), &SchemaId::Absent);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub enum SchemaId {
     #[default]

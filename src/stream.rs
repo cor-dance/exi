@@ -53,6 +53,29 @@ use crate::value::IntoValue;
 use crate::Result;
 
 /// What a source returns from `next`.
+///
+/// ```
+/// use exi::{Coding, Options, Reader, ReaderConfig, Step};
+/// # use exi::grammar::GrammarSet;
+/// # use exi::strings::{GlobalConfig, GlobalStrings};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let set = GrammarSet::schemaless();
+/// let grammars = set.attach(&pool)?;
+/// let options = Options::builder().coding(Coding::ByteAligned).build()?;
+/// let mut reader: Reader = Reader::new(ReaderConfig::new(&grammars).options(options))?;
+/// let mut input: &[u8] = b"\x80\x01\x02a\x00"; // Bare byte-aligned stream for <a/>.
+/// let mut events = 0;
+/// loop {
+///     match reader.next()? {
+///         Step::Event(..) => events += 1,
+///         Step::NeedInput if input.is_empty() => reader.end_input(),
+///         Step::NeedInput => input = &input[reader.feed(input)..],
+///         Step::End => break,
+///     }
+/// }
+/// assert_eq!(events, 4); // SD SE EE ED
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Debug)]
 pub enum Step<'r> {
     /// An event, borrowing the source until the next call.
@@ -65,6 +88,25 @@ pub enum Step<'r> {
 }
 
 /// Where a run of events stopped.
+///
+/// ```
+/// use exi::{transcode, Coding, Options, Reader, ReaderConfig, Status};
+/// # use exi::grammar::GrammarSet;
+/// # use exi::strings::{GlobalConfig, GlobalStrings};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let set = GrammarSet::schemaless();
+/// let grammars = set.attach(&pool)?;
+/// let options = Options::builder().coding(Coding::ByteAligned).build()?;
+/// let mut reader: Reader = Reader::new(ReaderConfig::new(&grammars).options(options))?;
+/// let mut events: Vec<exi::OwnedEvent> = Vec::new();
+/// reader.feed(b"\x80\x01");
+/// assert_eq!(transcode(&mut reader, &mut events)?, Status::NeedInput);
+/// reader.feed(b"\x02a\x00"); // The rest of <a/>.
+/// reader.end_input();
+/// assert_eq!(transcode(&mut reader, &mut events)?, Status::End);
+/// assert_eq!(events.len(), 4);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     NeedInput,

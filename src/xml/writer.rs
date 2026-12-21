@@ -83,6 +83,21 @@ fn check_qname(n: Name<'_>) -> Result<()> {
 }
 
 /// How prefixes are chosen (module documentation).
+///
+/// ```
+/// use exi::{EventSink, Name, xml::{PrefixPolicy, XmlWriter, XmlWriterConfig}};
+/// let write = |p| -> exi::Result<Vec<u8>> {
+///     let mut w = XmlWriter::new(Vec::new(), XmlWriterConfig::new().prefixes(p));
+///     w.start_element(Name::new("urn:x", "a").with_prefix("x"))?;
+///     w.namespace("x", "urn:x")?;
+///     w.end_element()?;
+///     w.end_document()?;
+///     Ok(w.into_sink())
+/// };
+/// assert_eq!(write(PrefixPolicy::FromEvents)?, br#"<x:a xmlns:x="urn:x"/>"#);
+/// assert_eq!(write(PrefixPolicy::Generate)?, br#"<a xmlns="urn:x"/>"#);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum PrefixPolicy {
     #[default]

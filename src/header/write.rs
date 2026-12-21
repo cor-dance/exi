@@ -25,6 +25,18 @@ use crate::coding::{Encoder, Sink};
 use crate::{Options, Result};
 
 /// The header a writer writes.
+///
+/// ```
+/// use exi::header::write_header;
+/// use exi::{Header, Options};
+/// let mut bare = Vec::new();
+/// write_header(&mut bare, Header::Bare { cookie: false }, &Options::default())?;
+/// assert_eq!(bare, [0x80]);
+/// let mut cookie = Vec::new();
+/// write_header(&mut cookie, Header::Bare { cookie: true }, &Options::default())?;
+/// assert_eq!(cookie, b"$EXI\x80");
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Header {
     /// Options in the stream: the stream describes itself.

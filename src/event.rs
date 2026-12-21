@@ -173,6 +173,12 @@ impl From<&Event<'_>> for OwnedEvent {
 /// declaration, if any, that gives the prefix of the element it belongs
 /// to; at most one NS event per element sets it, and its `uri` is then
 /// the element's URI.
+///
+/// ```
+/// use exi::{Event, EventKind, NsDecl};
+/// let ns = NsDecl { prefix: "svg", uri: "http://www.w3.org/2000/svg", local_element_ns: true };
+/// assert_eq!(Event::Namespace(ns).kind(), EventKind::NS);
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct NsDecl<'a> {
     pub prefix: &'a str,
@@ -183,6 +189,13 @@ pub struct NsDecl<'a> {
 /// A document type declaration: its name, public and system identifiers
 /// (empty when absent) and the internal subset text without its
 /// brackets (empty when absent).
+///
+/// ```
+/// use exi::{Doctype, Event, OwnedEvent};
+/// let dt = Doctype { name: "html", public_id: "", system_id: "", text: "" };
+/// let OwnedEvent::Doctype { name, .. } = Event::Doctype(dt).to_owned() else { unreachable!() };
+/// assert_eq!(&*name, "html");
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Doctype<'a> {
     pub name: &'a str,
@@ -194,6 +207,26 @@ pub struct Doctype<'a> {
 /// Facts about an event that are not part of it: the element depth
 /// after the event (SE at top level has depth 1, its EE depth 0), where
 /// it was decoded, and how its value was carried.
+///
+/// ```
+/// use exi::{Coding, Event, Options, Reader, ReaderConfig, Step};
+/// # use exi::grammar::GrammarSet;
+/// # use exi::strings::{GlobalConfig, GlobalStrings};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let set = GrammarSet::schemaless();
+/// let grammars = set.attach(&pool)?;
+/// let options = Options::builder().coding(Coding::ByteAligned).build()?;
+/// let mut reader: Reader = Reader::new(ReaderConfig::new(&grammars).options(options))?;
+/// reader.feed(b"\x80\x01\x02a\x00"); // Bare byte-aligned stream for <a/>.
+/// reader.end_input();
+/// let mut depths = Vec::new();
+/// while let Step::Event(e, meta) = reader.next()? {
+///     depths.push((e.kind(), meta.depth));
+/// }
+/// use exi::EventKind::*;
+/// assert_eq!(depths, [(SD, 0), (SE, 1), (EE, 0), (ED, 0)]);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub struct EventMeta {
     pub depth: u32,
@@ -202,6 +235,12 @@ pub struct EventMeta {
 }
 
 /// The kind of an event, with EXI's abbreviations.
+///
+/// ```
+/// use exi::{Event, EventKind, Name};
+/// assert_eq!(Event::StartElement(Name::local("a")).kind(), EventKind::SE);
+/// assert_eq!(Event::SelfContained.kind(), EventKind::SC);
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum EventKind {
     SD,
@@ -219,6 +258,17 @@ pub enum EventKind {
 }
 
 /// [`Event`] with owned data.
+///
+/// ```
+/// use exi::{OwnedEvent, OwnedName, OwnedValue};
+/// // Owned events outlive the reader that produced them.
+/// let kept = vec![
+///     OwnedEvent::StartElement(OwnedName::new("", "a")),
+///     OwnedEvent::Characters(OwnedValue::Str("text".into())),
+///     OwnedEvent::EndElement(OwnedName::new("", "a")),
+/// ];
+/// assert_eq!(kept[1].as_event().kind(), exi::EventKind::CH);
+/// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnedEvent {
     StartDocument,

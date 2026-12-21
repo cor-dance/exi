@@ -50,6 +50,11 @@ use crate::grammar::GrammarSet;
 use crate::{Coding, Error, ErrorKind, Options, Result, SchemaId};
 
 /// The newest version.
+///
+/// ```
+/// use exi::html::profile::{grammars, schema_id, LATEST};
+/// assert!(schema_id(LATEST).is_some() && grammars(LATEST).is_some());
+/// ```
 pub const LATEST: u32 = 1;
 
 /// Version 1's schema id.
@@ -57,6 +62,12 @@ pub const SCHEMA_V1: &str = "urn:libexi:xhtml5:1";
 
 /// The SHA-256 of version 1's `.exig`: the grammars every
 /// implementation must hold under [`SCHEMA_V1`].
+///
+/// ```
+/// use exi::html::profile::{grammars, DIGEST_V1};
+/// assert_eq!(grammars(1).unwrap().digest()?, DIGEST_V1);
+/// # Ok::<(), exi::Error>(())
+/// ```
 pub const DIGEST_V1: &str =
     "sha256:593f3479a28f4dbc91dbbc887b2632e0cdc053e9b04d762d3c134d6e1f4308b4";
 
@@ -64,6 +75,13 @@ pub const DIGEST_V1: &str =
 pub const XSD_V1: &str = include_str!("../../schemas/xhtml5-1.xsd");
 
 /// Version 1's grammars, as `.exig`.
+///
+/// ```
+/// use exi::grammar::GrammarSet;
+/// use exi::html::profile::EXIG_V1;
+/// assert!(GrammarSet::from_exig(EXIG_V1)?.is_schema_informed());
+/// # Ok::<(), exi::Error>(())
+/// ```
 pub const EXIG_V1: &[u8] = include_bytes!("../../schemas/xhtml5-1.exig");
 
 /// The schema id of a version.

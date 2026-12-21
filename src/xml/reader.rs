@@ -119,6 +119,22 @@ pub(crate) use references::{normalize_attribute, reference_char};
 use references::{expand_char_refs, normalize_into};
 
 /// How entity references are treated (module documentation).
+///
+/// ```
+/// use exi::xml::{EntityPolicy, XmlConfig, XmlReader};
+/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// # let set = GrammarSet::schemaless();
+/// # let grammars = set.attach(&strings)?;
+/// let doc = b"<!DOCTYPE a [<!ENTITY e 'x'>]><a>&e;</a>";
+/// let cfg = XmlConfig::new().entities(EntityPolicy::PredefinedOnly);
+/// let mut r = XmlReader::<64>::new(cfg, &grammars);
+/// r.feed(doc);
+/// r.end_input();
+/// let mut events: Vec<exi::OwnedEvent> = Vec::new();
+/// assert_eq!(exi::transcode(&mut r, &mut events).unwrap_err().kind(), exi::ErrorKind::Xml);
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
 pub enum EntityPolicy {
     /// Only the five predefined entities and character references.
@@ -956,6 +972,25 @@ impl<'a> StartTag<'a> {
     }
 
     /// Namespace declarations in document order.
+///
+/// ```
+/// use exi::xml::{XmlConfig, XmlReader};
+/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// # let set = GrammarSet::schemaless();
+/// # let grammars = set.attach(&strings)?;
+/// let mut r = XmlReader::<64>::new(XmlConfig::new(), &grammars);
+/// r.feed(b"<s:a xmlns:s='urn:s' xmlns='urn:d'/>");
+/// r.end_input();
+/// r.visit_elements(1, |_, tag| {
+///     if let Some(tag) = tag {
+///         let ns: Vec<_> = tag.namespaces().map(|d| (d.prefix, d.local_element_ns)).collect();
+///         assert_eq!(ns, [("s", true), ("", false)]);
+///     }
+///     Ok(())
+/// })?;
+/// # Ok::<(), exi::Error>(())
+/// ```
     pub fn namespaces(&self) -> impl Iterator<Item = NsDecl<'a>> + '_ {
         self.declarations.iter().map(|&d| self.namespace(d))
     }
@@ -972,6 +1007,25 @@ impl<'a> StartTag<'a> {
     }
 
     /// Attributes with resolved names and normalized values.
+///
+/// ```
+/// use exi::xml::{XmlConfig, XmlReader};
+/// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+/// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+/// # let set = GrammarSet::schemaless();
+/// # let grammars = set.attach(&strings)?;
+/// let mut r = XmlReader::<64>::new(XmlConfig::new(), &grammars);
+/// r.feed(b"<a xmlns:p='urn:p' p:x='1' y=' a&amp;b '/>");
+/// r.end_input();
+/// r.visit_elements(1, |_, tag| {
+///     if let Some(tag) = tag {
+///         let at: Vec<_> = tag.attributes().map(|(n, v)| (n.uri(), n.local_name(), v)).collect();
+///         assert_eq!(at, [("urn:p", "x", "1"), ("", "y", " a&b ")]);
+///     }
+///     Ok(())
+/// })?;
+/// # Ok::<(), exi::Error>(())
+/// ```
     pub fn attributes(&self) -> impl Iterator<Item = (Name<'_>, &str)> {
         self.attrs.iter().map(|&(id, p, v)| {
             let name = xname(self.tables, id, &self.scratch[p.0..p.1]);

@@ -47,6 +47,15 @@ use crate::{Error, ErrorKind, Result};
 /// give different numbers to the same name, and the same numbers to
 /// different names. Names declared by a schema are initial entries, so
 /// they have the same `NameId` in every session that uses the same grammars ([`GrammarSet::name_id`](crate::grammar::GrammarSet::name_id)).
+///
+/// ```
+/// use exi::grammar::GrammarSet;
+/// // The built-in names have the same ids in every session.
+/// let lang = GrammarSet::schemaless()
+///     .name_id("http://www.w3.org/XML/1998/namespace", "lang")
+///     .unwrap();
+/// assert_eq!((lang.uri, lang.local), (1, 2));
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NameId {
     pub uri: u32,
@@ -55,6 +64,16 @@ pub struct NameId {
 
 /// A name as ids in the global tables: equal across every session
 /// sharing those tables.
+///
+/// ```
+/// use exi::GlobalName;
+/// use exi::strings::{GlobalConfig, GlobalStrings};
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let (uri, local) = (pool.uris().intern("urn:a")?, pool.locals().intern("item")?);
+/// let name = GlobalName { uri: uri.id(), local: local.id() };
+/// assert_eq!(name, GlobalName { uri: uri.id(), local: local.id() });
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GlobalName {
     pub uri: UriId,

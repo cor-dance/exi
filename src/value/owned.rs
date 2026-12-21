@@ -16,6 +16,13 @@ use super::{BinaryKind, DateTime, Decimal, Float, ListRef, Value};
 use crate::name::OwnedName;
 
 /// [`Value`] with owned data.
+///
+/// ```
+/// use exi::{OwnedValue, Value};
+/// let kept = Value::Int(42).to_owned();
+/// assert_eq!(kept, OwnedValue::Int(42));
+/// assert_eq!(kept.as_value().as_i64(), Some(42));
+/// ```
 #[non_exhaustive]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OwnedValue {

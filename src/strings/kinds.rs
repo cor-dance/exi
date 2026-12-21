@@ -20,6 +20,19 @@ mod sealed {
 
 /// The kind of string a table holds.
 /// The four kinds below are all there are.
+///
+/// ```
+/// use exi::strings::{GlobalConfig, GlobalStrings, GlobalTable, Kind};
+/// fn count<K: Kind>(t: &GlobalTable<K>, s: &str) -> u32 {
+///     t.get(s).map_or(0, |id| t.refs(id))
+/// }
+/// let pool = GlobalStrings::new(GlobalConfig::new())?;
+/// let held = pool.locals().intern("item")?;
+/// assert_eq!(count(pool.locals(), "item"), 1);
+/// assert_eq!(count(pool.uris(), "item"), 0); // each kind has its own table
+/// # drop(held);
+/// # Ok::<(), exi::Error>(())
+/// ```
 pub trait Kind:
     sealed::Sealed
     + Copy

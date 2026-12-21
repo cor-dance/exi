@@ -10,6 +10,17 @@
 //
 
 /// The XML Schema date and time types EXI encodes as Date-Time.
+///
+/// ```
+/// use exi::{DateTime, DateTimeKind, Value};
+/// let d = DateTime {
+///     kind: DateTimeKind::GYearMonth, year: 2026, month: 12,
+///     day: 0, hour: 0, minute: 0, second: 0, fraction: None, tz_minutes: None,
+/// };
+/// let mut buf = [0; 32];
+/// assert_eq!(Value::DateTime(d).write_lexical(&mut buf)?, "2026-12");
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum DateTimeKind {
     GYear,
@@ -33,6 +44,17 @@ pub enum DateTimeKind {
 /// | `hour`, `minute`, `second` | 0–24, 0–59, 0–59; hour 24 only with minute and second 0 | `DateTime`, `Time` |
 /// | `fraction` | `(value, digits)`: the fraction of a second is `value / 10^digits`; `value < 10^digits`, digits 1–19 | `DateTime`, `Time` |
 /// | `tz_minutes` | −840 to 840 (±14:00) | every kind |
+///
+/// ```
+/// use exi::{DateTime, DateTimeKind, Value};
+/// let d = DateTime {
+///     kind: DateTimeKind::DateTime, year: 2026, month: 12, day: 21,
+///     hour: 9, minute: 0, second: 0, fraction: Some((5, 1)), tz_minutes: Some(-450),
+/// };
+/// let mut buf = [0; 40];
+/// assert_eq!(Value::DateTime(d).write_lexical(&mut buf)?, "2026-12-21T09:00:00.5-07:30");
+/// # Ok::<(), exi::Error>(())
+/// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DateTime {
     pub kind: DateTimeKind,
