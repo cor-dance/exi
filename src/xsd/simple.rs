@@ -52,9 +52,9 @@ impl<'s> Compiler<'s> {
         name: &Name,
     ) -> Result<SimpleTypeId> {
         if name.0 == XS {
-            let t = self.base.simple.get(name.1.as_str()).copied();
-            return t
-                .ok_or_else(|| schema_err("an unknown built-in simple type"));
+            if let Some(t) = self.base.simple.get(name.1.as_str()) {
+                return Ok(*t);
+            }
         }
         let decl = self.index.get(
             Kind::Type,

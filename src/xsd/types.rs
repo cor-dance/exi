@@ -54,9 +54,12 @@ fn derivation<'s>(
 impl<'s> Compiler<'s> {
     /// The type grammar a QName names, reserved now and built later.
     pub(super) fn named_type(&mut self, name: &Name) -> Result<TypeId> {
+        // XMLSchema.xsd declares types of its own in the XSD namespace
+        // (`xs:openAttrs`); the built-in types come first.
         if name.0 == XS {
-            let t = self.base.types.get(name.1.as_str()).copied();
-            return t.ok_or_else(|| schema_err("an unknown built-in type"));
+            if let Some(t) = self.base.types.get(name.1.as_str()) {
+                return Ok(*t);
+            }
         }
         let decl = self.index.get(
             Kind::Type,
