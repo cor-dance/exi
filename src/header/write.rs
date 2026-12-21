@@ -84,6 +84,12 @@ impl Default for Header {
 /// let mut out = Vec::new();
 /// write_header(&mut out, Header::WithOptions { cookie: false }, &Options::default())?;
 /// assert_eq!(out, [0xA0, 0b0110_0000]);
+/// // schemaId "a": SE(header) 0, SE(common) 01, SE(schemaId) 10, CH 0 (xsi:nil
+/// // would be 1), the literal's length + 2 and 'a'; common's EE (no bits), header's EE 1.
+/// let sid = Options::builder().schema_id(exi::SchemaId::Id("a".into())).build()?;
+/// let mut out = Vec::new();
+/// write_header(&mut out, Header::WithOptions { cookie: false }, &sid)?;
+/// assert_eq!(out, [0xA0, 0b0011_0000, 0b0000_1101, 0b1000_0110]);
 /// # Ok::<(), exi::Error>(())
 /// ```
 ///

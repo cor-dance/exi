@@ -130,16 +130,18 @@ pub(in crate::header) fn write<E: Encoder>(
             c = 3;
         }
         match o.schema_id() {
+            // Sid0 has CH (0); strict adds AT(xsi:nil) after it (1.0,
+            // EXI §8.5.4.4.2).
             SchemaId::Nil => {
-                code(e, 0, 2)?; // Sid0: AT(xsi:nil)
+                code(e, 1, 2)?; // Sid0: AT(xsi:nil)
                 e.nbit(S, 1, 1)?; // true; then EE (0 bits)
             }
             SchemaId::BuiltinTypes => {
-                code(e, 1, 2)?; // Sid0: CH
+                code(e, 0, 2)?; // Sid0: CH
                 write_uint(e, S, 2)?; // literal of 0 characters
             }
             SchemaId::Id(s) => {
-                code(e, 1, 2)?;
+                code(e, 0, 2)?;
                 write_uint(e, S, s.chars().count() as u64 + 2)?;
                 write_chars(e, S, s)?;
             }

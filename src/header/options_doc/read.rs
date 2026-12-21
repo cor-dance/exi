@@ -153,12 +153,14 @@ pub(in crate::header) fn read(
                         0 => coding = Coding::Compression,
                         1 => b = b.fragment(true),
                         2 => {
-                            let id = if choice(d, 2)? == 0 {
-                                if d.nbit(S, 1)? == 1 {
-                                    SchemaId::Nil
-                                } else {
-                                    read_schema_string(d, limits)?
-                                }
+                            // Sid0: CH (0), AT(xsi:nil) (1.0). A false
+                            // xsi:nil returns to Sid0.
+                            let mut nil = false;
+                            while !nil && choice(d, 2)? == 1 {
+                                nil = d.nbit(S, 1)? == 1;
+                            }
+                            let id = if nil {
+                                SchemaId::Nil
                             } else {
                                 read_schema_string(d, limits)?
                             };
