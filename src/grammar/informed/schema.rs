@@ -63,10 +63,14 @@ pub(crate) struct Schema {
     pub elements: Vec<ElemDef>,
     /// Global declarations, sorted by local name then URI.
     pub globals: Vec<ElementId>,
-    /// Every declared name for the fragment grammar, sorted; `None`
-    /// when one name has declarations that differ (element fragment
-    /// grammars, not supported yet).
-    pub fragment: Option<Vec<ElementId>>,
+    /// Every declared name for the fragment grammar, sorted (EXI
+    /// §8.5.2).
+    pub fragment: Vec<ElementId>,
+    /// The element fragment grammar's type (EXI §8.5.3), when a name
+    /// needs it, and the declarations it adds. Building the set makes
+    /// them, so `.exig` leaves them out.
+    #[cfg_attr(not(feature = "exig"), allow(dead_code))]
+    pub relaxed: Option<TypeId>,
     pub closed: bool,
 }
 

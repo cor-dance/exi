@@ -57,8 +57,8 @@
 //! The fragment grammar of a schema-informed stream (option `fragment`)
 //! lists every declared element name, global and local, in the same
 //! sorted order, then SE(\*), then ED. When one name has declarations
-//! with different types or nillability, EXI uses a merged "element
-//! fragment grammar"; that is `ErrorKind::Unsupported` for now.
+//! with different types or nillability, it uses the element fragment
+//! grammar instead (`informed/fragment.rs`).
 //!
 //! # What strict adds
 //!
@@ -80,8 +80,8 @@
 //! content choices with EE. Required attributes must still precede EE
 //! (see the `nil-required` fixtures).
 //!
-//! Without `strict`, EXI adds undeclared productions to every state;
-//! that is `ErrorKind::Unsupported` in this build.
+//! Without `strict`, EXI adds undeclared productions to every state
+//! (EXI §8.5.4.4); the reader and writer add them to the code tables.
 //!
 //! # Values
 //!
@@ -94,6 +94,7 @@
 
 mod build;
 mod check;
+mod fragment;
 mod minimize;
 mod schema;
 
@@ -107,6 +108,7 @@ use crate::value::{BinaryKind, DateTimeKind};
 use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 
 use check::{check_rep, check_state};
+use fragment::fragment;
 use minimize::minimize;
 pub(crate) use schema::{ElemDef, IProd, Schema, TypeDef};
 
@@ -364,6 +366,8 @@ pub struct GrammarBuilder {
     derives: Vec<(TypeId, TypeId)>,
     elements: Vec<(OwnedName, TypeId, bool)>,
     globals: Vec<ElementId>,
+    /// Global attribute declarations.
+    attributes: Vec<(OwnedName, SimpleTypeId)>,
     /// Names and URIs for the initial string table that no declaration
     /// above uses.
     extra_names: Vec<OwnedName>,
@@ -392,6 +396,7 @@ impl GrammarBuilder {
             derives: Vec::new(),
             elements: Vec::new(),
             globals: Vec::new(),
+            attributes: Vec::new(),
             extra_names: Vec::new(),
             extra_uris: Vec::new(),
         }
@@ -578,6 +583,23 @@ impl GrammarBuilder {
     /// ```
     pub fn name(&mut self, name: OwnedName) {
         self.extra_names.push(name);
+    }
+
+    /// A global attribute declaration. Its name joins the initial
+    /// string table, and the element fragment grammar (EXI §8.5.3)
+    /// lists it with its type.
+    ///
+    /// ```
+    /// use exi::grammar::informed::Representation;
+    /// use exi::{OwnedName, grammar::GrammarSet};
+    /// let mut b = GrammarSet::builder();
+    /// let date = b.simple_type(None, Representation::Decimal);
+    /// b.attribute(OwnedName::new("urn:demo", "when"), date);
+    /// assert!(b.build()?.name_id("urn:demo", "when").is_some());
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn attribute(&mut self, name: OwnedName, ty: SimpleTypeId) {
+        self.attributes.push((name, ty));
     }
 
     /// A URI for the initial string table, such as a target namespace

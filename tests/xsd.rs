@@ -488,6 +488,50 @@ fn strict_lexical_xsi_type_names_types_in_no_namespace() {
     assert_eq!(e.kind(), ErrorKind::Unencodable, "{e}");
 }
 
+/// In a fragment, a name declared with two types uses the element
+/// fragment grammar (EXI §8.5.3): its text, and an attribute declared
+/// with two types, are Strings, and it may be nil.
+#[test]
+fn fragments_relax_names_declared_twice() {
+    let set = GrammarSet::from_xsd(&schema(
+        "",
+        r#"<xs:attribute name="a" type="xs:int"/>
+           <xs:element name="e" type="xs:int"/>
+           <xs:element name="holder"><xs:complexType><xs:sequence>
+             <xs:element name="e" type="xs:string"/>
+           </xs:sequence><xs:attribute name="a" type="xs:date"/></xs:complexType></xs:element>"#,
+    ))
+    .unwrap();
+    let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&s).unwrap();
+    let xml = r#"<e xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" a="neither">text<e xsi:nil="true" a="x"/></e>"#;
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .strict(true)
+        .fragment(true)
+        .build()
+        .unwrap();
+    let mut x: XmlReader = XmlReader::new(XmlConfig::new(), &g);
+    let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &g)).unwrap();
+    x.feed(xml.as_bytes());
+    x.end_input();
+    assert!(matches!(exi::transcode(&mut x, &mut w), Ok(Status::End)));
+    let xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    assert_eq!(
+        decode(&g, &w.into_sink()),
+        [
+            "<{}e".to_string(),
+            "@{}a=neither".into(),
+            "text".into(),
+            "<{}e".into(),
+            format!("@{{{xsi}}}nil=true"),
+            "@{}a=x".into(),
+            ">".into(),
+            ">".into(),
+        ]
+    );
+}
+
 /// A member of a substitution group without a type takes the head's.
 #[test]
 fn substitution_members_inherit_the_head_type() {

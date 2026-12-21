@@ -104,8 +104,10 @@ impl Walk {
             w.ty(s, t);
         }
         // Elements no walk reaches still name FragmentContent entries.
-        for e in 0..s.elements.len() {
-            w.element(s, e);
+        for (e, d) in s.elements.iter().enumerate() {
+            if Some(d.ty) != s.relaxed {
+                w.element(s, e);
+            }
         }
         (w, globals)
     }

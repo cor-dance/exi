@@ -68,7 +68,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/reader/` | `pull.rs` is `next`, `skip_element` and `EventSource`. `sequence.rs` how streams follow each other. `input.rs` feeds the ring and tracks frame boundaries. `delivery.rs` returns or queues events for `next`, `bulk.rs` implements `decode_all` and `drain`, `decode.rs` reads headers and events, `session.rs` applies productions and resolves names, `blocks.rs` reads compressed blocks, `no_blocks.rs` stands in for it without `compression` |
 | `src/writer/` | `body.rs` dispatches events, `canonical.rs` handles text and `xml:space`, `tag.rs` accepts complete start tags, `attributes.rs` writes pending tags, `wire.rs` writes codes, names and values, `output.rs` handles the sink and frames, `deviations.rs` counts schema deviations, `setup.rs` also holds the event trait |
 | `src/canonical.rs` | Canonical EXI rules, value normalization, EXIficient differences |
-| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, the built form) and the code-table cache. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
+| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
 | `src/strings/` | Global string pool. `global.rs` holds the four tables, `kinds.rs` the kinds of string and their ids, `table.rs` is one table, `held.rs` a counted reference, `pending.rs` strings built in pieces. `arena.rs` holds the bytes, `inner/` the entries and index (`index.rs` finding, `add.rs` adding, `pieces.rs` strings built in pieces, `refs.rs` references and freeing), `freed.rs` the free lists |
 | `src/tables/` | Per-stream string tables: `session.rs` the tables of one stream, `rules.rs` the options for value partitions, `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
@@ -252,7 +252,6 @@ Findings so far (synthetic XMPP data):
 
 - These options or streams return `ErrorKind::Unsupported`:
   - `schemaId ""` (built-in types only);
-  - element fragment grammars;
   - `selfContained` in schema-informed streams that are not strict;
   - `datatypeRepresentationMap` and user meta-data in the options document.
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
@@ -263,8 +262,8 @@ Findings so far (synthetic XMPP data):
   because it would move the element into that namespace. libxml2 allows it. Document it
   under "Where libexi differs" in `src/capi/dom.rs` and `include/exi_dom.h`.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
-  206 fail and 76 are skipped. `tests/w3c-known.tsv` lists each failure with its
-  reason. 94 are marked `investigate`.
+  98 fail and 76 are skipped. `tests/w3c-known.tsv` lists each failure with its
+  reason. 55 are marked `investigate`.
 
 ### Performance
 

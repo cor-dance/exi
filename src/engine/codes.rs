@@ -179,7 +179,7 @@ impl TopTables {
         };
         let informed_top = schema.map(|s| {
             let list = if opts.fragment() {
-                s.fragment.as_deref().unwrap_or_default()
+                &s.fragment
             } else {
                 &s.globals
             };

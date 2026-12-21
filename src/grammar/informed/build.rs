@@ -57,13 +57,17 @@ impl GrammarBuilder {
             || !b.castable.iter().all(type_ok)
             || !b.derives.iter().all(|(s, t)| type_ok(s) && type_ok(t))
             || !b.globals.iter().all(|e| (e.0 as usize) < b.elements.len())
+            || !b
+                .attributes
+                .iter()
+                .all(|(_, t)| (t.0 as usize) < b.simple.len())
         {
             return Err(schema_err("unknown type or element declaration"));
         }
 
         let entries = b.entries()?;
         let ids = NameIds::new(&entries);
-        let elements: Vec<ElemDef> = b
+        let mut elements: Vec<ElemDef> = b
             .elements
             .iter()
             .map(|(n, ty, nil)| ElemDef {
@@ -73,7 +77,7 @@ impl GrammarBuilder {
                 nillable: *nil,
             })
             .collect();
-        let types: Vec<TypeDef> = (b.types.iter().enumerate())
+        let mut types: Vec<TypeDef> = (b.types.iter().enumerate())
             .map(|(i, (name, states))| {
                 let states: Vec<Vec<IProd>> = minimize(states)
                     .iter()
@@ -117,10 +121,26 @@ impl GrammarBuilder {
         let mut globals = b.globals.clone();
         globals.sort_by(|x, y| key(x).cmp(&key(y)));
         globals.dedup_by(|x, y| key(x) == key(y));
-        let fragment = fragment_content(&elements);
+        let attributes = (b.types.iter().flat_map(|(_, st)| st).flatten())
+            .filter_map(|p| match p {
+                Prod::At { name, ty, .. } => Some((name, *ty)),
+                _ => None,
+            })
+            .chain(b.attributes.iter().map(|(n, t)| (n, *t)))
+            .map(|(n, t)| (n.clone(), ids.name(n), t))
+            .collect();
+        let (fragment, relaxed) =
+            fragment(&mut elements, &mut types, attributes);
         let simple = b.simple.into_iter().map(|(_, r)| r).collect();
-        let schema =
-            Schema { simple, types, elements, globals, fragment, closed };
+        let schema = Schema {
+            simple,
+            types,
+            elements,
+            globals,
+            fragment,
+            relaxed,
+            closed,
+        };
         drop(ids);
         Ok(GrammarSet::new(entries, Some(schema)))
     }
@@ -131,6 +151,7 @@ impl GrammarBuilder {
         let names = (self.elements.iter().map(|(n, _, _)| n))
             .chain(self.simple.iter().filter_map(|(n, _)| n.as_ref()))
             .chain(self.types.iter().filter_map(|(n, _)| n.as_ref()))
+            .chain(self.attributes.iter().map(|(n, _)| n))
             .chain(&self.extra_names);
         for n in names {
             ib = ib.local(&n.uri, &n.local);
@@ -170,29 +191,6 @@ impl GrammarBuilder {
         casts.retain(|c| self.types[c.0 as usize].0.is_some());
         casts
     }
-}
-
-/// The elements of FragmentContent, by local name then URI, one for
-/// each name; `None` when two declarations of a name differ.
-fn fragment_content(elements: &[ElemDef]) -> Option<Vec<ElementId>> {
-    let def = |e: &ElementId| &elements[e.0 as usize];
-    let mut all: Vec<ElementId> =
-        (0..elements.len() as u32).map(ElementId).collect();
-    all.sort_by(|x, y| {
-        local_first(&def(x).name).cmp(&local_first(&def(y).name))
-    });
-    let mut out: Vec<ElementId> = Vec::new();
-    for e in all {
-        match out.last().map(def) {
-            Some(p) if p.name == def(&e).name => {
-                if (p.ty, p.nillable) != (def(&e).ty, def(&e).nillable) {
-                    return None;
-                }
-            }
-            _ => out.push(e),
-        }
-    }
-    Some(out)
 }
 
 type Ids<'a> = hashbrown::HashMap<&'a str, u32, rustc_hash::FxBuildHasher>;

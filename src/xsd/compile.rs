@@ -66,7 +66,7 @@ impl<'s> Compiler<'s> {
 
     pub(super) fn run(mut self, docs: &[Doc]) -> Result<GrammarSet> {
         let index = self.index;
-        for (kind, name) in index.0.keys() {
+        for ((kind, name), decl) in &index.0 {
             match kind {
                 Kind::Element => {
                     let e = self.global_element(name)?;
@@ -75,7 +75,11 @@ impl<'s> Compiler<'s> {
                 Kind::Type => {
                     self.named_type(name)?;
                 }
-                Kind::Attribute => self.b.name(owned(name)),
+                Kind::Attribute => {
+                    let ty = self.simple_ref(*decl, "type")?;
+                    let ty = ty.unwrap_or(self.base.string);
+                    self.b.attribute(owned(name), ty);
+                }
                 Kind::Group | Kind::AttributeGroup => {}
             }
         }

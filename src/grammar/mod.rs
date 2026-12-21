@@ -67,7 +67,7 @@
 //! |---|---|
 //! | Schema-less (`schemaId` nil or absent with [`GrammarSet::schemaless`]) | supported |
 //! | Schema-informed, `strict` | supported |
-//! | Schema-informed, not strict (undeclared productions, element fragment grammars) | `ErrorKind::Unsupported` for now |
+//! | Schema-informed, not strict | supported, except self-contained elements (`ErrorKind::Unsupported` for now) |
 //! | `schemaId` "" (built-in types only) | `ErrorKind::Unsupported` for now |
 
 use crate::strings::GlobalStrings;

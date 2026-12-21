@@ -78,3 +78,19 @@ libexi (`src/header/options_doc/write.rs`): sends it only with compression and
 pre-compression, in every stream; reads it in any stream.
 
 Proposal: say in EXI §5.4 that it has no effect otherwise and need not be sent.
+
+### "The same schema type name" for anonymous types
+
+§8.5.2 and §8.5.3 merge the declarations of an element name when all of them "have the
+same schema type name and {nillable} property value", and of an attribute name when they
+have "the same schema type name". Anonymous types have no name. The text does not say
+whether two declarations with anonymous types match, or whether a reference to a global
+declaration matches the declaration itself. ElementFragment₁ is also never reached: every
+production of ElementFragment₀ goes to state 0 or 2.
+
+libexi (`src/grammar/informed/fragment.rs`): compares type definitions, not names. A
+reference shares its global declaration's type; two anonymous types never match, even
+when they are alike. It keeps ElementFragment₁ so that the content index (§8.5.4.4) is 1.
+
+Proposal: say "the same type definition", and say whether ElementFragment₁ is meant to
+follow AT(\*) or the last AT(Aᵢ).
