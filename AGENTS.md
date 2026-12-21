@@ -261,8 +261,9 @@ Findings so far (synthetic XMPP data):
   because it would move the element into that namespace. libxml2 allows it. Document it
   under "Where libexi differs" in `src/capi/dom.rs` and `include/exi_dom.h`.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
-  98 fail and 76 are skipped. `tests/w3c-known.tsv` lists each failure with its
-  reason. 55 are marked `investigate`.
+  35 fail and 76 are skipped (datatype representation maps).
+  `tests/w3c-known.tsv` lists each failure with its reason; all are differences
+  from EXIficient's 2013 run.
 
 ### Performance
 

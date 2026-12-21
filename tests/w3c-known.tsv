@@ -1,8 +1,6 @@
 # Encodings of fixtures/w3c that tests/w3c.rs expects to fail, with the reason.
 # gap: not implemented yet. difference: on purpose. investigate: not understood yet.
 # encoding	test case	reason
-data/interop/builtInGrammar/xsitype/xsitype-profile-00.exi%%vi%%%%%	profileDecode-01	gap: EXI Profile streams insert xsi:type="xs:anyType" absent from the input XML
-data/interop/builtInGrammar/xsitype/xsitype-profile-01.exi%%vi%%%%%	profileDecode-02	gap: EXI Profile streams insert xsi:type="xs:anyType" absent from the input XML
 data/interop/header/user-defined-metadata.noxsd.exi%%vo%%%%%	header.userDefinedMetadata-01	difference: the header names a preview version
 data/interop/schemaInformedGrammar/undeclaredProductions/er-01.exi%%%%%%%	builtin.element.other-10	difference: external entities are never loaded (er-entity.xml)
 data/interop/schemaInformedGrammar/undeclaredProductions/er-01.exi%%a%%%%%	builtin.element.other-10	difference: external entities are never loaded (er-entity.xml)

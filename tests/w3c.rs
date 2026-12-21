@@ -25,12 +25,16 @@
 //! 4. counts the encodings that are the same octets (compressed bodies
 //!    compared inflated).
 //!
+//! Decode-only cases hold streams the suite wrote with EXI Profile
+//! parameters. Their `xsi:type="xs:anyType"` attributes are left out
+//! before the events are compared.
+//!
 //! Cases the crate does not support (EXI profile parameters, datatype
 //! representation maps) are counted as skipped. Every other case must
 //! pass, except those listed in `tests/w3c-known.tsv` with the reason.
 #![cfg(feature = "xml")]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use exi::grammar::{GrammarSet, Grammars};
@@ -155,10 +159,13 @@ fn cases() -> Vec<Case> {
         .collect()
 }
 
+type Names = HashMap<String, Vec<(String, String)>>;
+
 /// `{uri}local` names that are self-contained, by test case, from the
-/// suite's configuration.
-fn self_contained_names() -> HashMap<String, Vec<(String, String)>> {
+/// suite's configuration, and the cases that only decode.
+fn self_contained_names() -> (Names, HashSet<String>) {
     let mut out = HashMap::new();
+    let mut decode_only = HashSet::new();
     let mut stack = vec![Path::new(ROOT).join("config/testCases-interop")];
     while let Some(dir) = stack.pop() {
         for e in std::fs::read_dir(dir).unwrap() {
@@ -172,6 +179,9 @@ fn self_contained_names() -> HashMap<String, Vec<(String, String)>> {
                 let name = &case[..case.find('"').unwrap()];
                 let body =
                     &case[..case.find("</testCase>").unwrap_or(case.len())];
+                if body.contains("decodeOnly\" value=\"true\"") {
+                    decode_only.insert(name.to_string());
+                }
                 let key = "selfContainedQNames\" value=\"";
                 if let Some(i) = body.find(key) {
                     let v = &body[i + key.len()..];
@@ -191,7 +201,20 @@ fn self_contained_names() -> HashMap<String, Vec<(String, String)>> {
             }
         }
     }
-    out
+    (out, decode_only)
+}
+
+/// AT(xsi:type) naming xs:anyType.
+fn is_any_type(e: &OwnedEvent) -> bool {
+    let OwnedEvent::Attribute(n, exi::OwnedValue::QName(t)) = e else {
+        return false;
+    };
+    let xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    let xs = "http://www.w3.org/2001/XMLSchema";
+    n.as_name().uri() == xsi
+        && n.as_name().local_name() == "type"
+        && t.as_name().uri() == xs
+        && t.as_name().local_name() == "anyType"
 }
 
 /// Compiles `main` (a path under [`ROOT`]) with the documents it
@@ -523,7 +546,7 @@ fn w3c_interop() {
     }
     let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
     let schemaless = GrammarSet::schemaless();
-    let sc = self_contained_names();
+    let (sc, decode_only) = self_contained_names();
     #[cfg_attr(not(feature = "xsd"), allow(unused_mut, unused_variables))]
     let mut sets: HashMap<
         String,
@@ -590,10 +613,15 @@ fn w3c_interop() {
             let theirs =
                 std::fs::read(Path::new(ENCODINGS).join(&c.encoded)).unwrap();
             let names = sc.get(&c.test).map(Vec::as_slice).unwrap_or(&[]);
-            let their_events = normalize(
+            let mut their_events = normalize(
                 decode(&g, c, &theirs)
                     .map_err(|e| format!("decode EXIficient: {e}"))?,
             );
+            if decode_only.contains(&c.test) {
+                // EXI Profile streams the suite wrote: the encoder
+                // added xsi:type="xs:anyType", which the input lacks.
+                their_events.retain(|e| !is_any_type(e));
+            }
             let ours =
                 encode(&g, c, names).map_err(|e| format!("encode: {e}"))?;
             let our_events = normalize(
