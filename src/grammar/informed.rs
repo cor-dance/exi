@@ -86,7 +86,9 @@
 //! # Values
 //!
 //! An AT(name) production carries the attribute's simple type; a CH
-//! production the element's. The value is coded by the type's
+//! production the element's. An attribute AT(\*) or AT(uri:\*) matches
+//! takes the type of the global attribute declaration of its name, if
+//! any (EXI §8.5.4.4.1). The value is coded by the type's
 //! [`Representation`] ([`crate::coding::datatypes`]), in
 //! `Channel::Value(name)`. String values use the session's value
 //! tables; no other representation does. With `Preserve.lexicalValues`

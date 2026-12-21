@@ -73,6 +73,9 @@ pub(crate) struct Schema {
     #[cfg_attr(not(feature = "exig"), allow(dead_code))]
     pub relaxed: Option<TypeId>,
     pub closed: bool,
+    /// Global attribute declarations, sorted by name: the type of an
+    /// attribute AT(\*) matches (EXI §8.5.4.4.1).
+    pub attributes: Vec<(NameId, SimpleTypeId)>,
 }
 
 impl Schema {
@@ -88,6 +91,11 @@ impl Schema {
     /// A global declaration with this name.
     pub fn global_named(&self, id: NameId) -> Option<ElementId> {
         self.globals.iter().copied().find(|e| self.elem(*e).id == id)
+    }
+    /// The type of the global attribute declaration named `id`.
+    pub fn global_attribute(&self, id: NameId) -> Option<SimpleTypeId> {
+        let i = self.attributes.binary_search_by_key(&id, |a| a.0).ok()?;
+        Some(self.attributes[i].1)
     }
     /// A named type, by its name.
     pub fn type_named(&self, uri: &str, local: &str) -> Option<TypeId> {

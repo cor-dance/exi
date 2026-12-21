@@ -121,6 +121,10 @@ impl GrammarBuilder {
         let mut globals = b.globals.clone();
         globals.sort_by(|x, y| key(x).cmp(&key(y)));
         globals.dedup_by(|x, y| key(x) == key(y));
+        let mut globals_at: Vec<(NameId, SimpleTypeId)> =
+            b.attributes.iter().map(|(n, t)| (ids.name(n), *t)).collect();
+        globals_at.sort_by_key(|a| a.0);
+        globals_at.dedup_by_key(|a| a.0);
         let attributes = (b.types.iter().flat_map(|(_, st)| st).flatten())
             .filter_map(|p| match p {
                 Prod::At { name, ty, .. } => Some((name, *ty)),
@@ -140,6 +144,7 @@ impl GrammarBuilder {
             fragment,
             relaxed,
             closed,
+            attributes: globals_at,
         };
         drop(ids);
         Ok(GrammarSet::new(entries, Some(schema)))

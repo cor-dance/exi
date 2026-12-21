@@ -113,11 +113,25 @@ impl<'g> State<'g> {
                 (Terminal::AT(XSI_TYPE), 2) => Slot::TypeText,
                 (Terminal::AT(XSI_NIL), 2) if !self.lexical() => Slot::Nil,
                 (Terminal::AT(XSI_NIL), 2) => Slot::NilText,
+                (Terminal::AtAny, 2) => self.global_slot(id),
                 _ => Slot::Str,
             };
         }
+        if matches!(t, Terminal::AtAny | Terminal::AtUri(_)) {
+            return self.global_slot(id);
+        }
         self.iprod(t, code)
             .and_then(|p| p.ty)
+            .map_or(Slot::Str, |ty| self.typed_slot(ty))
+    }
+
+    /// An attribute AT(\*) matches takes the type of the global
+    /// attribute declaration of its name, if any (EXI §8.5.4.4.1). A
+    /// value that type cannot hold goes through AT(\*) [untyped
+    /// value] instead, which streams without `strict` have.
+    fn global_slot(&self, id: NameId) -> Slot {
+        self.schema
+            .and_then(|s| s.global_attribute(id))
             .map_or(Slot::Str, |ty| self.typed_slot(ty))
     }
 

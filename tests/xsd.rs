@@ -23,7 +23,7 @@ use exi::xml::{XmlWriter, XmlWriterConfig};
 use exi::xsd::XsdCompiler;
 use exi::xsd::regex::char_set;
 use exi::{
-    Coding, ErrorKind, EventSource, Options, OwnedEvent, Reader, ReaderConfig, Status, Step, Writer,
+    Coding, ErrorKind, EventSource, Options, OwnedEvent, OwnedValue, Reader, ReaderConfig, Status, Step, Writer,
     WriterConfig,
 };
 
@@ -486,6 +486,54 @@ fn strict_lexical_xsi_type_names_types_in_no_namespace() {
     )
     .unwrap_err();
     assert_eq!(e.kind(), ErrorKind::Unencodable, "{e}");
+}
+
+/// An attribute AT(*) matches takes the type of its global declaration
+/// (EXI §8.5.4.4.1), whether the wildcard is declared or undeclared. A
+/// value the type cannot hold goes untyped.
+#[test]
+fn wildcard_attributes_take_global_types() {
+    let set = GrammarSet::from_xsd(&schema(
+        "",
+        r#"<xs:attribute name="n" type="xs:int"/>
+           <xs:element name="open"><xs:complexType><xs:anyAttribute processContents="lax"/></xs:complexType></xs:element>
+           <xs:element name="closed"><xs:complexType/></xs:element>"#,
+    ))
+    .unwrap();
+    let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&s).unwrap();
+    let value = |strict: bool, xml: &str| -> exi::Result<OwnedValue> {
+        let opts = Options::builder()
+            .coding(Coding::ByteAligned)
+            .strict(strict)
+            .build()?;
+        let mut x: XmlReader = XmlReader::new(XmlConfig::new(), &g);
+        let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &g))?;
+        x.feed(xml.as_bytes());
+        x.end_input();
+        exi::transcode(&mut x, &mut w)?;
+        let mut r: Reader = Reader::new(ReaderConfig::new(&g))?;
+        r.feed(&w.into_sink());
+        r.end_input();
+        loop {
+            match r.next()? {
+                Step::Event(e, _) => {
+                    if let OwnedEvent::Attribute(_, v) = e.to_owned() {
+                        return Ok(v);
+                    }
+                }
+                _ => panic!("no attribute"),
+            }
+        }
+    };
+    let int = |v: &OwnedValue| matches!(v, OwnedValue::Int(5));
+    assert!(int(&value(true, r#"<open n="5"/>"#).unwrap()));
+    assert!(int(&value(false, r#"<open n="5"/>"#).unwrap()));
+    assert!(int(&value(false, r#"<closed n="5"/>"#).unwrap()));
+    let five = value(false, r#"<open n="five"/>"#).unwrap();
+    assert!(matches!(five, OwnedValue::Str(ref s) if &**s == "five"));
+    let e = value(true, r#"<open n="five"/>"#).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unencodable);
 }
 
 /// In a strict stream, xsi:type may name a type that does not derive

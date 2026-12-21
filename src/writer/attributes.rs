@@ -81,10 +81,8 @@ impl<S: Sink> Writer<'_, S> {
     ) -> Result<(Slot, Prepared<'a>, Option<TypeId>)> {
         let id = match t {
             Terminal::AT(id) => Some(id),
-            _ if n.uri() == XSI_NS => {
-                self.tables.find_name(n.uri(), n.local_name())
-            }
-            _ => None,
+            // AT(*) types a global attribute by its name.
+            _ => self.tables.find_name(n.uri(), n.local_name()),
         }
         .unwrap_or(NameId { uri: u32::MAX, local: u32::MAX });
         let slot = self.st.at_slot(t, code, id);
