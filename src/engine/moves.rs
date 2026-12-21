@@ -85,7 +85,7 @@ impl<'g> State<'g> {
                     matches!(f.kind, FrameKind::Builtin { .. })
                 }) || (self.stack.is_empty()
                     && self.fragment()
-                    && (self.informed_top().is_none() || self.in_sc())));
+                    && self.informed_top().is_none()));
         if (new_grammar as u64 + learns as u64) > self.budget {
             return Err(err(
                 ErrorKind::Limit,

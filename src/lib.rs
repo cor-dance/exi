@@ -23,7 +23,7 @@
 //! | Pre-compression and DEFLATE compression (`compression`, through flate2) | |
 //! | Schema-less streams, built-in grammars that learn | |
 //! | Schema-informed streams, with or without `strict` | `schemaId ""` (built-in types only) |
-//! | Self-contained elements, fragments, frames | `selfContained` in schema-informed streams without `strict`; element fragment grammars |
+//! | Self-contained elements, fragments and element fragment grammars, frames | |
 //! | Canonical EXI (`canonical`, [`WriterConfig::canonical`]) | |
 //! | `.exig` grammar files (feature `exig`) | |
 //! | The XSD compiler (`xsd`) | |

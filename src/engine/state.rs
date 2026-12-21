@@ -89,6 +89,8 @@ pub(crate) struct State<'g> {
     pub(super) top_tables: alloc::sync::Arc<TopTables>,
     #[cfg(not(feature = "std"))]
     pub(super) informed_top: Option<super::codes::InformedTop>,
+    #[cfg(not(feature = "std"))]
+    pub(super) informed_sc: Option<super::codes::InformedTop>,
     /// Built-in tables owned by this stream. With std, these are needed
     /// only inside SC or after a fragment learns.
     pub(super) builtin_top: Option<TopLevel>,
@@ -134,6 +136,8 @@ impl<'g> State<'g> {
             top_tables,
             #[cfg(not(feature = "std"))]
             informed_top: top_tables.informed,
+            #[cfg(not(feature = "std"))]
+            informed_sc: top_tables.informed_sc,
             #[cfg(feature = "std")]
             builtin_top: None,
             #[cfg(not(feature = "std"))]

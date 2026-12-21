@@ -23,7 +23,7 @@ use exi::xml::{XmlWriter, XmlWriterConfig};
 use exi::xsd::XsdCompiler;
 use exi::xsd::regex::char_set;
 use exi::{
-    Coding, ErrorKind, EventSource, Options, OwnedEvent, OwnedValue, Reader, ReaderConfig, Status, Step, Writer,
+    Coding, ErrorKind, EventSink, EventSource, Options, OwnedEvent, OwnedValue, Reader, ReaderConfig, Status, Step, Writer,
     WriterConfig,
 };
 
@@ -486,6 +486,56 @@ fn strict_lexical_xsi_type_names_types_in_no_namespace() {
     )
     .unwrap_err();
     assert_eq!(e.kind(), ErrorKind::Unencodable, "{e}");
+}
+
+/// A self-contained element in a schema-informed document starts a
+/// schema-informed fragment (EXI §8.5.4.4.1): its name comes from
+/// FragmentContent, and it keeps its declared type.
+#[test]
+fn self_contained_elements_with_a_schema() {
+    let set = GrammarSet::from_xsd(&schema(
+        "",
+        r#"<xs:element name="doc"><xs:complexType><xs:sequence maxOccurs="unbounded">
+             <xs:element name="note" type="xs:int"/>
+           </xs:sequence></xs:complexType></xs:element>"#,
+    ))
+    .unwrap();
+    let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&s).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .self_contained(true)
+        .build()
+        .unwrap();
+    let mut w =
+        Writer::new(Vec::new(), WriterConfig::new(opts.clone(), &g)).unwrap();
+    w.start_element("doc").unwrap();
+    w.start_element("note").unwrap();
+    w.event(&exi::Event::SelfContained).unwrap();
+    w.text("42").unwrap();
+    w.end_element().unwrap();
+    w.start_element("note").unwrap();
+    w.text("7").unwrap();
+    w.end_element().unwrap();
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    let mut r: Reader =
+        Reader::new(ReaderConfig::new(&g).options(opts)).unwrap();
+    r.feed(&w.into_sink());
+    r.end_input();
+    let mut got = Vec::new();
+    while let Step::Event(e, _) = r.next().unwrap() {
+        got.push(match e.to_owned() {
+            OwnedEvent::StartElement(n) => {
+                n.as_name().local_name().to_string()
+            }
+            OwnedEvent::SelfContained => "SC".into(),
+            OwnedEvent::Characters(OwnedValue::Int(i)) => i.to_string(),
+            OwnedEvent::EndElement(_) => "/".into(),
+            _ => continue,
+        });
+    }
+    assert_eq!(got, ["doc", "note", "SC", "42", "/", "note", "7", "/", "/"]);
 }
 
 /// An attribute AT(*) matches takes the type of its global declaration

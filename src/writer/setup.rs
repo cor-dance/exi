@@ -296,8 +296,7 @@ impl<'g, S: Sink> Writer<'g, S> {
     /// `ErrorKind::Arg` for an inconsistent configuration (frames
     /// without `fragment` and byte alignment); `ErrorKind::Unsupported`
     /// for a coding whose feature is not built (`bit-packed`,
-    /// `compression`), or schema-informed grammars without `strict` but
-    /// with `selfContained`; `ErrorKind::Schema` when the options'
+    /// `compression`); `ErrorKind::Schema` when the options'
     /// `schemaId` contradicts the grammars (nil with schema-informed
     /// grammars).
     ///

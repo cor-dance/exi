@@ -67,7 +67,7 @@
 //! |---|---|
 //! | Schema-less (`schemaId` nil or absent with [`GrammarSet::schemaless`]) | supported |
 //! | Schema-informed, `strict` | supported |
-//! | Schema-informed, not strict | supported, except self-contained elements (`ErrorKind::Unsupported` for now) |
+//! | Schema-informed, not strict | supported |
 //! | `schemaId` "" (built-in types only) | `ErrorKind::Unsupported` for now |
 
 use crate::strings::GlobalStrings;
@@ -414,8 +414,10 @@ impl<'g> Grammars<'g> {
         opts: &crate::Options,
         keep: builtin::Keep,
     ) -> alloc::sync::Arc<crate::engine::TopTables> {
-        // Only DT, CM and PI can change top-level productions.
-        let keep = builtin::Keep { ns: false, sc: false, ..keep };
+        // Only DT, CM and PI can change top-level productions; SC adds
+        // the schema-informed fragment grammar.
+        let sc = keep.sc && self.set.schema.is_some();
+        let keep = builtin::Keep { ns: false, sc, ..keep };
         let key = (opts.fragment(), opts.strict(), keep);
         let mut tops = self.set.tops.lock().unwrap_or_else(|e| e.into_inner());
         tops.entry(key)

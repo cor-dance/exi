@@ -164,6 +164,9 @@ pub(super) type InformedTop = (CodeTable, Vec<Option<ElementId>>, CodeTable);
 pub(crate) struct TopTables {
     pub(super) builtin: TopLevel,
     pub(super) informed: Option<InformedTop>,
+    /// The schema-informed fragment grammar inside a self-contained
+    /// element of a document (EXI §8.5.4.4.1, SC).
+    pub(super) informed_sc: Option<InformedTop>,
 }
 
 impl TopTables {
@@ -177,63 +180,78 @@ impl TopTables {
         } else {
             TopLevel::document(keep)
         };
-        let informed_top = schema.map(|s| {
-            let list = if opts.fragment() {
-                &s.fragment
-            } else {
-                &s.globals
-            };
-            let mut terms: Vec<Terminal> =
-                list.iter().map(|e| Terminal::SE(s.elem(*e).id)).collect();
-            let mut elems: Vec<Option<ElementId>> =
-                list.iter().copied().map(Some).collect();
-            terms.push(Terminal::SeAny);
-            elems.push(None);
-            if opts.fragment() {
-                terms.push(Terminal::ED);
-                elems.push(None);
-            }
-            if opts.strict() {
-                return (
-                    CodeTable::flat(terms),
-                    elems,
-                    CodeTable::flat([Terminal::ED]),
-                );
-            }
-            // Not strict: DT, CM and PI after the first level, as in
-            // the built-in document and fragment grammars, pruned by
-            // the options.
-            let n = terms.len() as u32;
-            let mut full: Vec<(Terminal, EventCode)> = terms
-                .into_iter()
-                .enumerate()
-                .map(|(i, t)| (t, EventCode::new(&[i as u32])))
-                .collect();
-            let mut end: Vec<(Terminal, EventCode)> =
-                alloc::vec![(Terminal::ED, EventCode::new(&[0]))];
-            if opts.fragment() {
-                full.push((Terminal::CM, EventCode::new(&[n, 0])));
-                full.push((Terminal::PI, EventCode::new(&[n, 1])));
-            } else {
-                full.push((Terminal::DT, EventCode::new(&[n, 0])));
-                full.push((Terminal::CM, EventCode::new(&[n, 1, 0])));
-                full.push((Terminal::PI, EventCode::new(&[n, 1, 1])));
-                end.push((Terminal::CM, EventCode::new(&[1, 0])));
-                end.push((Terminal::PI, EventCode::new(&[1, 1])));
-            }
-            (pruned(&full, keep), elems, pruned(&end, keep))
-        });
-        Self { builtin: builtin_top, informed: informed_top }
+        let fragment = opts.fragment();
+        let informed = schema.map(|s| informed_top(s, fragment, opts, keep));
+        let informed_sc = schema
+            .filter(|_| keep.sc && !fragment)
+            .map(|s| informed_top(s, true, opts, keep));
+        Self { builtin: builtin_top, informed, informed_sc }
     }
 }
 
+/// The schema-informed document or fragment grammar (EXI §8.5.1,
+/// §8.5.2): its content table, the element of each production, and its
+/// end table.
+fn informed_top(
+    s: &Schema,
+    fragment: bool,
+    opts: &Options,
+    keep: Keep,
+) -> InformedTop {
+    let list = if fragment { &s.fragment } else { &s.globals };
+    let mut terms: Vec<Terminal> =
+        list.iter().map(|e| Terminal::SE(s.elem(*e).id)).collect();
+    let mut elems: Vec<Option<ElementId>> =
+        list.iter().copied().map(Some).collect();
+    terms.push(Terminal::SeAny);
+    elems.push(None);
+    if fragment {
+        terms.push(Terminal::ED);
+        elems.push(None);
+    }
+    if opts.strict() {
+        return (
+            CodeTable::flat(terms),
+            elems,
+            CodeTable::flat([Terminal::ED]),
+        );
+    }
+    // Not strict: DT, CM and PI after the first level, as in the
+    // built-in document and fragment grammars, pruned by the options.
+    let n = terms.len() as u32;
+    let mut full: Vec<(Terminal, EventCode)> = terms
+        .into_iter()
+        .enumerate()
+        .map(|(i, t)| (t, EventCode::new(&[i as u32])))
+        .collect();
+    let mut end: Vec<(Terminal, EventCode)> =
+        alloc::vec![(Terminal::ED, EventCode::new(&[0]))];
+    if fragment {
+        full.push((Terminal::CM, EventCode::new(&[n, 0])));
+        full.push((Terminal::PI, EventCode::new(&[n, 1])));
+    } else {
+        full.push((Terminal::DT, EventCode::new(&[n, 0])));
+        full.push((Terminal::CM, EventCode::new(&[n, 1, 0])));
+        full.push((Terminal::PI, EventCode::new(&[n, 1, 1])));
+        end.push((Terminal::CM, EventCode::new(&[1, 0])));
+        end.push((Terminal::PI, EventCode::new(&[1, 1])));
+    }
+    (pruned(&full, keep), elems, pruned(&end, keep))
+}
+
 impl<'g> State<'g> {
+    /// The schema-informed top-level grammar in effect: inside a
+    /// self-contained element, the fragment grammar.
     pub(super) fn informed_top(&self) -> Option<&InformedTop> {
         #[cfg(feature = "std")]
-        let tables = &self.top_tables.informed;
+        let (tables, sc) =
+            (&self.top_tables.informed, &self.top_tables.informed_sc);
         #[cfg(not(feature = "std"))]
-        let tables = &self.informed_top;
-        tables.as_ref()
+        let (tables, sc) = (&self.informed_top, &self.informed_sc);
+        match sc {
+            Some(sc) if self.in_sc() => Some(sc),
+            _ => tables.as_ref(),
+        }
     }
 
     fn builtin_top(&self) -> &TopLevel {
@@ -248,9 +266,7 @@ impl<'g> State<'g> {
     #[cfg_attr(feature = "std", inline(always))]
     pub fn table(&self) -> Result<Table<'_>> {
         let Some(f) = self.stack.last() else {
-            let informed_top =
-                if self.in_sc() { None } else { self.informed_top() };
-            return Ok(match (self.top, informed_top) {
+            return Ok(match (self.top, self.informed_top()) {
                 (Top::Done, _) => Table::Flat(&[]),
                 (Top::Content, Some((t, _, _))) => Table::Borrowed(t),
                 (Top::End, Some((_, _, end))) => Table::Borrowed(end),

@@ -178,7 +178,6 @@ impl<'g> State<'g> {
         }
         let schema = self.schema?;
         match self.stack.last() {
-            None if self.in_sc() => None,
             None => {
                 let (table, elems, _) = self.informed_top()?;
                 let i = table.entries().iter().position(|(x, _)| *x == t)?;

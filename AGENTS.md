@@ -252,7 +252,6 @@ Findings so far (synthetic XMPP data):
 
 - These options or streams return `ErrorKind::Unsupported`:
   - `schemaId ""` (built-in types only);
-  - `selfContained` in schema-informed streams that are not strict;
   - `datatypeRepresentationMap` and user meta-data in the options document.
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
 - The generator for `schemas/xhtml5-1.xsd` (`gen_xhtml5.py`) lives outside the repo.

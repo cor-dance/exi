@@ -60,12 +60,6 @@ pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
         }
         _ => {}
     }
-    if informed.is_some() && !opts.strict() && opts.self_contained() {
-        return Err(err(
-            ErrorKind::Unsupported,
-            "self-contained elements with schema-informed grammars",
-        ));
-    }
     Ok(())
 }
 
