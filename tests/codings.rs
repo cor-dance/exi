@@ -640,3 +640,32 @@ fn strict_values_across_refills() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(feature = "xsd")]
+#[test]
+fn lexical_hits_across_names_and_blocks() -> Result<()> {
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let set = GrammarSet::from_xsd(br#"
+        <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="r"><xs:complexType><xs:sequence>
+            <xs:element name="a" type="xs:integer"/>
+            <xs:element name="b" type="xs:decimal" maxOccurs="unbounded"/>
+          </xs:sequence></xs:complexType></xs:element>
+        </xs:schema>"#)?;
+    let g = set.attach(&strings)?;
+    // +01 hits the global partition under b, then 2.0 hits its local partition.
+    let xml = b"<r><a>+01</a><b>+01</b><b>2.0</b><b>2.0</b><b>-0.5</b></r>";
+    let input = events_of_xml(&g, xml, false);
+    for coding in CODINGS {
+        let options = Options::builder()
+            .coding(coding)
+            .strict(true)
+            .preserve(Preserve::LEXICAL_VALUES)
+            .block_size(1)
+            .build()?;
+        let wire = encode(&g, &options, &input)?;
+        let got = decode::<64>(&g, &wire, 1, Limits::new(), Sequence::Single)?;
+        assert_eq!(got, input, "{coding:?}");
+    }
+    Ok(())
+}

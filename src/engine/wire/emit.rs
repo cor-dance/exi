@@ -27,15 +27,9 @@ pub(crate) fn emit_value<E: Encoder>(
 ) -> Result<()> {
     let ch = Channel::Value(name);
     match v {
-        Prepared::Str(s, None) => names::write_value(e, t, name, s),
-        Prepared::Str(s, Some(set)) => match t.find_value_str(name, s) {
-            crate::tables::ValueHit::Miss => {
-                t.add_value(name, s)?;
-                write_uint(e, ch, s.chars().count() as u64 + 2)?;
-                write_restricted_chars(e, ch, s, set)
-            }
-            _ => names::write_value(e, t, name, s),
-        },
+        Prepared::Str(s, set) => {
+            names::write_value(e, t, name, s, set.as_deref())
+        }
         Prepared::QName(uri, local, prefix) => {
             let mut name = Name::new(uri, local);
             if let Some(p) = prefix {

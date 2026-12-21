@@ -9,18 +9,22 @@
 // communicating that changes are made under these same conditions.
 //
 
-use alloc::boxed::Box;
-use alloc::vec::Vec;
-
 use crate::grammar::informed::{Representation, Schema, SimpleTypeId};
 use crate::value::BinaryKind;
 
-/// The Boolean character set of EXI Table 7-2.
-pub(super) fn boolean_charset() -> Box<[char]> {
-    let mut v: Vec<char> = "\t\n\r 01aeflrstu".chars().collect();
-    v.sort_unstable();
-    v.into_boxed_slice()
+// EXI Table 7-2 in code point order, including XML whitespace.
+const fn chars<const N: usize>(bytes: &[u8; N]) -> [char; N] {
+    let mut set = [' '; N];
+    let mut i = 0;
+    while i < N {
+        assert!(bytes[i].is_ascii() && (i == 0 || bytes[i - 1] < bytes[i]));
+        set[i] = bytes[i] as char;
+        i += 1;
+    }
+    set
 }
+
+pub(super) const BOOLEAN: &[char] = &chars(b"\t\n\r 01aeflrstu");
 
 /// The restricted character set a lexical value of `ty` is coded with
 /// (EXI 7.1.10 and Table 7-2): the representation's, the item type's
@@ -29,29 +33,25 @@ pub(super) fn boolean_charset() -> Box<[char]> {
 pub(super) fn lexical_charset(
     schema: &Schema,
     ty: SimpleTypeId,
-) -> Option<Box<[char]>> {
-    const WS: &str = "\t\n\r ";
-    let set = |chars: &str| -> Option<Box<[char]>> {
-        let mut v: Vec<char> = WS.chars().chain(chars.chars()).collect();
-        v.sort_unstable();
-        Some(v.into_boxed_slice())
-    };
-    match schema.rep(ty) {
-        Representation::String { .. } => None,
-        Representation::Boolean { .. } => set("01aeflrstu"),
-        Representation::Integer(_) => set("+-0123456789"),
-        Representation::Decimal => set("+-.0123456789"),
-        Representation::Float => set("+-.0123456789EFINae"),
-        Representation::Binary(BinaryKind::Hex) => {
-            set("0123456789ABCDEFabcdef")
+) -> Option<&'static [char]> {
+    use Representation::*;
+    Some(match schema.rep(ty) {
+        String { .. } => return None,
+        Boolean { .. } => BOOLEAN,
+        Integer(_) => &const { chars(b"\t\n\r +-0123456789") },
+        Decimal => &const { chars(b"\t\n\r +-.0123456789") },
+        Float => &const { chars(b"\t\n\r +-.0123456789EFINae") },
+        Binary(BinaryKind::Hex) => {
+            &const { chars(b"\t\n\r 0123456789ABCDEFabcdef") }
         }
-        Representation::Binary(BinaryKind::Base64) => set(
-            "+/0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
-        ),
-        Representation::DateTime(_) => set("+-.0123456789:TZ"),
-        Representation::List(item) => lexical_charset(schema, *item),
-        Representation::Enumeration { base, .. } => {
-            lexical_charset(schema, *base)
+        Binary(BinaryKind::Base64) => {
+            &const {
+                chars(b"\t\n\r +/0123456789=ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
+            }
         }
-    }
+        DateTime(_) => &const { chars(b"\t\n\r +-.0123456789:TZ") },
+        List(item) | Enumeration { base: item, .. } => {
+            return lexical_charset(schema, *item);
+        }
+    })
 }

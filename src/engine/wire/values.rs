@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::DVal;
-use super::charset::{boolean_charset, lexical_charset};
+use super::charset::{BOOLEAN, lexical_charset};
 use crate::coding::datatypes::*;
 use crate::coding::names::{self, ReadTables, ValueRead};
 use crate::coding::{Channel, Decoder};
@@ -39,18 +39,18 @@ pub(crate) fn decode_value<D: Decoder, T: ReadTables + ?Sized>(
     let ch = Channel::Value(name);
     match slot {
         Slot::Str | Slot::TypeText => {
-            Ok(DVal::Str(names::read_value(d, t, name, &limits, text)?))
+            Ok(DVal::Str(names::read_value(d, t, name, &limits, None, text)?))
         }
         Slot::QName | Slot::TypeName => {
             let (id, p) = names::read_name(d, t, st.prefixes(), &limits)?;
             Ok(DVal::QName(id, p))
         }
-        Slot::NilText => Ok(DVal::Str(read_value_charset(
+        Slot::NilText => Ok(DVal::Str(names::read_value(
             d,
             t,
             name,
             &limits,
-            Some(&boolean_charset()),
+            Some(BOOLEAN),
             text,
         )?)),
         Slot::Lexical(ty) => {
@@ -58,14 +58,7 @@ pub(crate) fn decode_value<D: Decoder, T: ReadTables + ?Sized>(
                 .schema
                 .ok_or_else(|| internal("typed slot without a schema"))?;
             let set = lexical_charset(schema, ty);
-            Ok(DVal::Str(read_value_charset(
-                d,
-                t,
-                name,
-                &limits,
-                set.as_deref(),
-                text,
-            )?))
+            Ok(DVal::Str(names::read_value(d, t, name, &limits, set, text)?))
         }
         Slot::Nil => Ok(DVal::Nil(read_bool(d, Channel::Structure)?)),
         Slot::Typed(ty) => {
@@ -74,7 +67,7 @@ pub(crate) fn decode_value<D: Decoder, T: ReadTables + ?Sized>(
                 .ok_or_else(|| internal("typed value without a schema"))?;
             match schema.rep(ty) {
                 Representation::String { charset } => {
-                    Ok(DVal::Str(read_value_charset(
+                    Ok(DVal::Str(names::read_value(
                         d,
                         t,
                         name,
@@ -119,51 +112,14 @@ fn read_list<D: Decoder, T: ReadTables + ?Sized>(
             continue;
         };
         let mut s = String::new();
-        let v = read_value_charset(
-            d,
-            t,
-            name,
-            limits,
-            charset.as_deref(),
-            &mut s,
-        )?;
+        let v =
+            names::read_value(d, t, name, limits, charset.as_deref(), &mut s)?;
         if let ValueRead::Hit(id) = v {
             s = t.values().global_value_text(id).into();
         }
         items.push(OwnedValue::Str(s.into()));
     }
     Ok(OwnedValue::List(items))
-}
-
-/// [`names::read_value`] with a restricted character set for literals.
-fn read_value_charset<D: Decoder, T: ReadTables + ?Sized>(
-    d: &mut D,
-    t: &mut T,
-    name: NameId,
-    limits: &Limits,
-    set: Option<&[char]>,
-    out: &mut String,
-) -> Result<ValueRead> {
-    let Some(set) = set else {
-        return names::read_value(d, t, name, limits, out);
-    };
-    let ch = Channel::Value(name);
-    let v = read_uint(d, ch, limits.get_max_integer_octets())?;
-    if v < 2 {
-        // Hits are coded the same with or without a character set.
-        return names::read_hit(d, t, name, v);
-    }
-    let len = v - 2;
-    if len > limits.get_max_value_chars() {
-        return Err(err(
-            ErrorKind::Limit,
-            "literal longer than max_value_chars",
-        ));
-    }
-    let start = out.len();
-    read_restricted_chars(d, ch, len, set, out)?;
-    let kept = t.add_value(name, &out[start..])?;
-    Ok(ValueRead::Literal(kept))
 }
 
 fn decode_typed<D: Decoder>(

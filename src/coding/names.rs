@@ -66,7 +66,6 @@ use crate::tables::ValueHit;
 use crate::{Error, ErrorKind, Limits, Name, NameId, Result};
 
 pub use tables::ReadTables;
-pub(crate) use value::read_hit;
 pub use value::{ValueRead, read_value, write_value};
 
 const S: Channel = Channel::Structure;

@@ -12,11 +12,10 @@
 //! rule 6) and converted, so that writing it cannot fail.
 
 use alloc::borrow::Cow;
-use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use super::charset::{boolean_charset, lexical_charset};
+use super::charset::{BOOLEAN, lexical_charset};
 use super::typed::prepare_typed;
 use crate::engine::{Slot, err, internal};
 use crate::grammar::informed::Schema;
@@ -28,7 +27,7 @@ use crate::{Error, ErrorKind, Result};
 /// it can be refused any more.
 #[derive(Clone, Debug)]
 pub(crate) enum Prepared<'a> {
-    Str(Cow<'a, str>, Option<Box<[char]>>),
+    Str(Cow<'a, str>, Option<Cow<'static, [char]>>),
     /// A name: URI, local name, prefix.
     QName(String, String, Option<String>),
     Bool(bool),
@@ -136,13 +135,16 @@ pub(crate) fn prepare<'a>(
         Slot::Lexical(ty) => {
             let schema = schema
                 .ok_or_else(|| internal("typed slot without a schema"))?;
-            Ok(Prepared::Str(lexical_text(v)?, lexical_charset(schema, ty)))
+            Ok(Prepared::Str(
+                lexical_text(v)?,
+                lexical_charset(schema, ty).map(Cow::Borrowed),
+            ))
         }
         Slot::NilText => {
             let s = lexical_text(v)?;
             lexical::parse_bool(&s)
                 .ok_or_else(|| unencodable("xsi:nil needs a Boolean"))?;
-            Ok(Prepared::Str(s, Some(boolean_charset())))
+            Ok(Prepared::Str(s, Some(Cow::Borrowed(BOOLEAN))))
         }
     }
 }

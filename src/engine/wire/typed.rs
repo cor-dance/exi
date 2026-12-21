@@ -31,9 +31,10 @@ pub(super) fn prepare_typed<'a>(
     let bad = |d| Err(unencodable(d));
     let text = || lexical_text(v);
     match schema.rep(ty) {
-        Representation::String { charset } => {
-            Ok(Prepared::Str(text()?, charset.clone()))
-        }
+        Representation::String { charset } => Ok(Prepared::Str(
+            text()?,
+            charset.as_deref().map(|s| s.to_vec().into()),
+        )),
         Representation::Boolean { pattern } => {
             let (b, digit) = match v {
                 Value::Bool(b) => (*b, false),

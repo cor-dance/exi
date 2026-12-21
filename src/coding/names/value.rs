@@ -11,6 +11,9 @@
 //! String values: hits in the value tables, and literals.
 
 use super::*;
+use crate::coding::datatypes::{
+    read_restricted_chars, write_restricted_chars,
+};
 
 /// Writes a string value of `name` in [`Channel::Value`]`(name)`: a
 /// local hit, a global hit, or a literal, which is added when the value
@@ -20,6 +23,7 @@ pub fn write_value<E: Encoder>(
     t: &mut SessionTables<'_>,
     name: NameId,
     s: &str,
+    set: Option<&[char]>,
 ) -> Result<()> {
     let ch = Channel::Value(name);
     match t.find_value_str(name, s) {
@@ -34,7 +38,10 @@ pub fn write_value<E: Encoder>(
         ValueHit::Miss => {
             t.add_value(name, s)?;
             write_uint(e, ch, s.chars().count() as u64 + 2)?;
-            write_chars(e, ch, s)
+            match set {
+                Some(set) => write_restricted_chars(e, ch, s, set),
+                None => write_chars(e, ch, s),
+            }
         }
     }
 }
@@ -61,30 +68,13 @@ pub fn read_value<D: Decoder, T: ReadTables + ?Sized>(
     t: &mut T,
     name: NameId,
     limits: &Limits,
+    set: Option<&[char]>,
     out: &mut String,
 ) -> Result<ValueRead> {
     let ch = Channel::Value(name);
     let v = read_uint(d, ch, limits.get_max_integer_octets())?;
-    match v {
-        0 | 1 => read_hit(d, t, name, v),
-        _ => {
-            let len = v - 2;
-            check_literal(len, limits)?;
-            let start = out.len();
-            read_chars(d, ch, len, out)?;
-            let kept = t.add_value(name, &out[start..])?;
-            Ok(ValueRead::Literal(kept))
-        }
-    }
-}
-
-pub(crate) fn read_hit<D: Decoder, T: ReadTables + ?Sized>(
-    d: &mut D,
-    t: &T,
-    name: NameId,
-    v: u64,
-) -> Result<ValueRead> {
-    let ch = Channel::Value(name);
+    // Hits use the same codes with or without a restricted character
+    // set.
     match v {
         0 => {
             if !t.values().rules().get_local_partitions() {
@@ -100,11 +90,22 @@ pub(crate) fn read_hit<D: Decoder, T: ReadTables + ?Sized>(
             t.value_hit(name, true, n)
                 .ok_or_else(|| grammar("local value number not assigned"))
         }
-        _ => {
+        1 => {
             let n = d.nbit(ch, width(t.global_value_count()))?;
             t.value_hit(name, false, n).ok_or_else(|| {
                 grammar("global value number beyond the partition")
             })
+        }
+        _ => {
+            let len = v - 2;
+            check_literal(len, limits)?;
+            let start = out.len();
+            match set {
+                Some(set) => read_restricted_chars(d, ch, len, set, out)?,
+                None => read_chars(d, ch, len, out)?,
+            }
+            let kept = t.add_value(name, &out[start..])?;
+            Ok(ValueRead::Literal(kept))
         }
     }
 }
