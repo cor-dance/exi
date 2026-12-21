@@ -253,10 +253,12 @@ impl<'g, const N: usize> Reader<'g, N> {
                     self.sc_ed = true
                 }
                 Terminal::ED if self.sc_ed => {
-                    self.sc_ed = false;
                     self.suppress = true;
                     sess.tables.end_self_contained()?;
                     sess.st.end_sc()?;
+                    // A nested self-contained element: the fragment
+                    // around it ends with it.
+                    self.sc_ed = sess.st.in_sc() && sess.st.stack.is_empty();
                 }
                 _ => {}
             }
@@ -272,7 +274,7 @@ impl<'g, const N: usize> Reader<'g, N> {
             // A self-contained element ends at the ED of its fragment.
             let ends = match term {
                 Terminal::EE => !sess.st.in_sc(),
-                Terminal::ED => self.suppress,
+                Terminal::ED => self.suppress && !sess.st.in_sc(),
                 _ => false,
             };
             if ends && sess.st.stack.is_empty() {

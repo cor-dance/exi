@@ -363,6 +363,58 @@ fn frames_with_self_contained_elements() {
     assert!(matches!(r.next().unwrap(), Step::End));
 }
 
+/// An SC on the element started again in its fragment nests a fragment
+/// in that one. The element's end closes both, each with its ED, and
+/// what follows belongs to the element around them.
+#[test]
+fn nested_self_contained_elements() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .self_contained(true)
+        .fragment(true)
+        .build()
+        .unwrap();
+    for sequence in [Sequence::Single, Sequence::Frames] {
+        let cfg = WriterConfig::new(opts.clone(), &grammars).sequence(sequence);
+        let mut w = Writer::new(Vec::new(), cfg).unwrap();
+        w.start_element("doc").unwrap();
+        w.start_element("note").unwrap();
+        w.event(&Event::SelfContained).unwrap();
+        w.event(&Event::SelfContained).unwrap();
+        w.end_element().unwrap();
+        w.start_element("y").unwrap();
+        w.end_element().unwrap();
+        w.end_element().unwrap();
+        let bytes = match sequence {
+            Sequence::Frames => w.end_frame().unwrap().to_vec(),
+            _ => {
+                w.end_document().unwrap();
+                w.into_sink()
+            }
+        };
+        let cfg = ReaderConfig::new(&grammars).options(opts.clone()).sequence(sequence);
+        let mut r = Reader::<64>::new(cfg).unwrap();
+        r.feed(&bytes);
+        if sequence == Sequence::Frames {
+            r.end_frame();
+        }
+        r.end_input();
+        let mut got = Vec::new();
+        while let Step::Event(e, _) = r.next().unwrap() {
+            got.push(match e {
+                Event::StartElement(n) => n.local_name().to_owned(),
+                Event::EndElement(n) => format!("/{}", n.local_name()),
+                Event::SelfContained => "SC".to_owned(),
+                _ => continue,
+            });
+        }
+        assert_eq!(got, ["doc", "note", "SC", "SC", "/note", "y", "/y", "/doc"], "{sequence:?}");
+    }
+}
+
 /// A frame larger than the reader's buffer is held until it ends, up
 /// to the size limit of one event.
 #[test]

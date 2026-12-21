@@ -234,9 +234,11 @@ impl<'g, S: Sink> Writer<'g, S> {
                 self.deviated(DeviationKind::EarlyEnd, code.code, None);
                 self.write_code(code)?;
                 self.st.on_ee(code.code)?;
-                if self.st.stack.is_empty() && self.st.in_sc() {
+                while self.st.stack.is_empty() && self.st.in_sc() {
                     // The self-contained element ended: its fragment's
-                    // ED, then back outside.
+                    // ED, then back outside. An SC on the element
+                    // started again in its fragment nests a fragment in
+                    // that one, which ends here too.
                     let ed = self.find(Terminal::ED)?.ok_or_else(|| {
                         err(ErrorKind::Internal, "no ED production")
                     })?;
