@@ -499,12 +499,9 @@ fn streams_with_or_without_empty_deflate_streams() {
                     );
                 }
             }
-            if doc == "onevalue.xml" && block == 1_000_000 {
-                assert!(
-                    lean.len() < ours.len(),
-                    "the k channel's empty stream is gone"
-                );
-            }
+            // No empty DEFLATE streams (EXI §9.3). EXIficient's,
+            // which has them, is read in tests/fixtures.rs.
+            assert!(lean == ours, "{doc} block {block}: an empty stream");
         }
     }
 }

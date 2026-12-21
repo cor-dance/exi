@@ -30,18 +30,18 @@
 //! with pre-compression the streams follow one another as they are.
 //! Every part is byte-aligned.
 //!
-//! # Empty streams: EXIficient, not EXI §9.3
+//! # Empty streams
 //!
 //! EXI §9.3 says that a stream whose channels have no octets (values
 //! that take no bits, such as an enumeration of one value) is not
-//! written. EXIficient 1.0.7 writes such streams in a block of more
-//! than 100 values, and cannot read a block without them. This
-//! crate writes what EXIficient writes, so the two can read each other:
+//! written, and this crate writes none. EXIficient 1.0.7 writes such
+//! streams in a block of more than 100 values, and cannot read a block
+//! without them:
 //!
-//! | Stream | EXI §9.3 | EXIficient and this crate |
+//! | Stream | EXI §9.3 and this crate | EXIficient |
 //! |---|---|---|
 //! | a block of at most 100 values, with no octets (a last block of zero-bit EE and ED) | none | none |
-//! | the structure of a larger block, with no octets | none | none (EXIficient not seen: no schema gave such a structure) |
+//! | the structure of a larger block, with no octets | none | none (not seen: no schema gave such a structure) |
 //! | the channels of at most 100 values, with no octets | none | an empty DEFLATE stream, when there are such channels |
 //! | a channel of more than 100 values, with no octets | none | an empty DEFLATE stream |
 //!
@@ -211,15 +211,13 @@ impl<S: Sink> BlockEncoder<S> {
             }
             Some(level) => {
                 self.put_deflated(&structure, level)?;
-                // EXIficient's layout: a stream for the small channels
-                // whenever there are any, and for each large channel,
-                // even with no octets (see the module docs).
-                if order.split > 0 {
-                    let small: Vec<u8> = bufs[..order.split].concat();
-                    self.put(&deflate(&small, level)?)?;
-                }
+                // A stream for the small channels, then one for each
+                // large channel; none for channels without octets
+                // (EXI §9.3).
+                let small: Vec<u8> = bufs[..order.split].concat();
+                self.put_deflated(&small, level)?;
                 for b in &bufs[order.split..] {
-                    self.put(&deflate(b, level)?)?;
+                    self.put_deflated(b, level)?;
                 }
             }
         }

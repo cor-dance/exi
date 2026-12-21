@@ -1,0 +1,16 @@
+# Fixtures where EXIficient 1.0.7 departs from the specification, so
+# libexi's octets differ. tests/fixtures.rs checks that libexi's stream
+# decodes and that EXIficient's is read. name<TAB>reason
+loose-xsi	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+loose-xsi-bitp	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+loose-xsi-pre	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+loose-xsi-comp	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+loose-xsi-pre-b2	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+loose-xsi-comp-b2	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+nilfalse-strict	EXIficient leaves out xsi:nil="false"; EXI 1.0 has no rule that drops it
+canon-types-strict	EXIficient leaves out xsi:nil="false"; Canonical EXI §4.4 prohibits pruning it
+canon-types-utc	EXIficient leaves out xsi:nil="false"; Canonical EXI §4.4 prohibits pruning it
+canon-types-loose	EXIficient leaves out xsi:nil="false"; Canonical EXI §4.4 prohibits pruning it
+canon-types-byte	EXIficient leaves out xsi:nil="false"; Canonical EXI §4.4 prohibits pruning it
+channels-strict-comp	EXIficient writes an empty DEFLATE stream; EXI §9.3: "avoid creating an empty DEFLATE stream"
+onevalue-strict-comp	EXIficient writes an empty DEFLATE stream; EXI §9.3: "avoid creating an empty DEFLATE stream"

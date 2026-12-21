@@ -149,7 +149,8 @@ cargo +nightly build --release --lib --no-default-features --features bare-heade
 
 `tests/fixtures.rs` compares libexi's output with files EXIficient wrote. Bit-packed and
 pre-compression fixtures must match byte for byte. Compression fixtures are compared by
-their inflated streams. Fixtures for codings not built are skipped.
+their inflated streams. Fixtures in `fixtures/spec-differences.tsv` must differ instead,
+and libexi's stream must decode. Fixtures for codings not built are skipped.
 
 To regenerate them (Java 11 or later):
 
@@ -172,27 +173,29 @@ after allowing for quirks of the 2013 run, which the test's `normalize` document
 Failures listed in `tests/w3c-known.tsv` are expected. Anything else fails the test,
 including a listed case that now passes, so the list can only shrink.
 
-## Interoperability policy
+## Specification policy
 
-Interoperability with EXIficient matters more than strict compliance. Where EXIficient
-differs from EXI 1.0, libexi follows EXIficient and documents the difference in the
-code. Arc plans to raise these with the EXIficient developer, for an EXI 1.0 erratum or
-a fix in EXIficient.
+The W3C specifications (EXI 1.0 and Canonical EXI 1.0) are the only standard libexi
+follows. EXIficient is the reference we test against, not a second standard.
 
-Differences followed (documented in `src/coding/block.rs` and `src/canonical.rs`):
+- Where EXIficient departs from the text, libexi follows the text. The reader still
+  takes what EXIficient writes where that is safe. The fixture goes in
+  `fixtures/spec-differences.tsv`, and the bug is reported to EXIficient, with a pull
+  request where we can.
+- Where the text is unclear, libexi makes a choice, documents it in the code, and adds
+  it to `SPEC-ISSUES.md` for a later edition of EXI (the third edition, with `.exig`).
+- Arc files issues and pull requests outside this repo. Draft them; do not send them.
 
-- In blocks of more than 100 values, EXIficient writes empty DEFLATE streams: one for
-  the small-channel group when there are small channels, and one for each large channel.
-  libexi writes them too and reads input with or without them.
-- In schema-informed streams, canonical ones included, `xsi:nil="false"` is removed.
-  Canonical EXI (C14N §4.4) says it should stay.
-- Hour 24 is written as 00:00 of the next day, in every stream.
-- `utcTime` applies to every date kind, with the midnight rule.
+EXIficient departures (in `fixtures/spec-differences.tsv`):
 
-EXIficient results that libexi does **not** follow: `+14:00` handling under `utcTime`,
-and `gDay`/`gMonth` with a time zone under `utcTime`.
+- In blocks of more than 100 values, EXIficient writes empty DEFLATE streams (EXI §9.3
+  says not to) and cannot read a block without them. libexi writes none and reads both.
+- `xsi:nil="false"` is left out of schema-informed streams. C14N §4.4 prohibits that.
+- Hour 24 is written as 00:00 of the next day in every stream. Only Canonical EXI
+  (C14N §4.5.5) asks for that.
+- Under `utcTime`: `+14:00` dates, and `gDay`/`gMonth` with a time zone, change value.
 
-EXIficient bugs (fixtures left out):
+EXIficient bugs (fixtures left out, noted in the manifest):
 
 - nil-strict and types-strict with pre-compression or compression and blocks of 1 or 3
   values.
@@ -253,7 +256,8 @@ Findings so far (synthetic XMPP data):
   - `selfContained` in schema-informed streams that are not strict;
   - `datatypeRepresentationMap` and user meta-data in the options document.
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
-- Strict lexical `xsi:type` differs from EXIficient 1.0.7. A small
+- Lexical `xsi:type` departs from EXI §7 (Table 7-1), which makes it a String when
+  `lexicalValues` is set; libexi writes a QName (`SPEC-ISSUES.md`). A small
   reproduction using `fixtures/input/complex.xsd` and `byte,strict,lexical`
   is `<shape xmlns="urn:c" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="Derived" kind="mid"><name>one</name><extra>9</extra></shape>`.
   EXIficient emits the lexical string `Derived`, while libexi emits

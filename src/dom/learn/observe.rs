@@ -69,11 +69,12 @@ impl Learner {
         let max_enum = self.max_enum;
         let Some(f) = self.stack.last_mut() else { return };
         if uri == XSI {
-            if local == "nil"
-                && matches!(lexical::parse_bool(text), Some((true, _)))
-            {
-                f.nilled = true;
+            // XML Schema allows xsi:nil, true or false, only on a
+            // nillable element (cvc-elt 3.1).
+            if local == "nil" {
                 self.elements[f.elem].nillable = true;
+                f.nilled |=
+                    matches!(lexical::parse_bool(text), Some((true, _)));
             }
             return;
         }

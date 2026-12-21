@@ -26,25 +26,23 @@
 //! Grammars do not carry facets so a type such as `xs:token` is
 //! written as given.
 //!
-//! # Where this follows EXIficient instead of the specification
+//! # Where EXIficient differs
 //!
-//! EXIficient 1.0.7 is the reference these rules are tested against
-//! (`fixtures/`). Where it differs from the text of EXI C14N, the
-//! writer does what EXIficient does, so that the two write the same
-//! bytes.
+//! EXIficient 1.0.7 is tested against here (`fixtures/`), and
+//! `fixtures/spec-differences.tsv` lists where it departs from the
+//! specification. It leaves out `xsi:nil="false"`, which §4.4
+//! prohibits, and moves hour 24 to the next day outside Canonical EXI
+//! too.
 //!
-//! Three EXIficient results are not followed, because they change the
-//! value: with `utcTime` it writes `2026-01-01+14:00` as `2025-12-28Z`
-//! (this crate: `2025-12-31Z`), a `gDay` with a time zone as some other
-//! day (this crate: unchanged, since a day of no particular month has
-//! no day before it), and `--01+05:00` (a `gMonth`) with day 28 in its
-//! MonthDay component (this crate: 31, the last day of the month
-//! before).
-//!
-//! Two of these choices hold outside Canonical EXI too, because
-//! EXIficient makes them in every stream: `xsi:nil="false"` is left out
-//! of schema-informed streams, and hour 24 is written as 00:00:00 of
-//! the next day.
+//! The specification does not say which date kinds `utcTime` applies
+//! to. This crate, like EXIficient, applies it to every kind with a
+//! time zone, with the midnight rule. Three EXIficient results are not
+//! followed, because they change the value: with `utcTime` it writes
+//! `2026-01-01+14:00` as `2025-12-28Z` (this crate: `2025-12-31Z`), a
+//! `gDay` with a time zone as some other day (this crate: unchanged,
+//! since a day of no particular month has no day before it), and
+//! `--01+05:00` (a `gMonth`) with day 28 in its MonthDay component
+//! (this crate: 31, the last day of the month before).
 
 use crate::engine::Prepared;
 use crate::{DateTime, DateTimeKind, Decimal, Float};

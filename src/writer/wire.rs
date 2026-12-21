@@ -32,11 +32,6 @@ impl<'g, S: Sink> Writer<'g, S> {
             _ if self.cfg.canonical => {
                 crate::canonical::value(v, self.cfg.utc_time)
             }
-            // As EXIficient: 24:00:00 is written as 00:00:00 of the
-            // next day.
-            Prepared::DateTime(d) if d.hour == 24 => {
-                Prepared::DateTime(crate::canonical::hour_24(d))
-            }
             v => v,
         };
         match &mut self.enc {

@@ -179,7 +179,8 @@ impl<'g, const N: usize> Reader<'g, N> {
         }
     }
     /// Selects the current value group's DEFLATE stream (EXI §9.3).
-    /// EXIficient also writes empty streams for groups with no octets.
+    /// EXIficient also writes empty streams for groups with no octets
+    /// (see `coding::block`).
     fn acquire_group(&mut self) -> Result<bool> {
         let implicit = self.group_is_implicit();
         loop {

@@ -133,10 +133,9 @@ impl<S: Sink> Writer<'_, S> {
             Some(engine::FrameKind::Informed { .. })
         );
         if informed && n.is(XSI_NS, "nil") && !self.st.lexical() {
-            // As EXIficient, omit a false nil. Non-strict streams can
-            // encode non-Boolean nil values as untyped attributes.
+            // Non-strict streams can encode non-Boolean nil values as
+            // untyped attributes.
             match engine::prepare(None, Slot::Nil, v) {
-                Ok(Prepared::Bool(false)) => return Ok(()),
                 Err(_) if loose => {
                     let code = self
                         .find_added(Terminal::AtAny, 3)?
@@ -318,13 +317,8 @@ impl<S: Sink> Writer<'_, S> {
             None if td.castable => return Ok(()),
             None => {}
         }
-        if n.uri() == XSI_NS && n.local_name() == "nil" {
-            // xsi:nil="false" is left out (as EXIficient), so it fits
-            // any element.
-            let p = engine::prepare(None, Slot::Nil, v);
-            if ed.nillable || matches!(p, Ok(Prepared::Bool(false))) {
-                return p.map(|_| ());
-            }
+        if ed.nillable && n.uri() == XSI_NS && n.local_name() == "nil" {
+            return engine::prepare(None, Slot::Nil, v).map(|_| ());
         }
         let id = self.tables.find_name(n.uri(), n.local_name());
         let uri = self.tables.find_uri_str(n.uri());

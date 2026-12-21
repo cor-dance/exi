@@ -394,6 +394,16 @@ fn exificient_schema_fixtures_from_exig() {
 fn check(schemas: bool, exig: bool) {
     #[cfg(not(feature = "exig"))]
     let _ = exig;
+    // Fixtures where EXIficient departs from the specification: ours
+    // must decode, and EXIficient's must be read, but the octets
+    // differ. A listed fixture that matches fails, so the list only
+    // shrinks.
+    let differs: Vec<String> = std::fs::read_to_string("fixtures/spec-differences.tsv")
+        .unwrap()
+        .lines()
+        .filter(|l| !l.starts_with('#') && !l.is_empty())
+        .map(|l| l.split('\t').next().unwrap().to_string())
+        .collect();
     let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
     let schemaless = GrammarSet::schemaless();
     let dir = Path::new("fixtures");
@@ -472,8 +482,18 @@ fn check(schemas: bool, exig: bool) {
         };
         // Body.
         let xml = std::fs::read(dir.join("input").join(&f.input)).unwrap();
+        let listed = differs.contains(&f.name);
         match encode(&g, &f, &xml) {
+            Ok(ours) if same(&ours) && listed => failures.push(format!(
+                "{}: the same as EXIficient: remove it from fixtures/spec-differences.tsv",
+                f.name
+            )),
             Ok(ours) if same(&ours) => {}
+            Ok(ours) if listed => {
+                if let Err(e) = decode(&g, &f, &ours) {
+                    failures.push(format!("{}: decode ours: {e}", f.name));
+                }
+            }
             Ok(ours) => failures.push(format!(
                 "{}: encode\n  ours   {}\n  theirs {}",
                 f.name,
@@ -494,7 +514,7 @@ fn check(schemas: bool, exig: bool) {
                 Ok(w.into_sink())
             });
             match again {
-                Ok(b) if same(&b) => {}
+                Ok(b) if same(&b) || listed => {}
                 Ok(b) => failures.push(format!(
                     "{}: decode and write again\n  ours   {}\n  theirs {}",
                     f.name,

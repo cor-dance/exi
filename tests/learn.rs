@@ -341,7 +341,7 @@ fn xsi_nil_infers_nillable_without_widening_type() {
         "{text}"
     );
     assert!(
-        text.contains(r#"<xs:element name="keep" type="xs:unsignedInt"/>"#),
+        text.contains(r#"<xs:element name="keep" type="xs:unsignedInt" nillable="true"/>"#),
         "{text}"
     );
 

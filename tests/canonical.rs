@@ -272,3 +272,40 @@ fn typed_values_take_one_form() {
         utc(&doc("1", "1", "2015-08-12T07:30:00Z"))
     );
 }
+
+/// Outside Canonical EXI, 24:00:00 is written as it is: EXI §7.1.8
+/// allows hours 0–24. Only Canonical EXI (§4.5.5) moves it to 00:00:00
+/// of the next day.
+#[cfg(feature = "xsd")]
+#[test]
+fn hour_24_stays_outside_canonical_exi() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let xsd = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:element name="t" type="xs:dateTime"/></xs:schema>"#;
+    let set = exi::xsd::XsdCompiler::new()
+        .document("s.xsd", xsd)
+        .compile("s.xsd")
+        .unwrap();
+    let g = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .strict(true)
+        .build()
+        .unwrap();
+    let doc = events_of_xml(&g, b"<t>2015-08-11T24:00:00-07:30</t>", false);
+    let mut w = Writer::new(Vec::new(), WriterConfig::new(opts.clone(), &g)).unwrap();
+    for e in &doc {
+        w.event(&e.as_event()).unwrap();
+    }
+    let hour = |evs: &[OwnedEvent]| {
+        evs.iter().find_map(|e| match e {
+            OwnedEvent::Characters(v) => match v.as_value() {
+                Value::DateTime(d) => Some((d.day, d.hour)),
+                _ => None,
+            },
+            _ => None,
+        })
+    };
+    assert_eq!(hour(&decode(&g, &w.into_sink())), Some((11, 24)));
+    assert_eq!(hour(&decode(&g, &canonical(&g, &opts, &doc))), Some((12, 0)));
+}
