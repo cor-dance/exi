@@ -235,10 +235,11 @@ struct Content {
     /// An event was refused. Canonical EXI has then written the text
     /// before it, so text after it stands apart.
     refused: bool,
-    /// A flush inside a start tag wrote what the tag had so far. A copy
-    /// has all its declarations first, sorted if canonical, so its
-    /// names can get other prefixes from the string tables, and its
-    /// values other types from a schema.
+    /// A flush inside a start tag, or an event the writer refused
+    /// there, wrote what the tag had so far. A copy has all its
+    /// declarations first, sorted if canonical, so its names can get
+    /// other prefixes from the string tables, and its values other
+    /// types from a schema.
     split: bool,
 }
 
@@ -247,6 +248,13 @@ impl Content {
         self.tag.clear();
         self.loose |= uri == XMLNS || !xml_text(&uri);
         self.items.push(Item::Start(uri, local));
+    }
+    /// The start tag so far is written (writer rule 7).
+    fn tag_written(&mut self) {
+        self.split |= matches!(
+            self.items.last(),
+            Some(Item::Start(..) | Item::Attribute(..))
+        );
     }
     fn text(&mut self, t: &str) {
         match self.items.last_mut() {
@@ -353,6 +361,15 @@ struct Calls {
 }
 
 impl Calls {
+    /// A refused event still wrote the start tag before it, as the
+    /// writer matches each event against the whole tag. Attributes and
+    /// declarations are refused before that.
+    fn refused(&mut self, s: exi_status) {
+        if s == EXI_E_UNENCODABLE && !self.dead {
+            self.content.tag_written();
+        }
+    }
+
     /// Whether the call was accepted; checks what must follow an error.
     unsafe fn ok(&mut self, s: exi_status) -> bool {
         if trace() {
@@ -403,6 +420,7 @@ impl Calls {
         }
         let s = unsafe { exi_writer_end_element(self.w) };
         let ok = unsafe { self.ok(s) };
+        self.refused(s);
         if ok {
             self.content.items.push(Item::End);
             self.open -= 1;
@@ -494,6 +512,9 @@ impl Calls {
                 );
             }
             let s = exi_writer_event(self.w, &e);
+            if ![EXI_EV_AT, EXI_EV_NS].contains(&e.r#type) {
+                self.refused(s);
+            }
             let bad = e.r#type == 0
                 || e.r#type > EXI_EV_SC
                 || (e.r#type == EXI_EV_NS && e.ns_count != 1);
@@ -547,6 +568,7 @@ impl Calls {
                         eprint!("start {:?} {:?}", show(u), show(l));
                     }
                     let s = exi_writer_start_element(self.w, u, l);
+                    self.refused(s);
                     if self.ok(s) {
                         self.open += 1;
                         self.content.start(lossless(u), lossless(l));
@@ -578,6 +600,7 @@ impl Calls {
                         eprint!("text {:?}", show(t));
                     }
                     let s = exi_writer_text(self.w, t);
+                    self.refused(s);
                     if self.ok(s) {
                         self.content.text(&lossless(t));
                     }
@@ -593,10 +616,7 @@ impl Calls {
                     let mut bits = 99;
                     let s = exi_writer_flush(self.w, &mut bits);
                     self.ok(s);
-                    self.content.split |= matches!(
-                        self.content.items.last(),
-                        Some(Item::Start(..) | Item::Attribute(..))
-                    );
+                    self.content.tag_written();
                     assert!(bits < 8);
                 }
                 17 => self.take(),
