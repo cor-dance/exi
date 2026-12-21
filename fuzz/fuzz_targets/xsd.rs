@@ -9,8 +9,9 @@ use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
     // The sanitizer makes a grammar near the default cap take longer than
-    // the 10 second limit, though nothing is wrong with it.
-    let compiler = XsdCompiler::new().max_states(10_000);
+    // the 10 second limit, though nothing is wrong with it. One of 9,000
+    // states took 12 seconds to write as `.exig`.
+    let compiler = XsdCompiler::new().max_states(4_000);
     let Ok(set) = compiler.document("main.xsd", data).compile("main.xsd")
     else {
         return;
