@@ -97,9 +97,7 @@ impl<S: Sink> Writer<'_, S> {
             _ => engine::prepare(self.st.schema, slot, v)?,
         };
         let ty = match &prepared {
-            Prepared::QName(uri, local, _) => self.st.xsi_type(
-                slot, uri, local, ErrorKind::Unencodable,
-            )?,
+            Prepared::QName(uri, local, _) => self.st.xsi_type(uri, local),
             Prepared::Str(text, _) if slot == Slot::TypeText => {
                 // Only declarations the stream carries: the reader
                 // resolves the prefix with those.
@@ -109,12 +107,7 @@ impl<S: Sink> Writer<'_, S> {
                     .then(|| self.resolve_qname(text))
                     .flatten()
                     .unwrap_or_else(|| OwnedName::new("", text.trim()));
-                self.st.xsi_type(
-                    slot,
-                    &n.uri,
-                    &n.local,
-                    ErrorKind::Unencodable,
-                )?
+                self.st.xsi_type(&n.uri, &n.local)
             }
             _ => None,
         };

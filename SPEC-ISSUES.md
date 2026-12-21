@@ -63,7 +63,8 @@ EXIficient 1.0.7 resolves the name with the XML's declarations when writing, and
 read the stream it wrote when the type is in a namespace.
 
 libexi (`src/engine/xsi.rs`): a String in every stream. In a strict stream a name is
-resolved in no namespace, and an `xsi:type` the reader could not resolve is refused.
+resolved in no namespace. A name that names no type of the schema leaves the element's
+grammar as it is, as §8.5.4.4.2 says for every `xsi:type`.
 
 Proposal: add the condition to §8.5.4.4.1, and say how a strict stream names a type in a
 namespace, or that it cannot.

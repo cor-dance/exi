@@ -29,8 +29,9 @@ pub(crate) struct TypeDef {
     pub states: Vec<Vec<IProd>>,
     pub content: u32,
     pub castable: bool,
-    /// Named types `xsi:type` may name where this type is expected
-    /// (itself included).
+    /// Named types derived from this one (itself included). `.exig`
+    /// keeps them; `xsi:type` may name any type (EXI §8.5.4.4.2).
+    #[cfg_attr(not(feature = "exig"), allow(dead_code))]
     pub casts: Vec<TypeId>,
 }
 

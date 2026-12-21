@@ -488,6 +488,44 @@ fn strict_lexical_xsi_type_names_types_in_no_namespace() {
     assert_eq!(e.kind(), ErrorKind::Unencodable, "{e}");
 }
 
+/// In a strict stream, xsi:type may name a type that does not derive
+/// from the element's, or no type at all (EXI §8.5.4.4.2): the first
+/// replaces the element's grammar, the second leaves it.
+#[test]
+fn strict_xsi_type_names_any_type() {
+    let set = GrammarSet::from_xsd(&schema(
+        "",
+        r#"<xs:simpleType name="IntOrWord"><xs:union memberTypes="xs:int xs:NCName"/></xs:simpleType>
+           <xs:complexType name="Pair"><xs:sequence><xs:element name="a"/></xs:sequence></xs:complexType>
+           <xs:complexType name="Triple"><xs:complexContent><xs:extension base="Pair">
+             <xs:sequence><xs:element name="b"/></xs:sequence>
+           </xs:extension></xs:complexContent></xs:complexType>
+           <xs:element name="u" type="IntOrWord"/>
+           <xs:element name="p" type="Pair"/>"#,
+    ))
+    .unwrap();
+    let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&s).unwrap();
+    let xsi = r#"xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance""#;
+    let xs = r#"xmlns:xs="http://www.w3.org/2001/XMLSchema""#;
+    for xml in [
+        format!(r#"<u {xsi} {xs} xsi:type="xs:integer">12345</u>"#),
+        format!(r#"<p {xsi} xsi:type="Missing"><a/></p>"#),
+    ] {
+        let exi = encode(&g, &xml).unwrap();
+        assert!(
+            decode(&g, &exi).iter().any(|e| e.starts_with("@{http")),
+            "{xml}"
+        );
+    }
+    // A type that replaces the grammar governs the content.
+    let e = encode(
+        &g,
+        &format!(r#"<u {xsi} {xs} xsi:type="xs:integer">word</u>"#),
+    );
+    assert_eq!(e.unwrap_err().kind(), ErrorKind::Unencodable);
+}
+
 /// In a fragment, a name declared with two types uses the element
 /// fragment grammar (EXI §8.5.3): its text, and an attribute declared
 /// with two types, are Strings, and it may be nil.

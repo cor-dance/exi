@@ -222,8 +222,8 @@ use crate::{Coding, ErrorKind, Result};
 /// assert_eq!(kind(attr("n", (XSI, "nil"), "maybe")), ErrorKind::Unencodable);
 /// assert_eq!(kind(attr("d", ("", "extra"), "1")), ErrorKind::Unencodable);   // undeclared
 /// attr("k", (XSI, "type"), "Sub")?;
-/// assert_eq!(kind(attr("k", (XSI, "type"), "p:Sub")), ErrorKind::Unencodable); // no prefix p
-/// assert_eq!(kind(attr("k", (XSI, "type"), "Missing")), ErrorKind::Unencodable);
+/// attr("k", (XSI, "type"), "Missing")?;   // no such type: k keeps Base's grammar
+/// attr("k", (XSI, "type"), "p:Sub")?;     // no prefix p: the local name "p:Sub", no type
 ///
 /// // With prefixes kept, a namespace must come before content.
 /// let prefixes = Options::builder().coding(Coding::ByteAligned).preserve(Preserve::PREFIXES).build()?;

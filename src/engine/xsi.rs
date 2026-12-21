@@ -12,10 +12,10 @@
 //! element (EXI §8.5.4.4.1), so their values travel with the
 //! structure.
 
-use super::{FrameKind, Slot, State, XSI_NIL, XSI_TYPE, err, internal};
+use super::{FrameKind, Slot, State, XSI_NIL, XSI_TYPE, internal};
+use crate::Result;
 use crate::grammar::informed::TypeId;
 use crate::grammar::{EventCode, Terminal};
-use crate::{ErrorKind, Result};
 
 impl<'g> State<'g> {
     /// True when the current state is an informed state 0 offering
@@ -46,38 +46,12 @@ impl<'g> State<'g> {
         }
     }
 
-    /// Resolves xsi:type and checks strict casts. Readers report a
-    /// grammar error and writers report an event they cannot encode.
-    pub fn xsi_type(
-        &self,
-        slot: Slot,
-        uri: &str,
-        local: &str,
-        kind: ErrorKind,
-    ) -> Result<Option<TypeId>> {
-        // Outside strict streams any name may follow: one that names
-        // no type of the schema leaves the grammar as it is.
-        if slot == Slot::QName
-            || (slot == Slot::TypeText && !self.opts.strict())
-        {
-            return Ok(self.schema.and_then(|s| s.type_named(uri, local)));
-        }
-        let schema = self.schema.ok_or_else(|| internal("no schema"))?;
-        let ty = schema.type_named(uri, local).ok_or_else(|| {
-            err(kind, "xsi:type names no type of the schema")
-        })?;
-        let Some(FrameKind::Informed { ty: current, .. }) =
-            self.stack.last().map(|f| f.kind)
-        else {
-            return Err(internal("xsi:type outside an informed element"));
-        };
-        if !schema.ty(current).casts.contains(&ty) {
-            return Err(err(
-                kind,
-                "xsi:type names a type that does not derive from the element's type",
-            ));
-        }
-        Ok(Some(ty))
+    /// The type xsi:type names, if the schema has one. Its grammar
+    /// replaces the element's; any other name leaves the grammar as it
+    /// is, in strict streams too (EXI §8.5.4.4.1, §8.5.4.4.2). The type
+    /// need not derive from the element's: a member of a union, say.
+    pub fn xsi_type(&self, uri: &str, local: &str) -> Option<TypeId> {
+        self.schema.and_then(|s| s.type_named(uri, local))
     }
 
     /// A built-in grammar learns the attribute even when its value

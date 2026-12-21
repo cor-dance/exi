@@ -89,7 +89,7 @@ impl Session<'_> {
                             })?;
                         self.st.on_xsi_nil(b)?;
                     }
-                    Some(slot @ (Slot::TypeName | Slot::QName)) => {
+                    Some(Slot::TypeName | Slot::QName) => {
                         let DVal::QName(tid, _) = dec.value else {
                             return Err(err(
                                 ErrorKind::Internal,
@@ -101,9 +101,7 @@ impl Session<'_> {
                             .tables
                             .local_str(tid.uri, tid.local)
                             .unwrap_or("");
-                        let ty = self.st.xsi_type(
-                            slot, uri, local, ErrorKind::Grammar,
-                        )?;
+                        let ty = self.st.xsi_type(uri, local);
                         self.st.on_xsi_type(term, code, ty)?;
                     }
                     Some(Slot::TypeText) => {
@@ -122,12 +120,8 @@ impl Session<'_> {
                             .map(|(_, p, u)| (p.as_str(), u.as_str()));
                         let name =
                             engine::resolve_qname(text.trim(), bindings);
-                        let ty = self.st.xsi_type(
-                            Slot::TypeText,
-                            name.uri(),
-                            name.local_name(),
-                            ErrorKind::Grammar,
-                        )?;
+                        let ty =
+                            self.st.xsi_type(name.uri(), name.local_name());
                         self.st.on_xsi_type(term, code, ty)?;
                     }
                     _ => self.st.on_at(term, code, id)?,
