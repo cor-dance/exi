@@ -56,7 +56,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | Path | What it holds |
 |---|---|
 | `src/lib.rs` | Crate docs, modules and re-exports grouped by layer |
-| `src/event.rs`, `src/name.rs`, `src/value.rs` | Events, names and typed values |
+| `src/event.rs`, `src/name.rs`, `src/value/` | Events, names and typed values. `value/` holds `Value` in `mod.rs`, then `list.rs`, `number.rs`, `datetime.rs`, `flags.rs`, `owned.rs` (`OwnedValue`, `IntoValue`) and `write.rs` (lexical forms) |
 | `src/stream.rs` | Layer 1 interfaces shared by all formats, `EventSource`, `EventSink` and `transcode` |
 | `src/coding/` | Bit and byte coding, datatypes, names, `BodyEncoder`/`BodyDecoder` |
 | `src/coding/datatypes/`, `src/coding/names/` | Datatypes by kind (`big.rs` is Integers over 64 bits); string tables a reader uses and string values |
