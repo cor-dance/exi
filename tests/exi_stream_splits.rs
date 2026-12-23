@@ -267,7 +267,7 @@ fn split_string_lists_read_as_whole() -> exi::Result<()> {
 
 /// A list of strings that repeats its own items: the later items are
 /// hits on values the same event added. Split anywhere, it reads as it
-/// does whole.
+/// does whole, in the value channels of a block too.
 #[cfg(feature = "xsd")]
 #[test]
 fn split_lists_with_repeated_items_read_as_whole() -> exi::Result<()> {
@@ -279,6 +279,9 @@ fn split_lists_with_repeated_items_read_as_whole() -> exi::Result<()> {
     let mut codings = vec![Coding::ByteAligned];
     if cfg!(feature = "bit-packed") {
         codings.push(Coding::BitPacked);
+    }
+    if cfg!(feature = "compression") {
+        codings.extend([Coding::PreCompression, Coding::Compression]);
     }
     for coding in codings {
         let options =

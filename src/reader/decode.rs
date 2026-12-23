@@ -9,10 +9,14 @@
 // communicating that changes are made under these same conditions.
 //
 
+#[cfg(feature = "compression")]
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::input::input_view;
 use super::{Phase, Reader, Sequence, Session};
+#[cfg(feature = "compression")]
+use crate::NameId;
 use crate::coding::Decoder;
 #[cfg(feature = "compression")]
 use crate::coding::block::BlockRead;
@@ -21,6 +25,8 @@ use crate::coding::names::ReadTables;
 use crate::engine::{
     self, Decoded, Probe, State, Top, TryTables, check_options, err,
 };
+#[cfg(feature = "compression")]
+use crate::engine::{DVal, Slot};
 use crate::grammar::Terminal;
 use crate::header::parse_header_split;
 use crate::tables::SessionTables;
@@ -35,7 +41,7 @@ pub(super) struct BodyInput<'a> {
 }
 
 impl BodyInput<'_> {
-    pub(super) fn decoder(&self, coding: Coding) -> BodyDecoder<'_> {
+    fn decoder(&self, coding: Coding) -> BodyDecoder<'_> {
         BodyDecoder::new(coding, self.first, self.second, self.bit)
     }
 
@@ -72,6 +78,46 @@ impl BodyInput<'_> {
             self.complete = true;
         }
         self.decode(&sess.st, &mut sess.tables, dec, defer)
+    }
+
+    /// Reads one value of a channel into `text` or the value returned,
+    /// trying partial input as [`event`](Self::event) does.
+    #[cfg(feature = "compression")]
+    pub(super) fn value(
+        &mut self,
+        sess: &mut Session<'_>,
+        slot: Slot,
+        name: NameId,
+        text: &mut String,
+    ) -> Result<(DVal, u64)> {
+        if !self.complete {
+            let mut direct = TryTables::new(&mut sess.tables);
+            let result =
+                self.decode_value(&sess.st, &mut direct, slot, name, text);
+            if !direct.need_probe {
+                return result;
+            }
+            let mut probe = Probe::new(&sess.tables);
+            self.decode_value(&sess.st, &mut probe, slot, name, text)?;
+            self.complete = true;
+        }
+        self.decode_value(&sess.st, &mut sess.tables, slot, name, text)
+    }
+
+    #[cfg(feature = "compression")]
+    fn decode_value<T: ReadTables>(
+        &self,
+        st: &State<'_>,
+        tables: &mut T,
+        slot: Slot,
+        name: NameId,
+        text: &mut String,
+    ) -> Result<(DVal, u64)> {
+        // Values are byte-aligned in both compressed codings.
+        let mut d = self.decoder(Coding::ByteAligned);
+        text.clear();
+        let v = engine::decode_value(st, &mut d, tables, slot, name, text)?;
+        Ok((v, d.bit_position()))
     }
 }
 

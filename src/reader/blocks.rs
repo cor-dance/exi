@@ -15,7 +15,7 @@ use alloc::string::String;
 use super::Reader;
 use super::delivery::Out;
 use super::input::input_view;
-use crate::coding::{Decoder, body::BodyDecoder};
+use crate::coding::body::BodyDecoder;
 use crate::engine::{self, Probe, err};
 use crate::grammar::Terminal;
 use crate::{Coding, ErrorKind, Result};
@@ -235,17 +235,7 @@ impl<'g, const N: usize> Reader<'g, N> {
             (p.qi, p.name, p.slot)
         };
         let value = self.read_body(|input, sess, dec| {
-            let mut d = input.decoder(Coding::ByteAligned);
-            dec.text.clear();
-            let v = engine::decode_value(
-                &sess.st,
-                &mut d,
-                &mut sess.tables,
-                slot,
-                name,
-                &mut dec.text,
-            )?;
-            Ok((v, d.bit_position()))
+            input.value(sess, slot, name, &mut dec.text)
         })?;
         let Some(value) = value else { return Ok(false) };
         let sess = self.sess.as_ref().expect("a block has a session");
