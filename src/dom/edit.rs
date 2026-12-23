@@ -28,10 +28,13 @@ impl<'g> Document<'g> {
                     let root = self.root().map(|r| self.p(r));
                     root.is_none() || root == Some(child)
                 }
-                (
-                    EXI_DOCUMENT_NODE,
-                    EXI_COMMENT_NODE | EXI_PI_NODE | EXI_DTD_NODE,
-                )
+                (EXI_DOCUMENT_NODE, EXI_DTD_NODE) => {
+                    let dtd = (*self.doc_ptr()).intSubset;
+                    dtd.is_null()
+                        || (*dtd).parent.is_null()
+                        || dtd == child.cast()
+                }
+                (EXI_DOCUMENT_NODE, EXI_COMMENT_NODE | EXI_PI_NODE)
                 | (EXI_ELEMENT_NODE, _)
                 | (EXI_ATTRIBUTE_NODE, EXI_TEXT_NODE | EXI_ENTITY_REF_NODE) => {
                     true
@@ -164,9 +167,16 @@ impl<'g> Document<'g> {
     /// their new scope.
     pub(super) fn placed(&mut self, p: *mut RawCommon) -> Result<()> {
         // SAFETY: a live node.
-        if unsafe { (*p).r#type } == EXI_ELEMENT_NODE {
-            let mode = self.mode_at(p);
-            self.fix_ns_tree(p as *mut RawNode, mode)?;
+        match unsafe { (*p).r#type } {
+            EXI_ELEMENT_NODE => {
+                let mode = self.mode_at(p);
+                self.fix_ns_tree(p as *mut RawNode, mode)?;
+            }
+            // SAFETY: the document's own field.
+            EXI_DTD_NODE => unsafe {
+                (*self.doc_ptr()).intSubset = p as *mut RawDtd;
+            },
+            _ => {}
         }
         Ok(())
     }
@@ -210,6 +220,9 @@ impl<'g> Document<'g> {
         // SAFETY: walking a live, unlinked subtree.
         unsafe {
             match (*p).r#type {
+                EXI_DTD_NODE if (*self.doc_ptr()).intSubset == p.cast() => {
+                    (*self.doc_ptr()).intSubset = ptr::null_mut();
+                }
                 EXI_ATTRIBUTE_NODE => self.leave_ns(p, &[]),
                 EXI_ELEMENT_NODE => {
                     let root = p as *mut RawNode;

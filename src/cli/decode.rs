@@ -176,6 +176,8 @@ pub(crate) fn decode_grammars(
             }
             set
         }
+        (Some(SchemaId::BuiltinTypes), true) => GrammarSet::builtin_types()?,
+        (Some(SchemaId::BuiltinTypes), false) => return Err("the stream uses only the built-in types (schemaId is empty), but a schema was given".into()),
         (_, true) => GrammarSet::schemaless(),
         (Some(o), false) => return Err(format!("the stream is schema-less (schemaId {o:?}), but a schema was given").into()),
         (None, false) => load_schema(&a.schemas)?,

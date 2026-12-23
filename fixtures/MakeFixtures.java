@@ -13,6 +13,8 @@
 //   strict, fragment, sc                 strict, fragment, selfContained
 //   prefixes, comments, pis, dtd, lexical   the Preserve options
 //   options                              write the options document in the header
+//   schemaid                             the built-in types alone, and schemaId "" in the
+//                                        options (the schema column is then a name only)
 //   cookie                               write the $EXI cookie
 //   canonical, utc                       Canonical EXI, and its utcTime option
 //   block=N, vml=N, vpc=N                blockSize, valueMaxLength, valuePartitionCapacity
@@ -109,8 +111,11 @@ public class MakeFixtures {
         if (o.contains("cookie")) eo.setOption(EncodingOptions.INCLUDE_COOKIE);
         if (o.contains("canonical")) eo.setOption(EncodingOptions.CANONICAL_EXI);
         if (o.contains("utc")) eo.setOption(EncodingOptions.UTC_TIME);
+        if (o.contains("schemaid")) eo.setOption(EncodingOptions.INCLUDE_SCHEMA_ID);
         if (schema != null) {
-            Grammars g = GrammarFactory.newInstance().createGrammars(schema);
+            Grammars g = o.contains("schemaid")
+                ? GrammarFactory.newInstance().createXSDTypesOnlyGrammars()
+                : GrammarFactory.newInstance().createGrammars(schema);
             exi.setGrammars(g);
         }
         return exi;

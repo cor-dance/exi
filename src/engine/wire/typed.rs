@@ -83,6 +83,7 @@ pub(super) fn prepare_typed<'a>(
                 Ok(Prepared::Decimal(crate::Decimal::from_scaled(*i, 0)))
             }
             _ => lexical::parse_decimal(&text()?)
+                .ok()
                 .map(Prepared::Decimal)
                 .map_or_else(|| bad("not a decimal"), Ok),
         },
@@ -92,6 +93,7 @@ pub(super) fn prepare_typed<'a>(
                 Ok(Prepared::Float(crate::Float { mantissa: *i, exponent: 0 }))
             }
             _ => lexical::parse_float(&text()?)
+                .ok()
                 .map(Prepared::Float)
                 .map_or_else(|| bad("not a float"), Ok),
         },
@@ -100,8 +102,8 @@ pub(super) fn prepare_typed<'a>(
             _ => {
                 let s = text()?;
                 let r = match kind {
-                    BinaryKind::Hex => lexical::parse_hex(&s),
-                    BinaryKind::Base64 => lexical::parse_base64(&s),
+                    BinaryKind::Hex => lexical::parse_hex(&s).ok(),
+                    BinaryKind::Base64 => lexical::parse_base64(&s).ok(),
                 };
                 r.map(Prepared::Binary)
                     .map_or_else(|| bad("not binary in the type's form"), Ok)
@@ -113,6 +115,7 @@ pub(super) fn prepare_typed<'a>(
             }
             Value::DateTime(_) => bad("a date-time of another kind"),
             _ => lexical::parse_datetime(&text()?, *kind)
+                .ok()
                 .map(Prepared::DateTime)
                 .map_or_else(|| bad("not a date-time of the type's kind"), Ok),
         },
@@ -179,8 +182,12 @@ fn enum_value(
     }
     match base {
         Representation::Integer(_) => find(values, s, lexical::parse_int),
-        Representation::Float => find(values, s, lexical::parse_float),
-        Representation::Decimal => find(values, s, lexical::parse_decimal),
+        Representation::Float => {
+            find(values, s, |s| lexical::parse_float(s).ok())
+        }
+        Representation::Decimal => {
+            find(values, s, |s| lexical::parse_decimal(s).ok())
+        }
         Representation::Boolean { .. } => {
             find(values, s, |s| lexical::parse_bool(s).map(|(b, _)| b))
         }

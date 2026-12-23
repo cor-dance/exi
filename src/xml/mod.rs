@@ -20,14 +20,13 @@
 //! partial input is the EXI reader's: complete tokens are returned at
 //! once, a partial token waits, and `NeedInput` comes in between.
 
-pub(crate) mod chars;
 pub(crate) mod scan;
 pub mod reader;
 pub mod writer;
 pub(crate) mod whole;
 
 pub use reader::{EntityPolicy, StartTag, XmlConfig, XmlReader};
-pub use writer::{PrefixPolicy, XmlWriter, XmlWriterConfig};
+pub use writer::{DynXmlWriter, PrefixPolicy, XmlWriter, XmlWriterConfig};
 
 use crate::{Error, ErrorKind};
 

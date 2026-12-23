@@ -65,17 +65,23 @@ pub(super) struct Walk {
     pub(super) elements: Numbered,
     pub(super) simple: Numbered,
     pub(super) walked: Vec<bool>,
+    /// The global attributes, by local name then URI.
+    pub(super) attributes: Vec<(crate::NameId, SimpleTypeId)>,
 }
 
 impl Walk {
     /// Everything in the set in canonical order, and its global
     /// elements in theirs.
-    pub(super) fn of(s: &Schema) -> (Walk, Vec<ElementId>) {
+    pub(super) fn of(
+        s: &Schema,
+        entries: &InitialEntries,
+    ) -> (Walk, Vec<ElementId>) {
         let mut w = Walk {
             types: Numbered::new(s.types.len()),
             elements: Numbered::new(s.elements.len()),
             simple: Numbered::new(s.simple.len()),
             walked: alloc::vec![false; s.types.len()],
+            attributes: s.attributes.clone(),
         };
         // Named types first: the XML Schema built-in types by local
         // name, then the others by URI then local name.
@@ -108,6 +114,18 @@ impl Walk {
             if Some(d.ty) != s.relaxed {
                 w.element(s, e);
             }
+        }
+        let locals: Vec<Vec<&str>> = (0..entries.uris().len() as u32)
+            .map(|u| entries.locals(u))
+            .collect();
+        // URIs beyond the fixed ones are numbered in sorted order, but
+        // the fixed ones are not, so compare the strings.
+        let uris = entries.uris();
+        w.attributes.sort_by_key(|(id, _)| {
+            (locals[id.uri as usize][id.local as usize], uris[id.uri as usize])
+        });
+        for i in 0..w.attributes.len() {
+            w.simple(s, w.attributes[i].1);
         }
         (w, globals)
     }

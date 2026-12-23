@@ -10,6 +10,7 @@
 //
 //! Copies of nodes, in one document or from another.
 
+use super::create::doctype_of;
 use super::*;
 
 impl<'g> Document<'g> {
@@ -63,6 +64,14 @@ impl<'g> Document<'g> {
     /// let copy = other.import(&doc, root, true)?;
     /// assert_eq!(other.children(copy).count(), 2);
     /// assert_eq!(doc.children(root).count(), 2);
+    ///
+    /// // A DOCTYPE is copied like any node.
+    /// let dt = exi::Doctype { name: "root", public_id: "", system_id: "r.dtd", text: "" };
+    /// let dt = doc.set_doctype(dt);
+    /// let copy = other.import(&doc, dt, true)?;
+    /// assert!(other.doctype().is_none());
+    /// other.append_child(other.document_node(), copy)?;
+    /// assert_eq!(other.doctype(), doc.doctype());
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn import(
@@ -187,6 +196,7 @@ impl<'g> Document<'g> {
                     let n = self.new_entity_ref(str_at((*src).name));
                     return Ok(self.p(n));
                 }
+                EXI_DTD_NODE => return Ok(self.new_dtd(doctype_of(src))),
                 _ => return Err(arg("this kind of node is not copied")),
             };
             if deep || t == EXI_ATTRIBUTE_NODE {

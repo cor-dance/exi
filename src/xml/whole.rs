@@ -22,7 +22,7 @@
 //!
 //! | Here | Left to `XmlReader` |
 //! |---|---|
-//! | UTF-8, with or without a byte order mark | UTF-16, any other declared encoding |
+//! | UTF-8, with or without a byte order mark | every other encoding |
 //! | `<?xml version="1.0"` with `encoding="UTF-8"` and `standalone` | other versions and declarations |
 //! | elements, attributes, text, CDATA, comments, PIs | a DOCTYPE (entities, attribute defaults) |
 //! | the five predefined entities and character references | any other entity reference |
@@ -38,8 +38,8 @@ use alloc::vec::Vec;
 use hashbrown::HashMap;
 use rustc_hash::FxBuildHasher;
 
-use super::chars::{is_ncname, is_space};
-use super::reader::{self, AttrSpan, Cur, XML_NS, XMLNS_NS};
+use crate::chars::{is_ncname, is_space};
+use super::reader::{self, AttrSpan, Cur, Enc, XML_NS, XMLNS_NS};
 use super::scan;
 use crate::error::Position;
 use crate::Limits;
@@ -311,7 +311,7 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
             && self.cur.s[5..].starts_with(is_space)
         {
             self.cur.i = 5;
-            reader::xml_decl(self.cur.until("?>")?, false).ok()?;
+            reader::xml_decl(self.cur.until("?>")?, Some(Enc::Utf8)).ok()?;
         }
         loop {
             if self.stack.is_empty() {

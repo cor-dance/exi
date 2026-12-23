@@ -22,7 +22,7 @@
 //! | Bit-packed (`bit-packed`) and byte-aligned bodies | |
 //! | Pre-compression and DEFLATE compression (`compression`, through flate2) | |
 //! | Schema-less streams, built-in grammars that learn | |
-//! | Schema-informed streams, with or without `strict` | `schemaId ""` (built-in types only) |
+//! | Schema-informed streams, with or without `strict` | |
 //! | Self-contained elements, fragments and element fragment grammars, frames | |
 //! | Canonical EXI (`canonical`, [`WriterConfig::canonical`]) | |
 //! | `.exig` grammar files (feature `exig`) | |
@@ -37,7 +37,7 @@
 //!
 //! # The `exi` tool
 //!
-//! `src/bin/exi.rs` wraps the crate: `exi encode`, `decode`, `info`,
+//! `src/cli/` wraps the crate: `exi encode`, `decode`, `info`,
 //! `compile`, `learn`, `exig`, `digest`, `xhtml`, `xhtml5` and
 //! `features`. It is built with the crate's features, and a command
 //! that needs a feature the build lacks says which one. `exi help`
@@ -70,6 +70,7 @@
 //! |---|---|
 //! | [`error`], [`limits`] | errors and limits for hostile input |
 //! | [`name`], [`value`], [`event`] | the data model |
+//! | [`chars`], [`lexical`] | XML character classes, names and escaping; the lexical forms of typed values |
 //! | [`stream`] | event sources and sinks, `transcode` |
 //! | [`options`], [`header`] | options and the stream header |
 //! | [`coding`] | sinks, bit and byte coders, datatype coding |
@@ -123,8 +124,10 @@ extern crate alloc;
 extern crate std;
 
 // Events and the interfaces shared by every format.
+pub mod chars;
 pub mod error;
 pub mod event;
+pub mod lexical;
 pub mod limits;
 pub mod name;
 pub mod stream;
@@ -152,13 +155,14 @@ pub mod writer;
 pub use header::Header;
 pub use options::{Coding, Options, OptionsBuilder, Preserve, SchemaId};
 pub use reader::{Reader, ReaderConfig, Sequence};
-pub use writer::{DeviationKind, Deviations, Writer, WriterConfig};
+pub use writer::{
+    DeviationKind, Deviations, DynWriter, Writer, WriterConfig,
+};
 
 // Shared implementation.
 pub(crate) mod canonical;
 mod engine;
 pub(crate) mod input;
-mod lexical;
 pub(crate) mod tables;
 
 // Text formats and schema compilation.

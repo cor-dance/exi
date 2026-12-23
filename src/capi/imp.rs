@@ -237,11 +237,23 @@ unsafe impl Sync for GrammarSetObj {}
 
 pub(super) fn schemaless() -> *mut GrammarSetObj {
     static SET: OnceLock<GrammarSetObj> = OnceLock::new();
-    let g = SET.get_or_init(|| GrammarSetObj {
+    fixed(&SET, GrammarSet::schemaless)
+}
+
+pub(super) fn builtin_types() -> *mut GrammarSetObj {
+    static SET: OnceLock<GrammarSetObj> = OnceLock::new();
+    fixed(&SET, || GrammarSet::builtin_types().expect("built-in types"))
+}
+
+fn fixed(
+    set: &'static OnceLock<GrammarSetObj>,
+    make: impl FnOnce() -> GrammarSet,
+) -> *mut GrammarSetObj {
+    let g = set.get_or_init(|| GrammarSetObj {
         magic: MAGIC_GRAMMARS,
         refs: AtomicUsize::new(1),
         is_static: true,
-        set: GrammarSet::schemaless(),
+        set: make(),
     });
     g as *const GrammarSetObj as *mut GrammarSetObj
 }

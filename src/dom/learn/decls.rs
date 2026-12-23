@@ -116,20 +116,16 @@ impl Decls {
 
 /// A name made an NCName: other characters become `_`.
 fn ncname(s: &str) -> String {
-    let mut out: String = s
-        .chars()
-        .map(|c| {
-            if crate::xml::chars::is_name_char(c) && c != ':' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect();
+    let mut out: String =
+        s.chars()
+            .map(|c| {
+                if crate::chars::is_name_char(c) && c != ':' { c } else { '_' }
+            })
+            .collect();
     if !out
         .chars()
         .next()
-        .is_some_and(|c| crate::xml::chars::is_name_start(c) && c != ':')
+        .is_some_and(|c| crate::chars::is_name_start(c) && c != ':')
     {
         out.insert(0, '_');
     }

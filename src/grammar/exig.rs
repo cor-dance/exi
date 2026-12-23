@@ -148,6 +148,12 @@ pub fn exig_grammars() -> Result<GrammarSet> {
     super::exig_tables::model().build()
 }
 
+/// The built-in types alone, as a schema without declarations has them.
+pub(super) fn builtin_types() -> Result<GrammarSet> {
+    let doc = Doc { builtin_types: true, ..Doc::default() };
+    doc.to_model()?.build()
+}
+
 #[cfg(feature = "std")]
 fn with_exig<T>(f: impl FnOnce(&GrammarSet) -> Result<T>) -> Result<T> {
     static SET: std::sync::OnceLock<GrammarSet> = std::sync::OnceLock::new();
@@ -341,6 +347,7 @@ mod tests {
             d.all_global = false;
             d.globals = vec![u32::MAX];
         }, "element declaration"),
+        global_attribute_twice(|d| d.attributes.push(d.attributes[0]), "declared twice"),
     );
 
     #[test]

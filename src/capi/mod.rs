@@ -102,7 +102,7 @@ pub const EXI_E_UNENCODABLE: exi_status = -16;
 
 /// The ABI version: major in the high 16 bits, minor in the low 16.
 pub const EXI_ABI_MAJOR: u32 = 0;
-pub const EXI_ABI_MINOR: u32 = 13;
+pub const EXI_ABI_MINOR: u32 = 14;
 
 /// Feature bits from [`exi_features`].
 pub const EXI_FEAT_XML_TEXT: u64 = 1 << 1;

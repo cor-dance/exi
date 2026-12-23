@@ -31,9 +31,11 @@
   Everything is in a canonical order, so equal grammars give equal documents:
     - types: the built-in types, then other named types sorted by URI then local name,
       then anonymous types in the order a depth-first walk first reaches them (global
-      elements sorted by local name then URI, then the named types);
+      elements sorted by local name then URI, then the named types, then the global
+      attributes);
     - elements and simple types: in the order the same walk first reaches them;
     - attribute pool: by local name, then URI, type and required;
+    - global attributes: by local name, then URI;
     - productions: in event-code order (EXI §8.5.4.3).
   Only strict grammars are written: a receiver adds the productions of non-strict streams
   as EXI §8.5.4.4 specifies.
@@ -93,6 +95,20 @@
                   <xs:attribute name="local" type="xs:unsignedInt" use="required"/>
                   <xs:attribute name="type" type="xs:unsignedInt" use="required"/>
                   <xs:attribute name="nillable" type="xs:boolean"/>
+                </xs:complexType>
+              </xs:element>
+            </xs:sequence>
+          </xs:complexType>
+        </xs:element>
+        <!-- The global attribute declarations: the types of attributes AT(*) matches. -->
+        <xs:element name="globalAttributes" minOccurs="0">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element name="attribute" maxOccurs="unbounded">
+                <xs:complexType>
+                  <xs:attribute name="uri" type="xs:unsignedInt" use="required"/>
+                  <xs:attribute name="local" type="xs:unsignedInt" use="required"/>
+                  <xs:attribute name="type" type="xs:unsignedInt" use="required"/>
                 </xs:complexType>
               </xs:element>
             </xs:sequence>

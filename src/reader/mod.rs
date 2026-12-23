@@ -31,7 +31,7 @@
 //! | `Coding::ByteAligned` | read |
 //! | `Coding::BitPacked` | read with the feature `bit-packed` (default); else `ErrorKind::Unsupported` |
 //! | `Coding::PreCompression`, `Coding::Compression` | read with the feature `compression` (default); else `ErrorKind::Unsupported` |
-//! | schema-informed, not `strict`, and `selfContained` | `ErrorKind::Unsupported` |
+//! | `schemaId` empty, and the grammars are not `GrammarSet::builtin_types` | `ErrorKind::Schema` |
 //! | `schemaId` given but the grammars are schema-less, or `schemaId` nil but the grammars are schema-informed | `ErrorKind::Schema` |
 //!
 //! A `schemaId` that names a schema is not resolved: the reader trusts

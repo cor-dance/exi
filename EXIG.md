@@ -101,7 +101,7 @@ This schema has one global element with a required enumerated attribute, an opti
 </xs:schema>
 ```
 
-Its `.exig` file is 109 bytes. Written out by `exi exig` and formatted with
+Its `.exig` file is 108 bytes. Written out by `exi exig` and formatted with
 `xmllint --format`, it is:
 
 ```xml
@@ -204,11 +204,14 @@ Everything is in one canonical order, so equal grammars give equal documents.
 2. then the other named types, sorted by URI then local name;
 3. then anonymous types, in the order a depth-first walk first reaches them.
 
-The walk visits the global elements sorted by local name then URI, then the named types.
+The walk visits the global elements sorted by local name then URI, then the named types,
+then the types of the global attributes.
 
 **Elements and simple types:** in the order the same walk first reaches them.
 
 **The attribute pool:** sorted by local name, then URI, then type, then `required`.
+
+**The global attributes:** sorted by local name, then URI.
 
 **Productions in a state:** in event-code order (EXI §8.5.4.3).
 
@@ -291,6 +294,15 @@ The element declarations. Each `<element>` has:
 - `uri` and `local`, its name;
 - `type`, its type number;
 - `nillable`, when it is nillable.
+
+### `<globalAttributes>`
+
+This element is optional. It holds the global attribute declarations: `<attribute>`
+elements with `uri` and `local`, the name, and `type`, its simple type.
+
+A type uses an attribute through the pool, so this list is needed only for attributes a
+wildcard matches. `AT(*)` and `AT(uri:*)` take the type of the global declaration (EXI
+§8.5.4.4.1), and the element fragment grammar lists it (EXI §8.5.3).
 
 ### `<global>`
 
@@ -383,7 +395,8 @@ A reader checks a file before using its grammars. A file fails when:
 - a facet doesn't fit its representation;
 - a type uses an attribute use twice, or uses `set="0"` without an `<attributeSet>`;
 - an anonymous type has a `base`, or the bases form a cycle;
-- a type has no content state.
+- a type has no content state;
+- a global attribute is declared twice.
 
 It also fails when the grammars expand to more than 2²⁴ productions in all.
 

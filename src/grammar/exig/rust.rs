@@ -98,6 +98,10 @@ pub(super) fn rust_of(model: &Model) -> Result<String> {
     for e in &model.globals {
         let _ = writeln!(out, "    b.global(_e{e});");
     }
+    for (name, ty) in &model.attributes {
+        let name = render_name(name);
+        let _ = writeln!(out, "    b.attribute({name}, _s{});", ty.0);
+    }
     for (uri, locals) in &model.strings {
         let _ = writeln!(out, "    b.uri({uri:?});");
         for local in locals {
@@ -276,6 +280,16 @@ pub(crate) fn render_tables(m: &Model) -> String {
     }
     let _ = writeln!(o, "        ],");
     let _ = writeln!(o, "        globals: vec!{:?},", m.globals);
+    let _ = writeln!(o, "        attributes: vec![");
+    for (x, ty) in &m.attributes {
+        let _ = writeln!(
+            o,
+            "            ({}, SimpleTypeId({})),",
+            render_name(x),
+            ty.0
+        );
+    }
+    let _ = writeln!(o, "        ],");
     let _ = writeln!(o, "    }}");
     let _ = writeln!(o, "}}");
     o

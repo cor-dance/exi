@@ -198,28 +198,60 @@ impl<'a> Cur<'a> {
     }
 }
 
-pub(crate) fn xml_decl(data: &str, utf16: bool) -> Result<bool> {
-    let mut c = Cur { s: data, i: 0 };
-    fn attr<'a>(c: &mut Cur<'a>, name: &str) -> Result<Option<&'a str>> {
-        let save = c.i;
-        c.ws();
-        if !c.eat(name) {
-            c.i = save;
-            return Ok(None);
-        }
-        c.ws();
-        if !c.eat("=") {
-            return Err(xml_err("a malformed XML declaration"));
-        }
-        c.ws();
-        c.quoted()
-            .map(Some)
-            .ok_or_else(|| xml_err("a malformed XML declaration"))
+/// `name="value"` in an XML declaration, if it is next.
+fn decl_attr<'a>(c: &mut Cur<'a>, name: &str) -> Result<Option<&'a str>> {
+    let save = c.i;
+    c.ws();
+    if !c.eat(name) {
+        c.i = save;
+        return Ok(None);
     }
-    let version = attr(&mut c, "version")?
+    c.ws();
+    if !c.eat("=") {
+        return Err(xml_err("a malformed XML declaration"));
+    }
+    c.ws();
+    c.quoted()
+        .map(Some)
+        .ok_or_else(|| xml_err("a malformed XML declaration"))
+}
+
+/// The encoding with this name, if the reader has it. UTF-16 stands for
+/// both byte orders.
+fn encoding_named(name: &str) -> Option<Enc> {
+    let known = [
+        ("utf-8", Enc::Utf8),
+        ("utf-16", Enc::Utf16Le),
+        ("iso-8859-1", Enc::Latin1),
+        ("latin1", Enc::Latin1),
+        ("windows-1252", Enc::Windows1252),
+        ("cp1252", Enc::Windows1252),
+    ];
+    let found = known.iter().find(|(n, _)| n.eq_ignore_ascii_case(name));
+    found.map(|(_, e)| *e)
+}
+
+/// The single-byte encoding named by the XML declaration `xml` starts
+/// with. Its bytes are ASCII up to there.
+pub(super) fn single_byte_decl(xml: &[u8]) -> Option<Enc> {
+    let decl = xml.strip_prefix(b"<?xml")?;
+    let end = decl.iter().position(|&b| b == b'>')?;
+    let decl = core::str::from_utf8(&decl[..end]).ok()?;
+    let mut c = Cur { s: decl, i: 0 };
+    decl_attr(&mut c, "version").ok()??;
+    let enc = encoding_named(decl_attr(&mut c, "encoding").ok()??)?;
+    matches!(enc, Enc::Latin1 | Enc::Windows1252).then_some(enc)
+}
+
+/// Checks the inside of an XML declaration, and that the encoding it
+/// names is `enc`, unless that is `None`. Returns whether the document
+/// is standalone.
+pub(crate) fn xml_decl(data: &str, enc: Option<Enc>) -> Result<bool> {
+    let mut c = Cur { s: data, i: 0 };
+    let version = decl_attr(&mut c, "version")?
         .ok_or_else(|| xml_err("an XML declaration without a version"))?;
-    let encoding = attr(&mut c, "encoding")?;
-    let standalone = attr(&mut c, "standalone")?;
+    let encoding = decl_attr(&mut c, "encoding")?;
+    let standalone = decl_attr(&mut c, "standalone")?;
     c.ws();
     if !c.done() {
         return Err(xml_err("a malformed XML declaration"));
@@ -231,15 +263,14 @@ pub(crate) fn xml_decl(data: &str, utf16: bool) -> Result<bool> {
         }
         _ => return Err(xml_err("an XML version other than 1.0")),
     }
-    if let Some(e) = encoding {
-        let declared_utf16 = e.eq_ignore_ascii_case("utf-16");
-        if !declared_utf16 && !e.eq_ignore_ascii_case("utf-8") {
-            return Err(Error::new(
+    if let (Some(name), Some(enc)) = (encoding, enc) {
+        let declared = encoding_named(name).ok_or_else(|| {
+            Error::new(
                 ErrorKind::Unsupported,
-                "an encoding other than UTF-8 and UTF-16",
-            ));
-        }
-        if declared_utf16 != utf16 {
+                "an encoding other than UTF-8, UTF-16, ISO-8859-1 and windows-1252",
+            )
+        })?;
+        if declared != enc && !(declared.utf16() && enc.utf16()) {
             return Err(xml_err(
                 "the declared encoding does not match the octets",
             ));

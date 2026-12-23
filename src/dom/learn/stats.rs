@@ -148,10 +148,10 @@ impl Values {
             }
             None => {}
         }
-        if open & DECIMAL != 0 && lexical::parse_decimal(v).is_some() {
+        if open & DECIMAL != 0 && lexical::parse_decimal(v).is_ok() {
             fits |= DECIMAL;
         }
-        if open & DOUBLE != 0 && lexical::parse_float(v).is_some() {
+        if open & DOUBLE != 0 && lexical::parse_float(v).is_ok() {
             fits |= DOUBLE;
         }
         for (bit, kind) in [
@@ -159,7 +159,7 @@ impl Values {
             (DATE, DateTimeKind::Date),
             (TIME, DateTimeKind::Time),
         ] {
-            if open & bit != 0 && lexical::parse_datetime(v, kind).is_some() {
+            if open & bit != 0 && lexical::parse_datetime(v, kind).is_ok() {
                 fits |= bit;
             }
         }

@@ -49,6 +49,11 @@ jobs:
         run: |
           rustup toolchain install 1.87.0 --profile minimal
           cargo +1.87.0 check --locked --lib --all-features
+      - name: Check that the lock files outside the crate are current
+        run: |
+          for d in fuzz tests/wasm; do
+            cargo metadata --locked --format-version 1 --manifest-path $d/Cargo.toml > /dev/null
+          done
       - run: cargo clippy --locked --all-targets --all-features -- -D warnings
       - name: Check documentation
         env:

@@ -47,7 +47,7 @@ typedef int32_t exi_status;
 /* ----- version and features ----- */
 
 #define EXI_ABI_MAJOR 0
-#define EXI_ABI_MINOR 13
+#define EXI_ABI_MINOR 14
 
 #define EXI_FEAT_DEFLATE (1 << 0)
 #define EXI_FEAT_XML_TEXT (1 << 1)
@@ -363,6 +363,7 @@ EXI_API exi_strings *exi_strings_new(const exi_strings_config *cfg);
 EXI_API void exi_strings_free(exi_strings *s);
 
 EXI_API exi_grammar_set *exi_grammar_set_schemaless(void);
+EXI_API exi_grammar_set *exi_grammar_set_builtin_types(void);
 EXI_API exi_grammar_set *exi_grammar_set_retain(exi_grammar_set *g);
 EXI_API void exi_grammar_set_release(exi_grammar_set *g);
 EXI_API exi_status exi_grammar_set_name_id(const exi_grammar_set *g, exi_str uri,

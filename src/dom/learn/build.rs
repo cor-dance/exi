@@ -90,8 +90,9 @@ impl Learner {
             BTreeMap::new();
         for d in &plan {
             for (l, r) in &d.attributes {
-                b.name(OwnedName::new(&d.ns, l));
-                global_attrs.insert((&d.ns, l), simple(&d.ns, r).0);
+                let ty = simple(&d.ns, r).0;
+                b.attribute(OwnedName::new(&d.ns, l), ty);
+                global_attrs.insert((&d.ns, l), ty);
             }
             b.uri(&d.ns);
         }

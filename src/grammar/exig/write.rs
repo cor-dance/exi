@@ -211,6 +211,17 @@ pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
         w.end_element()?;
     }
     w.end_element()?;
+    if !d.attributes.is_empty() {
+        el(&mut w, "globalAttributes")?;
+        for &(u, l, ty) in &d.attributes {
+            ints(
+                &mut w,
+                "attribute",
+                &[("local", Some(l)), ("type", Some(ty)), ("uri", Some(u))],
+            )?;
+        }
+        w.end_element()?;
+    }
     for &gl in &d.globals {
         leaf(&mut w, "global", OwnedValue::Int(gl as i64))?;
     }

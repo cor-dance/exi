@@ -65,7 +65,7 @@ impl<S: Sink> XmlWriter<S> {
                 out.push_str(p);
                 out.push_str("=\"");
             }
-            escape(&mut out, u, Escape::Attribute);
+            out.push_str(&escape_attribute(u));
             out.push('"');
         }
         for ((name, value), prefix) in tag.attrs.iter().zip(prefixes) {
@@ -78,7 +78,7 @@ impl<S: Sink> XmlWriter<S> {
             }
             out.push_str(&name.local);
             out.push_str("=\"");
-            escape(&mut out, value, Escape::Attribute);
+            out.push_str(&escape_attribute(value));
             out.push('"');
         }
         if empty {

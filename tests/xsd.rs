@@ -540,16 +540,28 @@ fn self_contained_elements_with_a_schema() {
 
 /// An attribute AT(*) matches takes the type of its global declaration
 /// (EXI §8.5.4.4.1), whether the wildcard is declared or undeclared. A
-/// value the type cannot hold goes untyped.
+/// value the type cannot hold goes untyped. Grammars read from `.exig`
+/// do the same.
 #[test]
 fn wildcard_attributes_take_global_types() {
-    let set = GrammarSet::from_xsd(&schema(
+    let compiled = GrammarSet::from_xsd(&schema(
         "",
         r#"<xs:attribute name="n" type="xs:int"/>
            <xs:element name="open"><xs:complexType><xs:anyAttribute processContents="lax"/></xs:complexType></xs:element>
            <xs:element name="closed"><xs:complexType/></xs:element>"#,
     ))
     .unwrap();
+    #[cfg(feature = "exig")]
+    {
+        let exig = compiled.to_exig().unwrap();
+        let read = GrammarSet::from_exig(&exig).unwrap();
+        assert_eq!(read.to_exig().unwrap(), exig);
+        global_types_apply(&read);
+    }
+    global_types_apply(&compiled);
+}
+
+fn global_types_apply(set: &GrammarSet) {
     let s = GlobalStrings::new(GlobalConfig::new()).unwrap();
     let g = set.attach(&s).unwrap();
     let value = |strict: bool, xml: &str| -> exi::Result<OwnedValue> {

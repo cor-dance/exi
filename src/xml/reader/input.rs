@@ -67,6 +67,23 @@ fn scan_ascii_xml_run(slice: &[u8]) -> usize {
     i
 }
 
+/// The character of a windows-1252 byte; five bytes have none.
+fn windows_1252(b: u8) -> Option<char> {
+    const HIGH: [u16; 32] = [
+        0x20AC, 0, 0x201A, 0x0192, 0x201E, 0x2026, 0x2020, 0x2021, 0x02C6,
+        0x2030, 0x0160, 0x2039, 0x0152, 0, 0x017D, 0, 0, 0x2018, 0x2019,
+        0x201C, 0x201D, 0x2022, 0x2013, 0x2014, 0x02DC, 0x2122, 0x0161,
+        0x203A, 0x0153, 0, 0x017E, 0x0178,
+    ];
+    match b {
+        0x80..=0x9F => match HIGH[usize::from(b - 0x80)] {
+            0 => None,
+            u => char::from_u32(u.into()),
+        },
+        _ => Some(char::from(b)),
+    }
+}
+
 impl<'g, const N: usize> XmlReader<'g, N> {
     pub(super) fn pos_now(&self) -> Position {
         Position {
@@ -138,29 +155,61 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 i = 2;
             } else {
                 self.enc = Enc::Utf8;
+                self.in_decl = p[0] == b'<' && !self.cfg.ignore_encoding;
             }
         }
         let text = self.text.to_mut();
         text.reserve(total - i);
-        while i < total {
+        // Only ASCII comes before the encoding a declaration names, so
+        // decode up to the first `>` and then look at it.
+        let mut decl_end = (i..total)
+            .find(|&j| self.in_decl && byte_at(j) == b'>')
+            .map(|j| j + 1);
+        loop {
+            if decl_end == Some(i) {
+                decl_end = None;
+                self.in_decl = false;
+                if let Some(enc) = single_byte_decl(text.as_bytes()) {
+                    self.enc = enc;
+                }
+            }
+            if i == total {
+                break;
+            }
+            let stop = decl_end.unwrap_or(total);
+            if !self.enc.utf16() && !self.pending_cr {
+                let slice = if i < a.len() {
+                    &a[i..stop.min(a.len())]
+                } else {
+                    &b[i - a.len()..stop - a.len()]
+                };
+                let run = scan_ascii_xml_run(slice);
+                if run > 0 {
+                    // SAFETY: every byte in `slice[..run]` is 7-bit ASCII.
+                    text.push_str(unsafe {
+                        core::str::from_utf8_unchecked(&slice[..run])
+                    });
+                    i += run;
+                    continue;
+                }
+            }
             match self.enc {
+                Enc::Latin1 | Enc::Windows1252 => {
+                    let b = byte_at(i);
+                    let c = match self.enc {
+                        Enc::Windows1252 => windows_1252(b),
+                        _ => Some(char::from(b)),
+                    };
+                    let Some(c) = c.filter(|&c| is_char(c)) else {
+                        self.decode_err = Some(xml_err(
+                            "a byte that is no character in the declared encoding",
+                        ));
+                        break;
+                    };
+                    push_char(text, &mut self.pending_cr, c);
+                    i += 1;
+                }
                 Enc::Utf8 | Enc::Unknown => {
-                    if !self.pending_cr {
-                        let slice = if i < a.len() {
-                            &a[i..]
-                        } else {
-                            &b[i - a.len()..]
-                        };
-                        let run = scan_ascii_xml_run(slice);
-                        if run > 0 {
-                            // SAFETY: every byte in `slice[..run]` is 7-bit ASCII.
-                            text.push_str(unsafe {
-                                core::str::from_utf8_unchecked(&slice[..run])
-                            });
-                            i += run;
-                            continue;
-                        }
-                    }
                     let b0 = byte_at(i);
                     let n = match b0 {
                         0x00..=0x7F => 1,
@@ -337,7 +386,8 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 let xml = self.rest;
                 let bytes =
                     xml.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(xml);
-                if bytes.contains(&b'\r') {
+                if bytes.contains(&b'\r') || single_byte_decl(bytes).is_some()
+                {
                     return None;
                 }
                 Some((scan::xml_utf8(bytes)?, xml.len() as u64))

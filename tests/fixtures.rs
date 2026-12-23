@@ -91,6 +91,9 @@ fn options(f: &Fixture) -> Options {
     if let Some(n) = num("block") {
         b = b.block_size(n);
     }
+    if has("schemaid") {
+        b = b.schema_id(exi::SchemaId::BuiltinTypes);
+    }
     b = b
         .value_max_length(num("vml"))
         .value_partition_capacity(num("vpc"));
@@ -416,7 +419,11 @@ fn check(schemas: bool, exig: bool) {
         }
         #[cfg(feature = "xsd")]
         let compiled = match &f.schema {
-            Some(x) => match compile_schema(dir, x) {
+            Some(x) => match if f.opts.iter().any(|o| o == "schemaid") {
+                GrammarSet::builtin_types()
+            } else {
+                compile_schema(dir, x)
+            } {
                 #[cfg(feature = "exig")]
                 Ok(set) if exig => Some(
                     GrammarSet::from_exig(&set.to_exig().unwrap()).unwrap(),

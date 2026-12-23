@@ -33,6 +33,8 @@ pub(crate) struct Model {
     pub types: Vec<TypeModel>,
     pub elements: Vec<(OwnedName, u32, bool)>,
     pub globals: Vec<u32>,
+    /// The global attribute declarations.
+    pub attributes: Vec<(OwnedName, SimpleTypeId)>,
 }
 
 impl Model {
@@ -46,7 +48,7 @@ impl Model {
             )
         })?;
         let entries = &set.entries;
-        let (w, globals) = Walk::of(s);
+        let (w, globals) = Walk::of(s, entries);
         let strings = added_strings(entries)?;
         let mut m = Model { strings, ..Model::default() };
         for &old in &w.simple.order {
@@ -85,6 +87,11 @@ impl Model {
             m.elements.push((e.name.clone(), w.types.get(e.ty.0), e.nillable));
         }
         m.globals = globals.iter().map(|g| w.elements.get(g.0)).collect();
+        for &(id, ty) in &w.attributes {
+            let local = entries.locals(id.uri)[id.local as usize];
+            let name = OwnedName::new(entries.uris()[id.uri as usize], local);
+            m.attributes.push((name, w.simple_id(ty)));
+        }
         Ok(m)
     }
 
@@ -118,6 +125,9 @@ impl Model {
         }
         for g in &self.globals {
             b.global(ElementId(*g));
+        }
+        for (name, ty) in &self.attributes {
+            b.attribute(name.clone(), *ty);
         }
         for (u, locals) in &self.strings {
             b.uri(u);

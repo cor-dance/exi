@@ -175,6 +175,11 @@ fn doc_of(root: &Node) -> Result<Doc> {
                     ))
                 })?
             }
+            "globalAttributes" => {
+                d.attributes = k.each(|a| {
+                    Ok((a.uint("uri")?, a.uint("local")?, a.uint("type")?))
+                })?
+            }
             "global" => {
                 let n = k.text.as_ref();
                 let n = n.ok_or_else(|| schema_err("an empty global"))?;

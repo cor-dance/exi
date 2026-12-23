@@ -144,6 +144,7 @@ impl GrammarBuilder {
             fragment,
             relaxed,
             closed,
+            builtin_only: entries == InitialEntries::builtin_types(),
             attributes: globals_at,
         };
         drop(ids);

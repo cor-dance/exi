@@ -72,7 +72,7 @@ use std::vec::Vec;
 use markup5ever::QualName;
 use markup5ever::serialize::{AttrRef, Serialize, Serializer, TraversalScope};
 
-use crate::xml::chars::{is_char, is_name_char, is_name_start, is_ncname};
+use crate::chars::{is_char, is_name_char, is_name_start, is_ncname};
 use crate::{
     Doctype, Error, ErrorKind, Event, EventSink, Name, Result, Value,
 };

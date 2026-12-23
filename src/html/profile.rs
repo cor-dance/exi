@@ -69,7 +69,7 @@ pub const SCHEMA_V1: &str = "urn:libexi:xhtml5:1";
 /// # Ok::<(), exi::Error>(())
 /// ```
 pub const DIGEST_V1: &str =
-    "sha256:593f3479a28f4dbc91dbbc887b2632e0cdc053e9b04d762d3c134d6e1f4308b4";
+    "sha256:f8d60ed5f852000a4a8a854b43ae407e7871d7c21e521f9c2896f38b7743471d";
 
 /// Version 1's coding schema, as XSD.
 pub const XSD_V1: &str = include_str!("../../schemas/xhtml5-1.xsd");

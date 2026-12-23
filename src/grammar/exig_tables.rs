@@ -27,7 +27,7 @@ pub(crate) fn model() -> Model {
     Model {
         strings: vec![
             ("".into(), vec!["allGlobal".into(), "base".into(), "builtinTypes".into(), "castable".into(), "element".into(), "itemType".into(), "local".into(), "maxInclusive".into(), "minInclusive".into(), "next".into(), "nillable".into(), "required".into(), "set".into(), "type".into(), "uri".into(), "value".into()]),
-            ("urn:exig:draft-1".into(), vec!["Empty".into(), "Numbers".into(), "SimpleTypes".into(), "State".into(), "Strings".into(), "Type".into(), "anyAttribute".into(), "at".into(), "atAny".into(), "atUri".into(), "attribute".into(), "attributeSet".into(), "attributes".into(), "base64Binary".into(), "boolean".into(), "booleanPattern".into(), "boundedInteger".into(), "ch".into(), "charset".into(), "content".into(), "date".into(), "dateTime".into(), "decimal".into(), "ee".into(), "element".into(), "elementSets".into(), "elements".into(), "empty".into(), "enumeration".into(), "float".into(), "gDay".into(), "gMonth".into(), "gMonthDay".into(), "gYear".into(), "gYearMonth".into(), "global".into(), "grammars".into(), "hexBinary".into(), "integer".into(), "list".into(), "local".into(), "scalar".into(), "se".into(), "seAny".into(), "seSet".into(), "seUri".into(), "set".into(), "simpleTypes".into(), "state".into(), "string".into(), "strings".into(), "time".into(), "type".into(), "types".into(), "unsignedInteger".into(), "uri".into(), "value".into()]),
+            ("urn:exig:draft-1".into(), vec!["Empty".into(), "Numbers".into(), "SimpleTypes".into(), "State".into(), "Strings".into(), "Type".into(), "anyAttribute".into(), "at".into(), "atAny".into(), "atUri".into(), "attribute".into(), "attributeSet".into(), "attributes".into(), "base64Binary".into(), "boolean".into(), "booleanPattern".into(), "boundedInteger".into(), "ch".into(), "charset".into(), "content".into(), "date".into(), "dateTime".into(), "decimal".into(), "ee".into(), "element".into(), "elementSets".into(), "elements".into(), "empty".into(), "enumeration".into(), "float".into(), "gDay".into(), "gMonth".into(), "gMonthDay".into(), "gYear".into(), "gYearMonth".into(), "global".into(), "globalAttributes".into(), "grammars".into(), "hexBinary".into(), "integer".into(), "list".into(), "local".into(), "scalar".into(), "se".into(), "seAny".into(), "seSet".into(), "seUri".into(), "set".into(), "simpleTypes".into(), "state".into(), "string".into(), "strings".into(), "time".into(), "type".into(), "types".into(), "unsignedInteger".into(), "uri".into(), "value".into()]),
         ],
         simple: vec![
             Representation::List(SimpleTypeId(1)),
@@ -563,7 +563,8 @@ pub(crate) fn model() -> Model {
                     vec![Prod::Se { element: ElementId(31), next: 7 }, Prod::Se { element: ElementId(32), next: 8 }],
                     vec![Prod::Se { element: ElementId(32), next: 8 }],
                     vec![Prod::Se { element: ElementId(49), next: 9 }],
-                    vec![Prod::Se { element: ElementId(51), next: 9 }, Prod::EE],
+                    vec![Prod::Se { element: ElementId(51), next: 10 }, Prod::Se { element: ElementId(53), next: 10 }, Prod::EE],
+                    vec![Prod::Se { element: ElementId(53), next: 10 }, Prod::EE],
                 ],
             },
             TypeModel {
@@ -785,6 +786,26 @@ pub(crate) fn model() -> Model {
                     vec![Prod::EE],
                 ],
             },
+            TypeModel {
+                name: None,
+                castable: false,
+                casts: vec![],
+                states: vec![
+                    vec![Prod::Se { element: ElementId(52), next: 1 }],
+                    vec![Prod::Se { element: ElementId(52), next: 1 }, Prod::EE],
+                ],
+            },
+            TypeModel {
+                name: None,
+                castable: false,
+                casts: vec![],
+                states: vec![
+                    vec![Prod::At { name: n("", "local"), ty: SimpleTypeId(43), next: 1 }],
+                    vec![Prod::At { name: n("", "type"), ty: SimpleTypeId(43), next: 2 }],
+                    vec![Prod::At { name: n("", "uri"), ty: SimpleTypeId(43), next: 3 }],
+                    vec![Prod::EE],
+                ],
+            },
         ],
         elements: vec![
             (n("urn:exig:draft-1", "grammars"), 52, false),
@@ -838,8 +859,12 @@ pub(crate) fn model() -> Model {
             (n("urn:exig:draft-1", "atAny"), 73, false),
             (n("urn:exig:draft-1", "elements"), 74, false),
             (n("urn:exig:draft-1", "element"), 75, false),
+            (n("urn:exig:draft-1", "globalAttributes"), 76, false),
+            (n("urn:exig:draft-1", "attribute"), 77, false),
             (n("urn:exig:draft-1", "global"), 43, false),
         ],
         globals: vec![0],
+        attributes: vec![
+        ],
     }
 }

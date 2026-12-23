@@ -66,13 +66,14 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/engine/wire/` | Coding events and values: `decode.rs` events, `values.rs` reading values, `prepare.rs` and `typed.rs` checking values before writing, `emit.rs` writing them, `charset.rs` restricted character sets |
 | `src/reader/`, `src/writer/` | EXI streams. In each, `setup.rs` holds the stream type, construction and reset, and `config.rs` its configuration |
 | `src/reader/` | `pull.rs` is `next`, `skip_element` and `EventSource`. `sequence.rs` how streams follow each other. `input.rs` feeds the ring and tracks frame boundaries. `delivery.rs` returns or queues events for `next`, `bulk.rs` implements `decode_all` and `drain`, `decode.rs` reads headers and events, `session.rs` applies productions and resolves names, `blocks.rs` reads compressed blocks, `no_blocks.rs` stands in for it without `compression` |
-| `src/writer/` | `body.rs` dispatches events, `canonical.rs` handles text and `xml:space`, `tag.rs` accepts complete start tags, `attributes.rs` writes pending tags, `wire.rs` writes codes, names and values, `output.rs` handles the sink and frames, `deviations.rs` counts schema deviations, `setup.rs` also holds the event trait |
+| `src/writer/` | `body.rs` dispatches events, `canonical.rs` handles text and `xml:space`, `tag.rs` accepts complete start tags, `attributes.rs` writes pending tags, `wire.rs` writes codes, names and values, `output.rs` handles the sink and frames, `deviations.rs` counts schema deviations, `setup.rs` also holds the event trait, `dynamic.rs` is the writer over any sink, compiled here once |
 | `src/canonical.rs` | Canonical EXI rules, value normalization, EXIficient differences |
-| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
+| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `owned.rs` keeps grammars with their string pool. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
 | `src/strings/` | Global string pool. `global.rs` holds the four tables, `kinds.rs` the kinds of string and their ids, `table.rs` is one table, `held.rs` a counted reference, `pending.rs` strings built in pieces. `arena.rs` holds the bytes, `inner/` the entries and index (`index.rs` finding, `add.rs` adding, `pieces.rs` strings built in pieces, `refs.rs` references and freeing), `freed.rs` the free lists |
 | `src/tables/` | Per-stream string tables: `session.rs` the tables of one stream, `rules.rs` the options for value partitions, `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
-| `src/lexical.rs` | Lexical forms of typed values |
+| `src/lexical.rs` | Parsers for the lexical forms of typed values (public) |
+| `src/chars.rs` | XML character classes, names and escaping (public) |
 | `src/xml/` | XML 1.0 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD compiler (feature `xsd`) |
 | `src/html/` | HTML pipeline and the XHTML5 profile (features `html`, `html5ever`, `xhtml5`) |
@@ -234,7 +235,7 @@ Findings so far (synthetic XMPP data):
 
 ## C ABI
 
-- `EXI_ABI_MAJOR` 0, `EXI_ABI_MINOR` 13. Config structs grow only at the end.
+- `EXI_ABI_MAJOR` 0, `EXI_ABI_MINOR` 14. Config structs grow only at the end.
 - Status codes: `EXI_OK` 0, `EXI_END` 1, `EXI_NEED_INPUT` 2, negative codes one per
   `ErrorKind`.
 - Strings are `exi_str { ptr, len }`, UTF-8. Strings libexi returns also end with a NUL
@@ -248,16 +249,13 @@ Findings so far (synthetic XMPP data):
 
 ### In the code
 
-- These options or streams return `ErrorKind::Unsupported`:
-  - `schemaId ""` (built-in types only);
-  - `datatypeRepresentationMap` and user meta-data in the options document.
+- `datatypeRepresentationMap` and user meta-data in the options document return
+  `ErrorKind::Unsupported`.
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
 - The generator for `schemas/xhtml5-1.xsd` (`gen_xhtml5.py`) lives outside the repo.
   Add it, or record how the schema is maintained.
-- No fuzzing harness yet. The goal is 24 hours without a failure on every target.
-- `exiNewNs(el, href, NULL)` refuses a default namespace on an element in no namespace,
-  because it would move the element into that namespace. libxml2 allows it. Document it
-  under "Where libexi differs" in `src/capi/dom.rs` and `include/exi_dom.h`.
+- Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). The goal is 24 hours
+  without a failure on every target, on the code that is released.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
   35 fail and 76 are skipped (datatype representation maps).
   `tests/w3c-known.tsv` lists each failure with its reason; all are differences

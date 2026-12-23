@@ -293,3 +293,9 @@ loose-empty	byte	loose-empty.xml	complex.xsd
 loose-empty-bitp	bit	loose-empty.xml	complex.xsd
 loose-empty-pre	pre	loose-empty.xml	complex.xsd
 # Strict lexical xsi:type differs from EXIficient (see LLM.md).
+# schemaId "": the XML Schema built-in types and no declarations
+builtin-types	byte,options,schemaid	builtin-types.xml	builtin
+builtin-types-bitp	bit,options,schemaid	builtin-types.xml	builtin
+builtin-types-pre	pre,options,schemaid	builtin-types.xml	builtin
+builtin-types-comp	compression,options,schemaid	builtin-types.xml	builtin
+builtin-types-strict	byte,strict,options,schemaid	builtin-types.xml	builtin

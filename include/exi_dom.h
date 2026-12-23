@@ -21,7 +21,11 @@
  *  - Text from schema-informed EXI may be typed: content is NULL and
  *    exiNodeGetContent or exiNodeGetValue gives the value.
  *  - exiNewChild's content is text (as xmlNewTextChild): no entity references.
- *  - UTF-8 only: encoding arguments are ignored. format arguments are ignored.
+ *  - Output is UTF-8. encoding arguments are ignored: input is in the encoding its byte
+ *    order mark or declaration names (UTF-8, UTF-16, ISO-8859-1 or windows-1252).
+ *  - format arguments are ignored.
+ *  - exiNewNs(el, href, NULL) returns NULL when el is in no namespace: a default
+ *    declaration would move el into that namespace.
  *  - exiCopyNode with extended 0 copies as with 2.
  *  - Input and output also go through layer 1: exiDocReadFrom (any exi_reader: EXI or
  *    XML text), exiDocWriteTo and exiNodeWriteTo (any exi_writer).

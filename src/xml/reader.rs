@@ -13,7 +13,7 @@
 //! | Area | Rule |
 //! |---|---|
 //! | Version | XML 1.0. `version="1.1"` is `ErrorKind::Unsupported`; any other version is `ErrorKind::Xml` |
-//! | Encoding | UTF-8, with or without the byte order mark `EF BB BF`; UTF-16 with a byte order mark (`FF FE` little-endian, `FE FF` big-endian). Input without a byte order mark is UTF-8. A declared encoding must match (`UTF-8` or `UTF-16`, any letter case), otherwise `ErrorKind::Xml`; any other declared encoding is `ErrorKind::Unsupported` |
+//! | Encoding | UTF-8, with or without the byte order mark `EF BB BF`; UTF-16 with a byte order mark (`FF FE` little-endian, `FE FF` big-endian). Input without a byte order mark is UTF-8 unless declared otherwise. A declared encoding must match (`UTF-8` or `UTF-16`, any letter case), otherwise `ErrorKind::Xml`. Without a byte order mark, a declared `ISO-8859-1` (or `latin1`) or `windows-1252` (or `cp1252`) is read as such; a byte windows-1252 leaves undefined is `ErrorKind::Xml`. Any other declared encoding is `ErrorKind::Unsupported`: decode the input first and set [`XmlConfig::ignore_declared_encoding`] |
 //! | Line ends | CR LF and a lone CR become LF before anything else is parsed |
 //! | Characters | only XML `Char`: `#x9`, `#xA`, `#xD`, `#x20–#xD7FF`, `#xE000–#xFFFD`, `#x10000–#x10FFFF`; anything else, including in UTF-8 that is malformed, is `ErrorKind::Xml` |
 //! | Names | element and attribute names are QNames: an NCName, or `prefix:local` with both NCNames. Entity, PI target and DOCTYPE names are Names |
@@ -90,6 +90,9 @@ use alloc::boxed::Box;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use crate::chars::{
+    is_char, is_name, is_name_char, is_name_start, is_ncname, is_space,
+};
 use crate::error::Position;
 use crate::event::{Doctype, Event, EventMeta, NsDecl};
 use crate::grammar::Grammars;
@@ -98,9 +101,6 @@ use crate::name::{GlobalName, Name};
 use crate::stream::{EventSource, Step};
 use crate::tables::{NameCache, SessionTables, ValueRules};
 use crate::value::{Value, ValueFlags};
-use crate::xml::chars::{
-    is_char, is_name, is_name_char, is_name_start, is_ncname, is_space,
-};
 use crate::xml::{scan, whole};
 use crate::{Error, ErrorKind, Limits, NameId, Result};
 
@@ -114,6 +114,7 @@ mod tags;
 
 use super::{lookup_ns, xml_err};
 pub(crate) use super::{XML_NS, XMLNS_NS};
+use cursor::single_byte_decl;
 pub(crate) use cursor::{Cur, split_qname, xml_decl};
 pub(crate) use references::{normalize_attribute, reference_char};
 use references::{expand_char_refs, normalize_into};
@@ -155,6 +156,7 @@ pub enum EntityPolicy {
 #[derive(Clone, Debug)]
 pub struct XmlConfig {
     limits: Limits,
+    ignore_encoding: bool,
     entities: EntityPolicy,
     report_doctype: bool,
     report_comments: bool,
@@ -173,6 +175,7 @@ impl XmlConfig {
     pub fn new() -> Self {
         XmlConfig {
             limits: Limits::new(),
+            ignore_encoding: false,
             entities: EntityPolicy::Internal,
             report_doctype: false,
             report_comments: true,
@@ -210,6 +213,31 @@ impl XmlConfig {
     pub fn entities(self, p: EntityPolicy) -> Self {
         XmlConfig { entities: p, ..self }
     }
+    /// Read the input as UTF-8 (or UTF-16 with a byte order mark)
+    /// whatever encoding its declaration names, for input the caller
+    /// has already decoded (default off).
+    ///
+    /// ```
+    /// use exi::{ErrorKind, OwnedEvent, OwnedValue, xml::{XmlConfig, XmlReader}};
+    /// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// # let set = GrammarSet::schemaless();
+    /// # let grammars = set.attach(&strings)?;
+    /// // Decoded from KOI8-R, with the declaration left as it was.
+    /// let xml = "<?xml version='1.0' encoding='KOI8-R'?><a>да</a>";
+    /// let read = |cfg| {
+    ///     let mut events: Vec<OwnedEvent> = Vec::new();
+    ///     let mut r: XmlReader = XmlReader::from_slice(cfg, &grammars, xml.as_bytes());
+    ///     exi::transcode(&mut r, &mut events).map(|_| events)
+    /// };
+    /// assert_eq!(read(XmlConfig::new()).unwrap_err().kind(), ErrorKind::Unsupported);
+    /// let events = read(XmlConfig::new().ignore_declared_encoding(true))?;
+    /// assert_eq!(events[2], OwnedEvent::Characters(OwnedValue::Str("да".into())));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn ignore_declared_encoding(self, on: bool) -> Self {
+        XmlConfig { ignore_encoding: on, ..self }
+    }
     /// Report the DOCTYPE as a `Doctype` event (default off; needed for
     /// `Preserve.dtd`).
     ///
@@ -239,6 +267,14 @@ impl XmlConfig {
     /// ```
     pub fn report_pis(self, on: bool) -> Self {
         XmlConfig { report_pis: on, ..self }
+    }
+    ///
+    /// ```
+    /// use exi::xml::XmlConfig;
+    /// assert!(!XmlConfig::new().get_ignore_declared_encoding());
+    /// ```
+    pub fn get_ignore_declared_encoding(&self) -> bool {
+        self.ignore_encoding
     }
     ///
     /// ```
@@ -401,7 +437,8 @@ impl Default for XmlConfig {
 /// assert_eq!(err(b"<a><?XmL x?></a>"), ErrorKind::Xml);
 /// assert_eq!(err(b"<?xml version=\"1.1\"?><a/>"), ErrorKind::Unsupported);
 /// assert_eq!(err(b"<?xml version=\"2.0\"?><a/>"), ErrorKind::Xml);
-/// assert_eq!(err(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>"), ErrorKind::Unsupported);
+/// assert_eq!(count(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>\xE9</a>")?, 5);   // é
+/// assert_eq!(err(b"<?xml version=\"1.0\" encoding=\"KOI8-R\"?><a/>"), ErrorKind::Unsupported);
 /// assert_eq!(err(b"<?xml version=\"1.0\" encoding=\"UTF-16\"?><a/>"), ErrorKind::Xml);  // bytes are UTF-8
 /// assert_eq!(err(b" <?xml version=\"1.0\"?><a/>"), ErrorKind::Xml);   // the declaration must be first
 /// // UTF-16 little-endian with a byte order mark, and UTF-8 with one:
@@ -518,6 +555,9 @@ pub struct XmlReader<'g, const N: usize = 4096> {
     cfg: XmlConfig,
     tables: SessionTables<'g>,
     enc: Enc,
+    /// No `>` has been read, so the end of an XML declaration that names
+    /// the encoding may still come.
+    in_decl: bool,
     /// Decoded characters, line ends normalized, from `cur` on not yet
     /// parsed.
     text: Cow<'g, str>,
@@ -603,6 +643,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             cfg,
             tables,
             enc: Enc::Unknown,
+            in_decl: false,
             text: Cow::Owned(String::new()),
             cur: 0,
             line: 1,
@@ -677,7 +718,9 @@ impl<'g, const N: usize> XmlReader<'g, N> {
     ) -> Self {
         let mut r = Self::new(cfg, grammars);
         let bytes = xml.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(xml);
-        let text = (bytes.len() <= r.token_cap() && !bytes.contains(&b'\r'))
+        let text = (bytes.len() <= r.token_cap()
+            && !bytes.contains(&b'\r')
+            && (r.cfg.ignore_encoding || single_byte_decl(bytes).is_none()))
             .then(|| scan::xml_utf8(bytes))
             .flatten();
         match text {
@@ -828,11 +871,19 @@ fn limit(detail: &'static str) -> Error {
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Enc {
+pub(crate) enum Enc {
     Unknown,
     Utf8,
     Utf16Le,
     Utf16Be,
+    Latin1,
+    Windows1252,
+}
+
+impl Enc {
+    fn utf16(self) -> bool {
+        matches!(self, Enc::Utf16Le | Enc::Utf16Be)
+    }
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

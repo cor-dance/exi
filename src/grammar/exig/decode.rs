@@ -99,6 +99,15 @@ impl Doc {
         for &(u, l, ty, nil) in &self.elements {
             m.elements.push((names.get(u, l)?, ty, nil));
         }
+        let mut seen: Vec<_> =
+            self.attributes.iter().map(|&(u, l, _)| (u, l)).collect();
+        seen.sort_unstable();
+        if seen.windows(2).any(|w| w[0] == w[1]) {
+            return Err(schema_err("a global attribute declared twice"));
+        }
+        for &(u, l, ty) in &self.attributes {
+            m.attributes.push((names.get(u, l)?, SimpleTypeId(ty)));
+        }
         m.globals = if self.all_global {
             global_order(&m.elements)
         } else {

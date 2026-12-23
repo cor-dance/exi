@@ -165,11 +165,26 @@ impl<'g> Document<'g> {
         if let Some(old) = self.doctype_node() {
             self.remove(old);
         }
+        let p = self.new_dtd(dt);
+        let doc = self.doc_ptr();
+        // SAFETY: `p` is a new node of this document.
+        unsafe {
+            (*doc).intSubset = p as *mut RawDtd;
+            // Before the root element, or last if there is none.
+            match self.root() {
+                Some(root) => insert_before_raw(self.p(root), p),
+                None => append_raw(doc as *mut RawCommon, p),
+            }
+        }
+        self.id(p)
+    }
+
+    /// An unlinked DOCTYPE node.
+    pub(super) fn new_dtd(&mut self, dt: Doctype<'_>) -> *mut RawCommon {
         let p = self.alloc_dtd(
             cstr(dt.name),
             [cstr(dt.public_id), cstr(dt.system_id), cstr(dt.text)],
         );
-        let doc = self.doc_ptr();
         // SAFETY: `p` is a new DTD box; its strings are kept by it.
         unsafe {
             let dtd = &mut *(p as *mut DtdBox);
@@ -180,14 +195,8 @@ impl<'g> Document<'g> {
             if !dt.system_id.is_empty() {
                 dtd.raw.SystemID = dtd.ids[1].as_ptr();
             }
-            (*doc).intSubset = p as *mut RawDtd;
-            // Before the root element, or last if there is none.
-            match self.root() {
-                Some(root) => insert_before_raw(self.p(root), p),
-                None => append_raw(doc as *mut RawCommon, p),
-            }
         }
-        self.id(p)
+        p
     }
 
     /// The DOCTYPE, if the document has one.
@@ -203,18 +212,9 @@ impl<'g> Document<'g> {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn doctype(&self) -> Option<Doctype<'_>> {
-        let n = self.doctype_node()?;
-        let p = self.p(n);
+        let p = self.p(self.doctype_node()?);
         // SAFETY: a live DTD node; its strings live as long as `&self`.
-        unsafe {
-            let b = &(*(p as *const DtdBox)).ids;
-            Some(Doctype {
-                name: str_at((*p).name),
-                public_id: text_of(&b[0]),
-                system_id: text_of(&b[1]),
-                text: text_of(&b[2]),
-            })
-        }
+        Some(unsafe { doctype_of(p) })
     }
 
     fn doctype_node(&self) -> Option<NodeId> {
@@ -265,5 +265,23 @@ impl<'g> Document<'g> {
         // SAFETY: callers pass a new node of this document and a live
         // element of it.
         unsafe { append_raw(parent, p) };
+    }
+}
+
+/// What a DOCTYPE node holds.
+///
+/// # Safety
+///
+/// `p` is a live DTD node that outlives `'a`.
+pub(super) unsafe fn doctype_of<'a>(p: *const RawCommon) -> Doctype<'a> {
+    // SAFETY: the caller's contract.
+    unsafe {
+        let ids = &(*(p as *const DtdBox)).ids;
+        Doctype {
+            name: str_at((*p).name),
+            public_id: text_of(&ids[0]),
+            system_id: text_of(&ids[1]),
+            text: text_of(&ids[2]),
+        }
     }
 }

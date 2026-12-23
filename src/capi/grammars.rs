@@ -30,6 +30,29 @@ pub extern "C" fn exi_grammar_set_schemaless() -> *mut exi_grammar_set {
     imp::schemaless() as *mut exi_grammar_set
 }
 
+/// The grammars of the XML Schema built-in types alone, for streams
+/// whose schemaId is empty (`EXI_SCHEMA_ID_BUILTIN`): static; retain
+/// and release do nothing to it.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*; #[allow(unused_variables)] let byte = byte();
+/// unsafe {
+///     let mut options = byte;
+///     options.schema_id_kind = EXI_SCHEMA_ID_BUILTIN;
+///     let mut cfg = writer_config(&options);
+///     assert!(exi_writer_new(&cfg).is_null());                     // schema-less
+///     cfg.grammars = exi_grammar_set_builtin_types();
+///     let w = exi_writer_new(&cfg);
+///     assert!(!w.is_null());
+///     exi_writer_free(w);
+/// }
+/// ```
+#[unsafe(no_mangle)]
+pub extern "C" fn exi_grammar_set_builtin_types() -> *mut exi_grammar_set {
+    imp::builtin_types() as *mut exi_grammar_set
+}
+
 /// Adds a reference; returns `g`.
 ///
 /// # Safety

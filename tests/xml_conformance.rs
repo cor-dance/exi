@@ -195,6 +195,60 @@ cases!(utf16;
     little_double_high(true, &[0xd83d,0xd83d], false), big_double_high(false, &[0xd83d,0xd83d], false),
 );
 
+/// A declared single-byte encoding applies from the declaration on,
+/// however the input is split and whichever way it is read.
+fn single_byte(name: &str, text: &[u8], want: Option<&str>) {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let g = set.attach(&strings).unwrap();
+    // Longer than the 64-byte ring the reader below has.
+    let decl = format!(
+        "<?xml version = '1.0'  encoding = \"{name}\"  standalone='yes' ?>"
+    );
+    let bytes = [decl.as_bytes(), b"<r a='", text, b"'>", text, b"</r>"];
+    let bytes = bytes.concat();
+    let expected = want.map(|t| {
+        let xml = format!("<r a='{t}'>{t}</r>");
+        events(xml.as_bytes(), 4096).unwrap()
+    });
+    let check = |got: exi::Result<Vec<OwnedEvent>>| match &expected {
+        Some(e) => assert_eq!(&got.unwrap(), e),
+        None => assert_eq!(got.unwrap_err().kind(), ErrorKind::Xml),
+    };
+    for chunk in 1..bytes.len() {
+        check(events(&bytes, chunk));
+    }
+    let mut small =
+        XmlReader::<64>::from_slice(XmlConfig::new(), &g, &bytes);
+    let mut got = Vec::new();
+    check(exi::transcode(&mut small, &mut got).map(|_| got));
+}
+cases!(single_byte;
+    latin1("ISO-8859-1", b"caf\xe9 \x80", Some("caf\u{e9} \u{80}")),
+    // Valid as UTF-8 too, where it would be one character.
+    latin1_not_utf8("iso-8859-1", b"\xc3\xa9", Some("\u{c3}\u{a9}")),
+    latin1_alias("Latin1", b"\xff", Some("\u{ff}")),
+    windows("windows-1252", b"\x93\x80\x94\x9f\xe9", Some("\u{201c}\u{20ac}\u{201d}\u{178}\u{e9}")),
+    windows_undefined("cp1252", b"\x81", None),
+    latin1_control("ISO-8859-1", b"\x01", None),
+);
+
+#[test]
+fn declared_encoding_must_match_the_byte_order_mark() {
+    let doc = b"\xef\xbb\xbf<?xml version='1.0' encoding='ISO-8859-1'?><r/>";
+    for chunk in [1, 5, 4096] {
+        let error = events(doc, chunk).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Xml);
+    }
+    let doc = b"<?xml version='1.0' encoding='KOI8-R'?><r/>";
+    let error = events(doc, 4096).unwrap_err();
+    assert_eq!(error.kind(), ErrorKind::Unsupported);
+    // Bytes that are not UTF-8 before the first `>`.
+    for doc in [&b"<r a='\xe0>"[..], b"<\xe0>"] {
+        assert_eq!(events(doc, 1).unwrap_err().kind(), ErrorKind::Xml);
+    }
+}
+
 #[test]
 fn quoted_tags_and_unicode_text_across_refills() {
     let value = "界>'".repeat(1500);
@@ -499,4 +553,34 @@ fn escaping_depends_on_where_the_value_is_written() -> exi::Result<()> {
     );
     assert_eq!(events(&bytes, 1)?, events(&bytes, bytes.len())?);
     Ok(())
+}
+
+/// `visit` gives the events and positions of `next`, whatever the
+/// declared encoding.
+#[test]
+fn visit_matches_next_in_single_byte_encodings() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let g = set.attach(&strings).unwrap();
+    for name in ["ISO-8859-1", "windows-1252", "UTF-8"] {
+        let xml = format!(
+            "<?xml version='1.0' encoding='{name}'?><a b='1'>x\n<c/></a>"
+        );
+        let read = || -> XmlReader<'_> {
+            XmlReader::from_slice(XmlConfig::new(), &g, xml.as_bytes())
+        };
+        let (mut a, mut b) = (read(), read());
+        let mut pulled = Vec::new();
+        while let Step::Event(e, m) = a.next().unwrap() {
+            pulled.push((e.to_owned(), m));
+        }
+        let mut visited = Vec::new();
+        b.visit(|e, m| {
+            visited.push((e.to_owned(), *m));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(pulled, visited, "{name}");
+        assert_eq!(a.position(), b.position(), "{name}");
+    }
 }

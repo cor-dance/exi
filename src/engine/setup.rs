@@ -52,10 +52,12 @@ pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
                 "schemaId names a schema but the grammars are schema-less",
             ));
         }
-        (SchemaId::BuiltinTypes, _) => {
+        (SchemaId::BuiltinTypes, _)
+            if !informed.is_some_and(|s| s.builtin_only) =>
+        {
             return Err(err(
-                ErrorKind::Unsupported,
-                "schemaId \"\" (built-in types only)",
+                ErrorKind::Schema,
+                "schemaId \"\" needs the grammars of the built-in types alone",
             ));
         }
         _ => {}

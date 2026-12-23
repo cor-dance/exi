@@ -128,6 +128,10 @@ impl Doc {
             let (u, l) = names.name(name)?;
             d.elements.push((u, l, *ty, *nil));
         }
+        for (name, ty) in &m.attributes {
+            let (u, l) = names.name(name)?;
+            d.attributes.push((u, l, ty.0));
+        }
         let order = global_order(&m.elements);
         if !m.globals.is_empty() && m.globals == order {
             d.all_global = true;

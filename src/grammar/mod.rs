@@ -68,7 +68,7 @@
 //! | Schema-less (`schemaId` nil or absent with [`GrammarSet::schemaless`]) | supported |
 //! | Schema-informed, `strict` | supported |
 //! | Schema-informed, not strict | supported |
-//! | `schemaId` "" (built-in types only) | `ErrorKind::Unsupported` for now |
+//! | `schemaId` "" (built-in types only), with `GrammarSet::builtin_types` | supported |
 
 use crate::strings::GlobalStrings;
 use crate::tables::{Initial, InitialEntries};
@@ -85,6 +85,9 @@ pub mod exig;
 #[rustfmt::skip]
 mod exig_tables;
 pub mod informed;
+mod owned;
+
+pub use owned::OwnedGrammars;
 
 /// An event code with one to three parts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -224,6 +227,51 @@ impl GrammarSet {
             #[cfg(feature = "std")]
             tops: Default::default(),
         }
+    }
+    /// The XML Schema built-in types and no declarations: the grammars
+    /// of a stream whose `schemaId` is empty
+    /// ([`SchemaId::BuiltinTypes`](crate::SchemaId::BuiltinTypes)).
+    /// Elements use the built-in grammars, and `xsi:type` can name a
+    /// built-in type.
+    ///
+    /// ```
+    /// use exi::{Coding, EventSink, Options, OwnedEvent, OwnedValue, SchemaId};
+    /// use exi::{Reader, ReaderConfig, Writer, WriterConfig, grammar::GrammarSet};
+    /// # use exi::strings::{GlobalConfig, GlobalStrings};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::builtin_types()?;
+    /// let grammars = set.attach(&strings)?;
+    /// let opts = Options::builder().coding(Coding::ByteAligned)
+    ///     .schema_id(SchemaId::BuiltinTypes).build()?;
+    /// let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &grammars))?;
+    /// w.start_element("n")?;
+    /// let int = exi::Name::new("http://www.w3.org/2001/XMLSchema", "int");
+    /// w.attribute(("http://www.w3.org/2001/XMLSchema-instance", "type"), exi::Value::QName(int))?;
+    /// w.text("5")?;
+    /// w.end_element()?;
+    /// w.end_document()?;
+    ///
+    /// let bytes = w.into_sink();
+    /// let mut r: Reader = Reader::new(ReaderConfig::new(&grammars))?;
+    /// r.feed(&bytes);
+    /// r.end_input();
+    /// let mut events: Vec<OwnedEvent> = Vec::new();
+    /// exi::transcode(&mut r, &mut events)?;
+    /// assert!(events.contains(&OwnedEvent::Characters(OwnedValue::Int(5))));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// None that a caller can cause.
+    #[cfg(any(feature = "exig", feature = "xsd"))]
+    pub fn builtin_types() -> Result<GrammarSet> {
+        #[cfg(feature = "exig")]
+        return exig::builtin_types();
+        #[cfg(not(feature = "exig"))]
+        return GrammarSet::from_xsd(
+            br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>"#,
+        );
     }
     /// Starts a schema-informed grammar set built in code (see
     /// [`informed`]).

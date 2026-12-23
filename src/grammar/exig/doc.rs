@@ -94,6 +94,8 @@ pub(super) struct Doc {
     pub(super) types: Vec<DType>,
     pub(super) elements: Vec<(u32, u32, u32, bool)>,
     pub(super) globals: Vec<u32>,
+    /// Global attributes: URI, local name, simple type.
+    pub(super) attributes: Vec<(u32, u32, u32)>,
 }
 
 /// The initial string table of a grammar set: names as numbers.

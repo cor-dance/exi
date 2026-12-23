@@ -171,7 +171,7 @@ impl Learner {
             let p = match self.prefixes.get(ns) {
                 Some(p)
                     if !p.is_empty()
-                        && crate::xml::chars::is_ncname(p)
+                        && crate::chars::is_ncname(p)
                         && !used.contains(p) =>
                 {
                     p.clone()

@@ -73,6 +73,9 @@ pub(crate) struct Schema {
     #[cfg_attr(not(feature = "exig"), allow(dead_code))]
     pub relaxed: Option<TypeId>,
     pub closed: bool,
+    /// No names but those of the built-in types: what `schemaId` ""
+    /// stands for.
+    pub builtin_only: bool,
     /// Global attribute declarations, sorted by name: the type of an
     /// attribute AT(\*) matches (EXI §8.5.4.4.1).
     pub attributes: Vec<(NameId, SimpleTypeId)>,

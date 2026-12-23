@@ -135,7 +135,7 @@ impl<'a> Split<'a> {
 /// Where encoded octets go.
 ///
 /// Implemented for `Vec<u8>` (grows without limit), [`SliceSink`] (a
-/// fixed buffer) and `&mut S` for any sink `S`.
+/// fixed buffer), and `&mut S` and `Box<S>` for any sink `S`.
 ///
 /// ```
 /// use exi::coding::Sink;
@@ -178,6 +178,12 @@ impl Sink for Vec<u8> {
 }
 
 impl<S: Sink + ?Sized> Sink for &mut S {
+    fn write(&mut self, octets: &[u8]) -> Result<()> {
+        (**self).write(octets)
+    }
+}
+
+impl<S: Sink + ?Sized> Sink for alloc::boxed::Box<S> {
     fn write(&mut self, octets: &[u8]) -> Result<()> {
         (**self).write(octets)
     }

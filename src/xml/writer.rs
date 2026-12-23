@@ -35,8 +35,9 @@
 //! Errors (`ErrorKind::State`): a second document element (unless
 //! [`XmlWriterConfig::fragment`]), a DOCTYPE once the document element
 //! has begun, and text or an entity reference outside the document
-//! element. `EndElement` closes the innermost open element whatever
-//! name the event carries: events from a reader are already paired.
+//! element (unless `fragment`). `EndElement` closes the innermost open
+//! element whatever name the event carries: events from a reader are
+//! already paired.
 //!
 //! # Prefixes
 //!
@@ -45,16 +46,19 @@
 //! | `Generate` (default) | NS events are ignored. An element in a namespace is written with no prefix, declaring `xmlns="uri"` where the default namespace changes; an element in no namespace inside a default namespace gets `xmlns=""`. An attribute in a namespace uses a prefix already bound to its URI, else a new one declared on its element: the name's own prefix when it is free there, else `ns1`, `ns2`, … (the lowest number not in scope). The XML namespace always uses `xml` and is never declared |
 //! | `FromEvents` | Prefixes and declarations as the events give them (streams with `Preserve.prefixes`). A name whose prefix is not declared in scope is written as `Generate` would |
 
+use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use crate::chars::{
+    escape_attribute, escape_text, is_char, is_name, is_ncname, is_pubid_char,
+};
 use crate::coding::Sink;
 use crate::engine::lexical_string;
 use crate::event::Event;
 use crate::name::{Name, OwnedName};
 use crate::stream::EventSink;
-use crate::xml::chars::{is_char, is_name, is_ncname, is_pubid_char};
 use crate::{Error, ErrorKind, Result};
 
 mod tag;
@@ -160,18 +164,20 @@ impl XmlWriterConfig {
     pub fn prefixes(self, p: PrefixPolicy) -> Self {
         XmlWriterConfig { prefixes: p, ..self }
     }
-    /// Allow any number of top-level elements, as an EXI fragment has
-    /// (default off: one document element). The output is then not an
-    /// XML document but a well-formed external parsed entity.
+    /// Allow any number of top-level elements, as an EXI fragment has,
+    /// and text beside them (default off: one document element). The
+    /// output is then not an XML document but a well-formed external
+    /// parsed entity.
     ///
     /// ```
     /// use exi::{EventSink, xml::{XmlWriter, XmlWriterConfig}};
     /// let mut w = XmlWriter::new(Vec::new(), XmlWriterConfig::new().fragment(true));
     /// w.start_element("a")?;
     /// w.end_element()?;
+    /// w.text("x < y")?;
     /// w.start_element("a")?;
     /// w.end_element()?;
-    /// assert_eq!(w.into_sink(), b"<a/><a/>");
+    /// assert_eq!(w.into_sink(), b"<a/>x &lt; y<a/>");
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn fragment(self, on: bool) -> Self {
@@ -402,17 +408,12 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                 };
                 check_chars(text)?;
                 self.close_tag(false)?;
-                if self.stack.is_empty() {
+                if self.stack.is_empty() && !self.cfg.fragment {
                     return Err(state(
                         "character data outside the document element",
                     ));
                 }
-                if !text.contains(['&', '<', '>', '\r']) {
-                    return self.put(text);
-                }
-                let mut out = String::with_capacity(text.len());
-                escape(&mut out, text, Escape::Text);
-                self.put(&out)
+                self.put(&escape_text(text))
             }
             Event::Comment(c) => {
                 check_chars(c)?;
@@ -477,7 +478,7 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                     return Err(xml_err("an entity name that is not a Name"));
                 }
                 self.close_tag(false)?;
-                if self.stack.is_empty() {
+                if self.stack.is_empty() && !self.cfg.fragment {
                     return Err(state(
                         "an entity reference outside the document element",
                     ));
@@ -522,23 +523,39 @@ impl<S: Sink> XmlWriter<S> {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Escape {
-    Text,
-    Attribute,
+/// An [`XmlWriter`] over a boxed sink, compiled in this crate once, as
+/// [`DynWriter`](crate::DynWriter) is for EXI.
+///
+/// ```
+/// use exi::{EventSink, xml::{DynXmlWriter, XmlWriterConfig}};
+/// let mut out = Vec::new();
+/// let mut w = DynXmlWriter::new(Box::new(&mut out), XmlWriterConfig::new());
+/// w.start_element("a")?;
+/// w.end_element()?;
+/// w.end_document()?;
+/// drop(w);
+/// assert_eq!(out, b"<a/>");
+/// # Ok::<(), exi::Error>(())
+/// ```
+pub struct DynXmlWriter<'s>(XmlWriter<Box<dyn Sink + 's>>);
+
+impl<'s> DynXmlWriter<'s> {
+    /// See [`XmlWriter::new`].
+    pub fn new(sink: Box<dyn Sink + 's>, cfg: XmlWriterConfig) -> Self {
+        DynXmlWriter(XmlWriter::new(sink, cfg))
+    }
+    /// See [`XmlWriter::end_document`].
+    ///
+    /// # Errors
+    ///
+    /// Those of [`XmlWriter::end_document`].
+    pub fn end_document(&mut self) -> Result<()> {
+        self.0.end_document()
+    }
 }
 
-fn escape(out: &mut String, s: &str, context: Escape) {
-    for c in s.chars() {
-        match (context, c) {
-            (_, '&') => out.push_str("&amp;"),
-            (_, '<') => out.push_str("&lt;"),
-            (_, '\r') => out.push_str("&#13;"),
-            (Escape::Text, '>') => out.push_str("&gt;"),
-            (Escape::Attribute, '"') => out.push_str("&quot;"),
-            (Escape::Attribute, '\t') => out.push_str("&#9;"),
-            (Escape::Attribute, '\n') => out.push_str("&#10;"),
-            _ => out.push(c),
-        }
+impl EventSink for DynXmlWriter<'_> {
+    fn event(&mut self, ev: &Event<'_>) -> Result<()> {
+        self.0.event(ev)
     }
 }
