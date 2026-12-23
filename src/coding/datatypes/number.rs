@@ -165,7 +165,7 @@ pub(super) fn reverse_digits(v: u64, digits: u8) -> u64 {
 }
 
 /// The reverse of a value read from the wire: returns (fraction, digit
-/// count).
+/// count), or `None` beyond 19 digits.
 pub(super) fn unreverse(rev: u64) -> Option<(u64, u8)> {
     if rev == 0 {
         return Some((0, 0));
@@ -174,9 +174,13 @@ pub(super) fn unreverse(rev: u64) -> Option<(u64, u8)> {
     let mut x = rev;
     let mut f = 0u64;
     while x != 0 {
+        // Twenty digits reversed can pass u64.
+        if digits == 19 {
+            return None;
+        }
         f = f * 10 + x % 10;
         x /= 10;
         digits += 1;
     }
-    if digits > 19 { None } else { Some((f, digits)) }
+    Some((f, digits))
 }

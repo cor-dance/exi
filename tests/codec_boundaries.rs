@@ -194,3 +194,36 @@ fn bare_cookie() {
     assert!(header.cookie && header.options.is_none());
     assert_eq!(header.body_offset_bits, 40);
 }
+
+/// A fraction's digits travel reversed. 19 digits are the most a value
+/// holds; a 20-digit one is refused before its reverse, which can pass
+/// `u64`, is worked out (`u64::MAX` reversed is 51615590737044764481).
+#[test]
+fn fractions_beyond_19_digits() -> exi::Result<()> {
+    let fraction = |rev: u64| {
+        let mut enc = ByteEncoder::new(Vec::new());
+        write_bool(&mut enc, S, false)?;
+        write_uint(&mut enc, S, 0)?;
+        write_uint(&mut enc, S, rev)?;
+        let bytes = enc.into_sink();
+        read_decimal(&mut ByteDecoder::new(&bytes, &[]), S, 64)
+    };
+    let widest = fraction(9_999_999_999_999_999_999)?;
+    assert_eq!(widest.fraction, 9_999_999_999_999_999_999);
+    assert_eq!(widest.fraction_digits, 19);
+    for rev in [10_000_000_000_000_000_000, u64::MAX] {
+        assert_eq!(fraction(rev).unwrap_err().kind(), ErrorKind::Unsupported);
+    }
+
+    // Time: 0:00:00 and a fraction.
+    let mut enc = ByteEncoder::new(Vec::new());
+    enc.nbit(S, 0, 17)?;
+    write_bool(&mut enc, S, true)?;
+    write_uint(&mut enc, S, u64::MAX)?;
+    write_bool(&mut enc, S, false)?;
+    let bytes = enc.into_sink();
+    let mut dec = ByteDecoder::new(&bytes, &[]);
+    let e = read_datetime(&mut dec, S, exi::DateTimeKind::Time, 64);
+    assert_eq!(e.unwrap_err().kind(), ErrorKind::Value);
+    Ok(())
+}
