@@ -7,13 +7,16 @@ Fuzz targets for `cargo fuzz` (libFuzzer, nightly Rust). The goal before
 cargo install cargo-fuzz                # once
 fuzz/seed.sh                            # from the repository root
 cd fuzz
-cargo +nightly fuzz run -O exi -- -max_total_time=3600 -rss_limit_mb=2048 -timeout=10
+cargo +nightly fuzz run exi -- -max_total_time=3600 -rss_limit_mb=2048 -timeout=10
 ```
 
 `seed.sh` fills `corpus/<target>` from `fixtures/` and, when it is there,
 `fixtures/w3c`. The corpus and `artifacts/` are not in git. To replay a
 failure, give its file instead of the options:
-`cargo +nightly fuzz run -O exi artifacts/exi/crash-…`.
+`cargo +nightly fuzz run exi artifacts/exi/crash-…`.
+
+Leave out `-O`: it is faster, but turns off overflow checks and debug
+assertions, and so hides bugs that panic in a debug build.
 
 Every target must fail cleanly on bad input: an error, never a panic, a
 hang or memory growth past the limit. Each also checks that two ways of
