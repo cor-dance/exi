@@ -73,13 +73,3 @@ jobs:
           node --version
           cargo fetch --locked --manifest-path tests/wasm/Cargo.toml --target wasm32-unknown-unknown
           cargo test --locked --test wasm wasm_exi_and_exig -- --exact
-
-  python:
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v6
-      - name: Build and test the CPython extension
-        run: |
-          python3 -m venv .venv
-          .venv/bin/python -m pip install . pytest
-          .venv/bin/python -m pytest -q tests/python

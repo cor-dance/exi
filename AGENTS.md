@@ -80,7 +80,6 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/dom/learn.rs`, `src/dom/learn/` | Schemas learned from example trees (with `xml`): `observe.rs`, `stats.rs`, then `plan.rs`, `decls.rs`, then `xsd.rs` and `build.rs` |
 | `src/dom/raw.rs`, `src/dom/arena.rs`, `src/dom/slots.rs`, `src/dom/links.rs`, `src/dom/held.rs` | C structs and the memory behind them |
 | `src/capi/` | C ABI (feature `capi`). `mod.rs` defines layouts and re-exports the stream API. `imp/` holds config, event and handle conversions. `dom.rs` and `dom/` expose the libxml2-style C DOM |
-| `src/python/` | CPython bindings (feature `python`). `sax/` and `dom/` hold one file per Python class: plain functions, then the tables that name them. `tables.rs` has the table macros, `call.rs` argument counts and panics, `value.rs` values and errors, `ffi.rs` the structs shared with `python/cpython.c`, `sax/host.rs` calls into Python, `sax/engine.rs` the event loop |
 | `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs` and `xhtml5.rs` |
 | `include/` | Generated `exi.h` and hand-written `exi_dom.h` and `exi_libxml_compat.h` |
 | `schemas/` | `exig-1.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
@@ -101,7 +100,6 @@ Defaults: `std`, `xml`, `bit-packed`, `compression`, `exig`.
 | `exig` | Grammar file I/O and host-side Rust generation |
 | `xsd` | XSD compiler |
 | `dom` | Layer 2 tree; with `xml`, schemas learned from examples (`dom::learn`) |
-| `python` | CPython bindings for `exi.sax` and `exi.dom` in `src/python/`, with a C adapter in `python/`. Install with `python -m pip install .` and run `python -m pytest tests/python` |
 | `html`, `html5ever`, `xhtml5` | HTML input, HTML text parsing, XHTML5 profile grammars |
 | `capi` | C ABI (implies `std`, `xml`, `dom`, `exig`) |
 
@@ -317,7 +315,7 @@ Open questions:
 
 These have not been discussed in depth. Ask Arc before starting any of them.
 
-- Standard library integration as `xml.parsers.exi`. The standalone `exi` bindings use Rust and the CPython C API.
+- Standard library integration as `xml.parsers.exi`. The bindings live in pyexi and use Rust and the CPython C API.
 - MicroPython bindings.
 - Lua bindings.
 - nodetree (layer 3) on top of layer 2. nodetree is a separate project.
@@ -325,6 +323,8 @@ These have not been discussed in depth. Ask Arc before starting any of them.
 
 ## Outside this repository
 
+- The Python bindings (`import exi`) are in https://github.com/cor-dance/pyexi. They use
+  only the public API of this crate.
 - Arc's design drafts are never added to the repo, and nothing here depends on them.
   Whatever the code relies on is written in this file, `EXIG.md` or the module docs.
 - The XEP-0322 revision is a separate `xep-0322.xml` (draft 0.7.0). Keep XEP work out of

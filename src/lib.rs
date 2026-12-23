@@ -176,5 +176,3 @@ pub mod dom;
 // Language bindings.
 #[cfg(feature = "capi")]
 pub mod capi;
-#[cfg(feature = "python")]
-mod python;
