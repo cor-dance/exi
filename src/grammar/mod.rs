@@ -86,8 +86,10 @@ pub mod exig;
 mod exig_tables;
 pub mod informed;
 mod owned;
+mod registry;
 
 pub use owned::OwnedGrammars;
+pub use registry::GrammarRegistry;
 
 /// An event code with one to three parts.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

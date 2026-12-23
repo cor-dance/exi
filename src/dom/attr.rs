@@ -15,7 +15,11 @@ use super::*;
 impl<'g> Document<'g> {
     // ----- attributes -----
 
-    pub(super) fn find_attr(&self, el: *mut RawCommon, name: Name<'_>) -> *mut RawAttr {
+    pub(super) fn find_attr(
+        &self,
+        el: *mut RawCommon,
+        name: Name<'_>,
+    ) -> *mut RawAttr {
         // SAFETY: walking a live element's attributes.
         unsafe {
             if (*el).r#type != EXI_ELEMENT_NODE {
@@ -157,6 +161,59 @@ impl<'g> Document<'g> {
     ) -> Option<Value<'_>> {
         let a = self.attribute_node(element, name)?;
         self.value(a)
+    }
+
+    /// Borrows a string attribute's value without allocating, returning
+    /// `None` if absent or stored as a non-string typed value.
+    ///
+    /// ```
+    /// use exi::dom::Document;
+    /// # use exi::strings::{GlobalConfig, GlobalStrings};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let mut doc = Document::new(&strings);
+    /// let root = doc.new_element("iq")?;
+    /// doc.set_root(root)?;
+    /// doc.set_attribute(root, "type", "get")?;
+    /// doc.set_attribute_value(root, "n", exi::OwnedValue::Int(1))?;
+    /// assert_eq!(doc.attribute_str(root, "type"), Some("get"));
+    /// assert_eq!(doc.attribute_str(root, "n"), None);
+    /// assert_eq!(doc.attribute_str(root, "missing"), None);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn attribute_str(
+        &self,
+        element: NodeId,
+        name: impl AsName,
+    ) -> Option<&str> {
+        match self.attribute_value(element, name)? {
+            Value::Str(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Sets several string attributes on `element` in order.
+    ///
+    /// ```
+    /// use exi::dom::Document;
+    /// # use exi::strings::{GlobalConfig, GlobalStrings};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let mut doc = Document::new(&strings);
+    /// let root = doc.new_element("iq")?;
+    /// doc.set_root(root)?;
+    /// doc.set_attributes(root, &[("type", "result"), ("id", "1")])?;
+    /// assert_eq!(doc.attribute_str(root, "type"), Some("result"));
+    /// assert_eq!(doc.attribute_str(root, "id"), Some("1"));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn set_attributes(
+        &mut self,
+        element: NodeId,
+        attrs: &[(&str, &str)],
+    ) -> Result<()> {
+        for &(name, value) in attrs {
+            self.set_attribute(element, name, value)?;
+        }
+        Ok(())
     }
 
     /// The attribute node (`xmlHasNsProp`).

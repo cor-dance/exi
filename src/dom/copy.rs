@@ -14,6 +14,39 @@ use super::create::doctype_of;
 use super::*;
 
 impl<'g> Document<'g> {
+    /// Deep-copies this document into a new [`Document`] sharing the
+    /// same [`GlobalStrings`] pool, preserving its URL and top-level
+    /// nodes (including comments, PIs, and DOCTYPE).
+    ///
+    /// ```
+    /// # #[cfg(feature = "xml")] {
+    /// use exi::dom::Document;
+    /// # use exi::strings::{GlobalConfig, GlobalStrings};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let mut doc = Document::parse_xml(&strings, b"<!--hi--><r a='1'><c/></r>")?;
+    /// doc.set_url("urn:example:doc");
+    /// let copy = doc.try_clone()?;
+    /// assert_eq!(copy.url(), Some("urn:example:doc"));
+    /// assert_eq!(copy.to_xml()?, "<!--hi--><r a=\"1\"><c/></r>");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn try_clone(&self) -> Result<Document<'g>> {
+        let mut copy = Document::new(self.strings());
+        if let Some(url) = self.url() {
+            copy.set_url(url);
+        }
+        for child in self.children(self.document_node()) {
+            let imported = copy.import(self, child, true)?;
+            if self.kind(child) == NodeKind::Element {
+                copy.set_root(imported)?;
+            } else {
+                copy.append_child(copy.document_node(), imported)?;
+            }
+        }
+        Ok(copy)
+    }
+
     /// A copy of `n` in this document, unlinked: with everything inside
     /// it when `deep`, else with its attributes and namespace
     /// declarations only (`xmlCopyNode` with `extended` 1 or 2).

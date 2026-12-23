@@ -70,6 +70,100 @@ impl<'g> Document<'g> {
         b.finish()
     }
 
+    /// Decodes an EXI byte slice into a document using `grammars`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xml")] {
+    /// use exi::{Coding, Options, dom::Document, grammar::GrammarSet};
+    /// use exi::strings::{GlobalConfig, GlobalStrings};
+    /// let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::schemaless();
+    /// let g = set.attach(&strings)?;
+    /// let doc = Document::parse_xml(&strings, b"<msg>hi</msg>")?;
+    /// let opts = Options::builder().coding(Coding::ByteAligned).build()?;
+    /// let bytes = doc.to_exi(&g, opts)?;
+    /// let back = Document::parse_exi(&strings, &bytes, &g)?;
+    /// assert_eq!(back.to_xml()?, "<msg>hi</msg>");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn parse_exi(
+        strings: &'g GlobalStrings,
+        exi: &[u8],
+        grammars: &crate::grammar::Grammars<'g>,
+    ) -> Result<Document<'g>> {
+        let mut reader: crate::Reader<'_> =
+            crate::Reader::new(crate::ReaderConfig::new(grammars))?;
+        reader.feed(exi);
+        reader.end_input();
+        Self::read(strings, &mut reader)
+    }
+
+    /// Encodes this document into EXI bytes using `grammars` and
+    /// `opts`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xml")] {
+    /// use exi::{Coding, Options, dom::Document, grammar::GrammarSet};
+    /// use exi::strings::{GlobalConfig, GlobalStrings};
+    /// let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::schemaless();
+    /// let g = set.attach(&strings)?;
+    /// let doc = Document::parse_xml(&strings, b"<ok/>")?;
+    /// let opts = Options::builder().coding(Coding::ByteAligned).build()?;
+    /// let bytes = doc.to_exi(&g, opts)?;
+    /// assert!(matches!(exi::header::sniff(&bytes), exi::header::Sniff::Exi { .. }));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn to_exi(
+        &self,
+        grammars: &crate::grammar::Grammars<'g>,
+        opts: crate::Options,
+    ) -> Result<Vec<u8>> {
+        let mut writer = crate::Writer::new(
+            Vec::new(),
+            crate::WriterConfig::new(opts, grammars),
+        )?;
+        self.write(&mut writer)?;
+        Ok(writer.into_sink())
+    }
+
+    /// Parses either EXI or XML bytes by inspecting the header with
+    /// [`header::sniff`](crate::header::sniff).
+    ///
+    /// ```
+    /// # #[cfg(feature = "xml")] {
+    /// use exi::{Coding, Options, dom::Document, grammar::GrammarSet};
+    /// use exi::strings::{GlobalConfig, GlobalStrings};
+    /// let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::schemaless();
+    /// let g = set.attach(&strings)?;
+    /// let xml_doc = Document::parse_wire(&strings, b"<ping/>", &g)?;
+    /// let opts = Options::builder().coding(Coding::ByteAligned).build()?;
+    /// let exi = xml_doc.to_exi(&g, opts)?;
+    /// let exi_doc = Document::parse_wire(&strings, &exi, &g)?;
+    /// assert_eq!(xml_doc.to_xml()?, exi_doc.to_xml()?);
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    #[cfg(feature = "xml")]
+    pub fn parse_wire(
+        strings: &'g GlobalStrings,
+        bytes: &[u8],
+        grammars: &crate::grammar::Grammars<'g>,
+    ) -> Result<Document<'g>> {
+        match crate::header::sniff(bytes) {
+            crate::header::Sniff::Exi { .. } => {
+                Self::parse_exi(strings, bytes, grammars)
+            }
+            crate::header::Sniff::NotExi
+            | crate::header::Sniff::NeedMoreData => {
+                Self::parse_xml(strings, bytes)
+            }
+        }
+    }
+
     /// A document from XML text (`xmlReadMemory`). Comments, PIs and
     /// the DOCTYPE are kept.
     ///
