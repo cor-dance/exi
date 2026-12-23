@@ -59,7 +59,7 @@ use crate::engine::lexical_string;
 use crate::event::Event;
 use crate::name::{Name, OwnedName};
 use crate::stream::EventSink;
-use crate::{Error, ErrorKind, Result};
+use crate::{Error, ErrorKind, Result, Value};
 
 mod tag;
 
@@ -211,6 +211,28 @@ impl XmlWriterConfig {
 /// # Ok::<(), exi::Error>(())
 /// ```
 ///
+/// A `QName` attribute value (such as `xsi:type` decoded without
+/// `Preserve.prefixes`) gets a prefix and namespace declaration when
+/// its URI is non-empty.
+///
+/// ```
+/// use exi::xml::{XmlWriter, XmlWriterConfig};
+/// use exi::{EventSink, Name, Value};
+/// let mut w = XmlWriter::new(Vec::new(), XmlWriterConfig::new());
+/// w.start_element("n")?;
+/// w.attribute(
+///     ("http://www.w3.org/2001/XMLSchema-instance", "type"),
+///     Value::QName(Name::new("http://www.w3.org/2001/XMLSchema", "int")),
+/// )?;
+/// w.end_element()?;
+/// w.end_document()?;
+/// assert_eq!(
+///     String::from_utf8(w.into_sink()).unwrap(),
+///     r#"<n xmlns:ns1="http://www.w3.org/2001/XMLSchema-instance" xmlns:xs="http://www.w3.org/2001/XMLSchema" ns1:type="xs:int"/>"#,
+/// );
+/// # Ok::<(), exi::Error>(())
+/// ```
+///
 /// A shadowed prefix returns to its outer binding when the element
 /// closes.
 ///
@@ -300,7 +322,12 @@ struct OpenTag {
     name: OwnedName,
     /// Declarations from NS events (`FromEvents`).
     ns: Vec<(String, String)>,
-    attrs: Vec<(OwnedName, String)>,
+    attrs: Vec<(OwnedName, AttrValue)>,
+}
+
+enum AttrValue {
+    Text(String),
+    QName(OwnedName),
 }
 
 impl<S: Sink> XmlWriter<S> {
@@ -377,11 +404,20 @@ impl<S: Sink> EventSink for XmlWriter<S> {
             }
             Event::Attribute(n, v) => {
                 check_qname(n)?;
-                let text = lexical_string(&v)?;
-                check_chars(&text)?;
+                let value = match v {
+                    Value::QName(q) => {
+                        check_qname(q)?;
+                        AttrValue::QName(q.to_owned())
+                    }
+                    _ => {
+                        let text = lexical_string(&v)?;
+                        check_chars(&text)?;
+                        AttrValue::Text(text)
+                    }
+                };
                 match &mut self.open {
                     Some(t) => {
-                        t.attrs.push((n.to_owned(), text));
+                        t.attrs.push((n.to_owned(), value));
                         Ok(())
                     }
                     None => Err(state("attribute after content")),

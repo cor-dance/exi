@@ -11,6 +11,8 @@
 
 use super::*;
 
+const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
+
 impl<S: Sink> XmlWriter<S> {
     fn lookup(&self, prefix: &str) -> Option<&str> {
         lookup_ns(&self.bindings, prefix)
@@ -52,7 +54,17 @@ impl<S: Sink> XmlWriter<S> {
         let prefixes: Vec<_> = tag
             .attrs
             .iter()
-            .map(|(name, _)| self.attribute_prefix(name, from_events))
+            .map(|(name, value)| {
+                let name_p = self.name_prefix(name, None, from_events);
+                let val_p = match value {
+                    AttrValue::Text(_) => None,
+                    AttrValue::QName(q) => {
+                        let fallback = (&*q.uri == XSD_NS).then_some("xs");
+                        self.name_prefix(q, fallback, from_events)
+                    }
+                };
+                (name_p, val_p)
+            })
             .collect();
         let mut out = String::new();
         out.push('<');
@@ -68,7 +80,9 @@ impl<S: Sink> XmlWriter<S> {
             out.push_str(&escape_attribute(u));
             out.push('"');
         }
-        for ((name, value), prefix) in tag.attrs.iter().zip(prefixes) {
+        for ((name, value), (prefix, val_prefix)) in
+            tag.attrs.iter().zip(prefixes)
+        {
             out.push(' ');
             if let Some(i) = prefix {
                 out.push_str(&self.bindings[i].0);
@@ -78,7 +92,18 @@ impl<S: Sink> XmlWriter<S> {
             }
             out.push_str(&name.local);
             out.push_str("=\"");
-            out.push_str(&escape_attribute(value));
+            match value {
+                AttrValue::Text(text) => out.push_str(&escape_attribute(text)),
+                AttrValue::QName(q) => {
+                    if let Some(i) = val_prefix {
+                        out.push_str(&self.bindings[i].0);
+                        out.push(':');
+                    } else if &*q.uri == XML_NS {
+                        out.push_str("xml:");
+                    }
+                    out.push_str(&q.local);
+                }
+            }
             out.push('"');
         }
         if empty {
@@ -91,9 +116,10 @@ impl<S: Sink> XmlWriter<S> {
         self.put(&out)
     }
 
-    fn attribute_prefix(
+    fn name_prefix(
         &mut self,
         name: &OwnedName,
+        fallback: Option<&str>,
         from_events: bool,
     ) -> Option<usize> {
         let uri = &*name.uri;
@@ -119,7 +145,7 @@ impl<S: Sink> XmlWriter<S> {
         {
             return Some(i);
         }
-        let prefix = match own {
+        let prefix = match own.or(fallback) {
             Some(p) if p != "xmlns" && self.lookup(p).is_none() => p.into(),
             _ => {
                 let mut k = 1;
