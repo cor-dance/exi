@@ -112,7 +112,17 @@ impl<'g, S: Sink> Writer<'g, S> {
         let t = match self.ctext.take() {
             None => return Ok(()),
             Some(CText::Value(o)) => {
-                return self.handle_event(&Event::Characters(o.as_value()));
+                // Other values can be empty text too.
+                let v = o.as_value();
+                let empty = match v {
+                    Value::List(_) => engine::lexical_string(&v)?.is_empty(),
+                    Value::Binary(octets, _) => octets.is_empty(),
+                    _ => v.as_str() == Some(""),
+                };
+                if empty {
+                    return Ok(());
+                }
+                return self.handle_event(&Event::Characters(v));
             }
             Some(CText::Text(t)) => t,
         };

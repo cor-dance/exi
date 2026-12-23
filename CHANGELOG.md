@@ -28,6 +28,8 @@ The C ABI is 0.14.
   read as other strings. Every release before this one is affected.
 - With overflow checks on, a decimal or a time with a 20-digit fraction
   panicked. It is refused.
+- Canonical EXI leaves out an empty list or other empty value, as it
+  does empty text.
 - Grammars read from `.exig` type the attributes a wildcard matches as
   the schema's own grammars do.
 

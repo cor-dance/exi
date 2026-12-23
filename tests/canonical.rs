@@ -309,3 +309,48 @@ fn hour_24_stays_outside_canonical_exi() {
     assert_eq!(hour(&decode(&g, &w.into_sink())), Some((11, 24)));
     assert_eq!(hour(&decode(&g, &canonical(&g, &opts, &doc))), Some((12, 0)));
 }
+
+/// Empty text is left out, whatever kind of value it is given as.
+#[cfg(feature = "xsd")]
+#[test]
+fn empty_values_are_empty_text() {
+    use exi::{BinaryKind, OwnedValue};
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let informed = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="ints"><xs:simpleType>
+          <xs:list itemType="xs:int"/></xs:simpleType></xs:element>
+        <xs:element name="hex" type="xs:hexBinary"/>
+        </xs:schema>"#,
+    )
+    .unwrap();
+    for (set, strict) in [
+        (&GrammarSet::schemaless(), false),
+        (&informed, false),
+        (&informed, true),
+    ] {
+        let g = set.attach(&strings).unwrap();
+        let opts = Options::builder()
+            .coding(Coding::ByteAligned)
+            .strict(strict)
+            .build()
+            .unwrap();
+        for (name, value) in [
+            ("ints", OwnedValue::List(Vec::new())),
+            ("ints", OwnedValue::BigInt("".into())),
+            ("hex", OwnedValue::Binary([].into(), BinaryKind::Hex)),
+        ] {
+            let name = OwnedName::new("", name);
+            let write = |text: Option<OwnedValue>| {
+                let mut evs = vec![OwnedEvent::StartElement(name.clone())];
+                evs.extend(text.map(OwnedEvent::Characters));
+                evs.push(OwnedEvent::EndElement(name.clone()));
+                evs.push(OwnedEvent::EndDocument);
+                canonical(&g, &opts, &evs)
+            };
+            let none = write(None);
+            assert_eq!(write(Some(OwnedValue::Str("".into()))), none);
+            assert_eq!(write(Some(value)), none, "{name:?} {strict}");
+        }
+    }
+}
