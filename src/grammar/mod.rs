@@ -72,7 +72,7 @@
 
 use crate::strings::GlobalStrings;
 use crate::tables::{Initial, InitialEntries};
-use crate::{NameId, Result};
+use crate::{NameId, OwnedName, Result};
 
 pub(crate) mod builtin;
 #[cfg(any(feature = "xsd", all(feature = "dom", feature = "xml")))]
@@ -178,6 +178,27 @@ pub struct GrammarStats {
     pub productions: u32,
     pub simple_types: u32,
     pub names: u32,
+}
+
+/// A global element declaration in a [`GrammarSet`].
+///
+/// ```
+/// # #[cfg(feature = "xsd")] {
+/// use exi::grammar::{ElementDecl, GrammarSet};
+/// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+///   <xs:element name="item" type="xs:string"/>
+/// </xs:schema>"#)?;
+/// let decl: ElementDecl = set.global_element("", "item").unwrap();
+/// assert!(!decl.nillable);
+/// assert_eq!(decl.type_name.unwrap().as_name().local_name(), "string");
+/// # }
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ElementDecl {
+    pub ty: informed::TypeId,
+    pub type_name: Option<OwnedName>,
+    pub nillable: bool,
 }
 
 /// Grammars and initial string-table entries. Immutable; `Send + Sync`;
@@ -319,6 +340,9 @@ impl GrammarSet {
         }
         self.entries.name_id(uri, local)
     }
+    pub(crate) fn uri_matches(&self, uid: u32, uri: &str) -> bool {
+        self.entries.uris().get(uid as usize).copied() == Some(uri)
+    }
     /// True when the grammars accept no name they do not declare:
     /// schema-informed, and no wildcard anywhere.
     ///
@@ -328,6 +352,199 @@ impl GrammarSet {
     /// ```
     pub fn is_closed(&self) -> bool {
         self.schema.as_ref().is_some_and(|s| s.closed)
+    }
+
+    /// The [`TypeId`](informed::TypeId) of a named type, if present.
+    ///
+    /// ```
+    /// # #[cfg(any(feature = "exig", feature = "xsd"))] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::builtin_types()?;
+    /// assert!(set.type_id("http://www.w3.org/2001/XMLSchema", "int").is_some());
+    /// assert!(set.type_id("urn:missing", "NoSuch").is_none());
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn type_id(&self, uri: &str, local: &str) -> Option<informed::TypeId> {
+        self.schema.as_ref()?.type_named(uri, local)
+    }
+
+    /// The name of a type grammar, if it is a named type.
+    ///
+    /// ```
+    /// # #[cfg(any(feature = "exig", feature = "xsd"))] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::builtin_types()?;
+    /// let id = set.type_id("http://www.w3.org/2001/XMLSchema", "int").unwrap();
+    /// assert_eq!(set.type_name(id).unwrap().as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn type_name(&self, ty: informed::TypeId) -> Option<&OwnedName> {
+        let s = self.schema.as_ref()?;
+        s.types.get(ty.0 as usize)?.name.as_ref()
+    }
+
+    /// Whether the grammar set defines a named type `(uri, local)`.
+    ///
+    /// ```
+    /// # #[cfg(any(feature = "exig", feature = "xsd"))] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::builtin_types()?;
+    /// assert!(set.has_type("http://www.w3.org/2001/XMLSchema", "string"));
+    /// assert!(!set.has_type("urn:missing", "Nope"));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn has_type(&self, uri: &str, local: &str) -> bool {
+        self.type_id(uri, local).is_some()
+    }
+
+    /// Whether named type `(sub_uri, sub_local)` is the same as or
+    /// derives from `(base_uri, base_local)`.
+    ///
+    /// ```
+    /// # #[cfg(any(feature = "exig", feature = "xsd"))] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::builtin_types()?;
+    /// let xs = "http://www.w3.org/2001/XMLSchema";
+    /// assert!(set.derives_from(xs, "int", xs, "integer"));
+    /// assert!(!set.derives_from(xs, "string", xs, "int"));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn derives_from(
+        &self,
+        sub_uri: &str,
+        sub_local: &str,
+        base_uri: &str,
+        base_local: &str,
+    ) -> bool {
+        let Some(s) = self.schema.as_ref() else { return false };
+        let (Some(sub), Some(base)) = (
+            s.type_named(sub_uri, sub_local),
+            s.type_named(base_uri, base_local),
+        ) else {
+            return false;
+        };
+        s.derives_from(sub, base)
+    }
+
+    /// The global element declaration named `(uri, local)`, if any.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:element name="n" type="xs:int" nillable="true"/>
+    /// </xs:schema>"#)?;
+    /// let decl = set.global_element("", "n").unwrap();
+    /// assert!(decl.nillable);
+    /// assert_eq!(decl.type_name.unwrap().as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn global_element(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<ElementDecl> {
+        let s = self.schema.as_ref()?;
+        let id = self.name_id(uri, local)?;
+        let e = s.global_named(id)?;
+        let def = s.elem(e);
+        Some(ElementDecl {
+            ty: def.ty,
+            type_name: s
+                .types
+                .get(def.ty.0 as usize)
+                .and_then(|t| t.name.clone()),
+            nillable: def.nillable,
+        })
+    }
+
+    /// The global attribute declaration named `(uri, local)`, returning
+    /// its simple type id and optional type name.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:attribute name="id" type="xs:int"/>
+    /// </xs:schema>"#)?;
+    /// let (_, name) = set.global_attribute("", "id").unwrap();
+    /// assert_eq!(name.unwrap().as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn global_attribute(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<(informed::SimpleTypeId, Option<OwnedName>)> {
+        let s = self.schema.as_ref()?;
+        let id = self.name_id(uri, local)?;
+        let st = s.global_attribute(id)?;
+        Some((st, s.simple_name(st).cloned()))
+    }
+
+    /// The [`SimpleTypeId`](informed::SimpleTypeId) of a named simple
+    /// type, if present.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="code"><xs:restriction base="xs:int"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// assert!(set.simple_type_id("", "code").is_some());
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn simple_type_id(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<informed::SimpleTypeId> {
+        self.schema.as_ref()?.simple_named(uri, local)
+    }
+
+    /// Validates `text` against simple type `ty` and returns its typed
+    /// [`OwnedValue`](crate::OwnedValue).
+    ///
+    /// # Errors
+    ///
+    /// `ErrorKind::Unencodable` if `text` is not valid for `ty`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::{OwnedValue, grammar::GrammarSet};
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="n"><xs:restriction base="xs:int"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// let st = set.simple_type_id("", "n").unwrap();
+    /// assert_eq!(set.check_simple_value(st, "42")?, OwnedValue::Int(42));
+    /// assert!(set.check_simple_value(st, "nope").is_err());
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn check_simple_value(
+        &self,
+        ty: informed::SimpleTypeId,
+        text: &str,
+    ) -> Result<crate::OwnedValue> {
+        let s = self.schema.as_ref().ok_or_else(|| {
+            crate::Error::new(
+                crate::ErrorKind::Schema,
+                "not a schema-informed grammar set",
+            )
+        })?;
+        let prepared = crate::engine::prepare(
+            Some(s),
+            crate::engine::Slot::Typed(ty),
+            &crate::Value::Str(text),
+        )?;
+        Ok(prepared.into_value(s, ty))
     }
     ///
     /// ```
@@ -376,10 +593,7 @@ impl GrammarSet {
         &'g self,
         strings: &'g GlobalStrings,
     ) -> Result<Grammars<'g>> {
-        Ok(Grammars {
-            set: self,
-            initial: self.entries.attach(strings)?,
-        })
+        Ok(Grammars { set: self, initial: self.entries.attach(strings)? })
     }
 }
 
@@ -401,11 +615,8 @@ type TableEntry = alloc::boxed::Box<crate::engine::CachedTable>;
 /// Code tables built from a schema state on demand (the states of
 /// non-strict grammars, and first start tags with `xsi:type` or
 /// `xsi:nil`), shared by every stream using these grammars.
-pub(crate) type TableCache = hashbrown::HashMap<
-    TableKey,
-    TableEntry,
-    rustc_hash::FxBuildHasher,
->;
+pub(crate) type TableCache =
+    hashbrown::HashMap<TableKey, TableEntry, rustc_hash::FxBuildHasher>;
 
 #[cfg(feature = "std")]
 type TopCache = hashbrown::HashMap<

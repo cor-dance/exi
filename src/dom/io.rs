@@ -111,7 +111,8 @@ impl<'g> Document<'g> {
         if let Some(doc) = super::parse::parse(strings, xml, opts) {
             return Ok(doc);
         }
-        let b = DocumentBuilder::new(strings).ignore_blanks(opts.ignore_blanks);
+        let b =
+            DocumentBuilder::new(strings).ignore_blanks(opts.ignore_blanks);
         Self::stream_xml(strings, xml, b, opts)
     }
 
@@ -334,5 +335,75 @@ impl<'g> Document<'g> {
             b.event(&e.as_event())?;
         }
         b.finish()
+    }
+
+    /// Validates this document against schema-informed `grammars`,
+    /// returning type annotations for validated elements and
+    /// attributes.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorKind::Schema` when `grammars` is not schema-informed;
+    /// `ErrorKind::Unencodable` when validation fails.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::{dom::Document, grammar::GrammarSet, validate::ValidationMode};
+    /// use exi::strings::{GlobalConfig, GlobalStrings};
+    /// let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:element name="n" type="xs:int"/>
+    /// </xs:schema>"#)?;
+    /// let g = set.attach(&strings)?;
+    /// let doc = Document::parse_xml(&strings, b"<n>42</n>")?;
+    /// let res = doc.validate(&g, ValidationMode::Strict)?;
+    /// assert_eq!(res.element_types[0].1.as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn validate(
+        &self,
+        grammars: &crate::grammar::Grammars<'g>,
+        mode: crate::validate::ValidationMode,
+    ) -> Result<crate::validate::ValidationResult> {
+        crate::validate::validate_dom(self, self.root(), grammars, mode, None)
+    }
+
+    /// Validates one element subtree against `grammars`, optionally
+    /// enforcing `expected_type` on the root element.
+    ///
+    /// # Errors
+    ///
+    /// `ErrorKind::Schema` when `grammars` is not schema-informed;
+    /// `ErrorKind::Unencodable` when validation fails.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::{dom::Document, grammar::GrammarSet, validate::ValidationMode};
+    /// use exi::strings::{GlobalConfig, GlobalStrings};
+    /// let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"/>"#)?;
+    /// let ty = set.type_id("http://www.w3.org/2001/XMLSchema", "int").unwrap();
+    /// let g = set.attach(&strings)?;
+    /// let doc = Document::parse_xml(&strings, b"<x>7</x>")?;
+    /// let res = doc.validate_node(doc.root().unwrap(), &g, ValidationMode::Strict, Some(ty))?;
+    /// assert_eq!(res.element_types[0].1.as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn validate_node(
+        &self,
+        id: NodeId,
+        grammars: &crate::grammar::Grammars<'g>,
+        mode: crate::validate::ValidationMode,
+        expected_type: Option<crate::grammar::informed::TypeId>,
+    ) -> Result<crate::validate::ValidationResult> {
+        crate::validate::validate_dom(
+            self,
+            Some(id),
+            grammars,
+            mode,
+            expected_type,
+        )
     }
 }

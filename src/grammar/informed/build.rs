@@ -135,9 +135,11 @@ impl GrammarBuilder {
             .collect();
         let (fragment, relaxed) =
             fragment(&mut elements, &mut types, attributes);
-        let simple = b.simple.into_iter().map(|(_, r)| r).collect();
+        let (simple_names, simple): (Vec<_>, Vec<_>) =
+            b.simple.into_iter().unzip();
         let schema = Schema {
             simple,
+            simple_names,
             types,
             elements,
             globals,

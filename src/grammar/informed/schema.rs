@@ -60,6 +60,7 @@ pub(crate) struct ElemDef {
 #[derive(Clone, Debug)]
 pub(crate) struct Schema {
     pub simple: Vec<Representation>,
+    pub simple_names: Vec<Option<OwnedName>>,
     pub types: Vec<TypeDef>,
     pub elements: Vec<ElemDef>,
     /// Global declarations, sorted by local name then URI.
@@ -84,6 +85,24 @@ pub(crate) struct Schema {
 impl Schema {
     pub fn rep(&self, t: SimpleTypeId) -> &Representation {
         &self.simple[t.0 as usize]
+    }
+    pub fn simple_name(&self, t: SimpleTypeId) -> Option<&OwnedName> {
+        self.simple_names.get(t.0 as usize).and_then(Option::as_ref)
+    }
+    pub fn simple_named(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<SimpleTypeId> {
+        self.simple_names
+            .iter()
+            .position(|n| {
+                n.as_ref().is_some_and(|n| n.as_name().is(uri, local))
+            })
+            .map(|i| SimpleTypeId(i as u32))
+    }
+    pub fn derives_from(&self, sub: TypeId, base: TypeId) -> bool {
+        sub == base || self.ty(base).casts.contains(&sub)
     }
     pub fn ty(&self, t: TypeId) -> &TypeDef {
         &self.types[t.0 as usize]

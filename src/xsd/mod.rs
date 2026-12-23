@@ -254,7 +254,22 @@ impl<'a> XsdCompiler<'a> {
         self.compile_documents([main])
     }
 
-    pub(crate) fn compile_documents<'m>(
+    /// Reads `roots` and every document they include or import, and
+    /// builds the grammars.
+    ///
+    /// ```
+    /// use exi::xsd::XsdCompiler;
+    /// let a = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:a"><xs:element name="a"/></xs:schema>"#;
+    /// let b = br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:b"><xs:element name="b"/></xs:schema>"#;
+    /// let set = XsdCompiler::new()
+    ///     .document("a.xsd", a)
+    ///     .document("b.xsd", b)
+    ///     .compile_documents(["a.xsd", "b.xsd"])?;
+    /// assert!(set.global_element("urn:a", "a").is_some());
+    /// assert!(set.global_element("urn:b", "b").is_some());
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn compile_documents<'m>(
         self,
         roots: impl IntoIterator<Item = &'m str>,
     ) -> Result<GrammarSet> {

@@ -67,6 +67,81 @@ impl Prepared<'_> {
             Self::Enum(i, n) => Prepared::Enum(i, n),
         }
     }
+
+    /// Converts a prepared value into an [`OwnedValue`](crate::OwnedValue)
+    /// using the schema representation for `ty`.
+    pub(crate) fn into_value(
+        self,
+        schema: &Schema,
+        ty: crate::grammar::informed::SimpleTypeId,
+    ) -> crate::value::OwnedValue {
+        use crate::grammar::informed::Representation;
+        use crate::value::{BinaryKind, OwnedValue};
+        let rep = schema.rep(ty);
+        match self {
+            Self::Str(s, _) => OwnedValue::Str(s.into_owned().into()),
+            Self::QName(u, l, p) => {
+                let n = crate::OwnedName::new(&u, &l);
+                OwnedValue::QName(match p {
+                    Some(p) if !p.is_empty() => n.with_prefix(&p),
+                    _ => n,
+                })
+            }
+            Self::Bool(b) => OwnedValue::Bool(b),
+            Self::BoolPattern(b, d) => {
+                if d {
+                    OwnedValue::BoolDigit(b)
+                } else {
+                    OwnedValue::Bool(b)
+                }
+            }
+            Self::Int(i) => OwnedValue::Int(i),
+            Self::UInt(u) => match i64::try_from(u) {
+                Ok(i) => OwnedValue::Int(i),
+                Err(_) => OwnedValue::BigInt(alloc::format!("{u}").into()),
+            },
+            Self::BigInt { sign, digits } => {
+                let s = if sign == Some(true) {
+                    alloc::format!("-{digits}")
+                } else {
+                    digits
+                };
+                OwnedValue::BigInt(s.into())
+            }
+            Self::Bounded(i, _, _) => OwnedValue::Int(i),
+            Self::Decimal(d) => OwnedValue::Decimal(d),
+            Self::Float(f) => OwnedValue::Float(f),
+            Self::Binary(b) => {
+                let kind = match rep {
+                    Representation::Binary(k) => *k,
+                    _ => BinaryKind::Base64,
+                };
+                OwnedValue::Binary(b.into(), kind)
+            }
+            Self::DateTime(d) => OwnedValue::DateTime(d),
+            Self::List(items) => {
+                let item_ty = match rep {
+                    Representation::List(it) => *it,
+                    _ => ty,
+                };
+                OwnedValue::List(
+                    items
+                        .into_iter()
+                        .map(|p| p.into_value(schema, item_ty))
+                        .collect(),
+                )
+            }
+            Self::Enum(ord, _) => {
+                let text = match rep {
+                    Representation::Enumeration { values, .. } => {
+                        values.get(ord as usize).cloned().unwrap_or_default()
+                    }
+                    _ => alloc::boxed::Box::from(""),
+                };
+                OwnedValue::Enum { ordinal: ord, text }
+            }
+        }
+    }
 }
 
 pub(super) fn lexical_text<'a>(v: &Value<'a>) -> Result<Cow<'a, str>> {

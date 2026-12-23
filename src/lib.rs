@@ -59,12 +59,14 @@
 //! # Modules
 //!
 //! Start with [`Event`], the unit that readers and writers exchange.
-//! [`EventSource::next`] borrows one event at a time. [`EventSink::event`]
-//! accepts it. [`transcode`] connects a source to a sink.
+//! [`EventSource::next`] borrows one event at a time.
+//! [`EventSink::event`] accepts it. [`transcode`] connects a source to
+//! a sink.
 //!
-//! For EXI, attach a [`grammar::GrammarSet`] to [`strings::GlobalStrings`]
-//! and pass the resulting grammars to [`ReaderConfig`] or [`WriterConfig`].
-//! Each stream has its own learned productions and string tables.
+//! For EXI, attach a [`grammar::GrammarSet`] to
+//! [`strings::GlobalStrings`] and pass the resulting grammars to
+//! [`ReaderConfig`] or [`WriterConfig`]. Each stream has its own
+//! learned productions and string tables.
 //!
 //! | Module | Holds |
 //! |---|---|
@@ -150,14 +152,13 @@ pub mod header;
 pub mod options;
 pub mod reader;
 pub mod strings;
+pub mod validate;
 pub mod writer;
 
 pub use header::Header;
 pub use options::{Coding, Options, OptionsBuilder, Preserve, SchemaId};
 pub use reader::{Reader, ReaderConfig, Sequence};
-pub use writer::{
-    DeviationKind, Deviations, DynWriter, Writer, WriterConfig,
-};
+pub use writer::{DeviationKind, Deviations, DynWriter, Writer, WriterConfig};
 
 // Shared implementation.
 pub(crate) mod canonical;
