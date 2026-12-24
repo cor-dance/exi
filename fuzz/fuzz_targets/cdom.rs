@@ -705,13 +705,36 @@ fuzz_target!(|data: &[u8]| {
             null(),
             0,
         );
-        if !again.is_null() {
+        // Attribute declarations can add defaults to elements made here,
+        // or change values set here. Then only a second reading must
+        // change nothing.
+        let declared = text.windows(9).any(|w| w == b"<!ATTLIST");
+        if !again.is_null() && declared {
+            let second = dump(again);
+            let last = exiReadMemory(
+                second.as_ptr().cast(),
+                second.len() as c_int,
+                null(),
+                null(),
+                0,
+            );
+            assert!(!last.is_null(), "{}", String::from_utf8_lossy(&second));
+            assert_eq!(
+                shape((*last).children),
+                shape((*again).children),
+                "{}",
+                String::from_utf8_lossy(&second),
+            );
+            exiFreeDoc(last);
+        } else if !again.is_null() {
             assert_eq!(
                 shape((*again).children),
                 shape((*doc).children),
                 "{}",
                 String::from_utf8_lossy(&text),
             );
+        }
+        if !again.is_null() {
             exiFreeDoc(again);
         }
 
