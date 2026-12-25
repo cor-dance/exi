@@ -149,6 +149,7 @@ impl GrammarBuilder {
             closed,
             builtin_only: entries == InitialEntries::builtin_types(),
             attributes: globals_at,
+            substitutions: b.substitutions,
         };
         drop(ids);
         Ok(GrammarSet::new(entries, Some(schema)))

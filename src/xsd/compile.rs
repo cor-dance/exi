@@ -71,6 +71,13 @@ impl<'s> Compiler<'s> {
                 Kind::Element => {
                     let e = self.global_element(name)?;
                     self.b.global(e);
+                    if let Some(head_name) =
+                        decl.qname("substitutionGroup")?
+                    {
+                        if let Ok(head) = self.global_element(&head_name) {
+                            self.b.substitutes(e, head);
+                        }
+                    }
                 }
                 Kind::Type => {
                     self.named_type(name)?;

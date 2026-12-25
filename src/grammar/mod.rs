@@ -432,6 +432,60 @@ impl GrammarSet {
         s.derives_from(sub, base)
     }
 
+    /// Whether global element `(elem_uri, elem_local)` is the same as or
+    /// transitively substitutes for `(head_uri, head_local)`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:element name="head" type="xs:string"/>
+    ///   <xs:element name="mid" type="xs:string" substitutionGroup="head"/>
+    ///   <xs:element name="leaf" type="xs:string" substitutionGroup="mid"/>
+    ///   <xs:element name="other" type="xs:string"/>
+    /// </xs:schema>"#)?;
+    /// assert!(set.substitutes("", "head", "", "head"));
+    /// assert!(set.substitutes("", "mid", "", "head"));
+    /// assert!(set.substitutes("", "leaf", "", "head"));
+    /// assert!(!set.substitutes("", "other", "", "head"));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn substitutes(
+        &self,
+        elem_uri: &str,
+        elem_local: &str,
+        head_uri: &str,
+        head_local: &str,
+    ) -> bool {
+        if elem_uri == head_uri && elem_local == head_local {
+            return true;
+        }
+        let Some(s) = self.schema.as_ref() else { return false };
+        let (Some(eid), Some(hid)) =
+            (self.name_id(elem_uri, elem_local), self.name_id(head_uri, head_local))
+        else {
+            return false;
+        };
+        let (Some(mut cur), Some(head)) =
+            (s.global_named(eid), s.global_named(hid))
+        else {
+            return false;
+        };
+        for _ in 0..=s.substitutions.len() {
+            if cur == head {
+                return true;
+            }
+            let Some(&(_, next)) =
+                s.substitutions.iter().find(|&&(m, _)| m == cur)
+            else {
+                return false;
+            };
+            cur = next;
+        }
+        false
+    }
+
     /// The global element declaration named `(uri, local)`, if any.
     ///
     /// ```

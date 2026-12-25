@@ -371,6 +371,8 @@ pub struct GrammarBuilder {
     globals: Vec<ElementId>,
     /// Global attribute declarations.
     attributes: Vec<(OwnedName, SimpleTypeId)>,
+    /// Substitution group edges `(member, head)`.
+    substitutions: Vec<(ElementId, ElementId)>,
     /// Names and URIs for the initial string table that no declaration
     /// above uses.
     extra_names: Vec<OwnedName>,
@@ -401,6 +403,7 @@ impl GrammarBuilder {
             elements: Vec::new(),
             globals: Vec::new(),
             attributes: Vec::new(),
+            substitutions: Vec::new(),
             extra_names: Vec::new(),
             extra_uris: Vec::new(),
         }
@@ -439,6 +442,10 @@ impl GrammarBuilder {
         if let Some(slot) = self.simple_meta.get_mut(id.0 as usize) {
             *slot = Some(Box::new(meta));
         }
+    }
+    #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+    pub(crate) fn substitutes(&mut self, member: ElementId, head: ElementId) {
+        self.substitutions.push((member, head));
     }
     #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
     pub(crate) fn simple_meta(&self, id: SimpleTypeId) -> Option<&SimpleMeta> {

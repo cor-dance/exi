@@ -99,6 +99,8 @@ pub(crate) struct Schema {
     /// Global attribute declarations, sorted by name: the type of an
     /// attribute AT(\*) matches (EXI §8.5.4.4.1).
     pub attributes: Vec<(NameId, SimpleTypeId)>,
+    /// Substitution group edges `(member, head)`.
+    pub substitutions: Vec<(ElementId, ElementId)>,
 }
 
 impl Schema {
