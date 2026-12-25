@@ -140,6 +140,7 @@ impl GrammarBuilder {
         let schema = Schema {
             simple,
             simple_names,
+            simple_meta: b.simple_meta,
             types,
             elements,
             globals,

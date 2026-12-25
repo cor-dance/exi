@@ -53,6 +53,11 @@ impl Node {
     /// A QName attribute resolved with the bindings in scope.
     pub(super) fn qname(&self, name: &str) -> Result<Option<Name>> {
         let Some(v) = self.attr(name) else { return Ok(None) };
+        self.resolve_qname(v).map(Some)
+    }
+
+    /// Resolves a lexical QName string with the bindings in scope.
+    pub(super) fn resolve_qname(&self, v: &str) -> Result<Name> {
         let v = v.trim();
         let (p, l) = v.split_once(':').unwrap_or(("", v));
         let uri = match self.ns.iter().rev().find(|(q, _)| q == p) {
@@ -65,7 +70,7 @@ impl Node {
                 ));
             }
         };
-        Ok(Some((uri.into(), l.into())))
+        Ok((uri.into(), l.into()))
     }
 
     /// `minOccurs` and `maxOccurs`; no maximum is `None`.

@@ -112,7 +112,7 @@ use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 use check::{check_rep, check_state};
 use fragment::fragment;
 use minimize::minimize;
-pub(crate) use schema::{ElemDef, IProd, Schema, TypeDef};
+pub(crate) use schema::{ElemDef, IProd, Schema, SimpleMeta, TypeDef};
 
 pub(super) fn schema_err(detail: &'static str) -> Error {
     Error::new(ErrorKind::Schema, detail)
@@ -363,6 +363,7 @@ pub(crate) fn simple_states(ty: SimpleTypeId) -> Vec<Vec<Prod>> {
 /// ```
 pub struct GrammarBuilder {
     simple: Vec<(Option<OwnedName>, Representation)>,
+    simple_meta: Vec<Option<Box<SimpleMeta>>>,
     types: Vec<(Option<OwnedName>, Vec<Vec<Prod>>)>,
     castable: Vec<TypeId>,
     derives: Vec<(TypeId, TypeId)>,
@@ -393,6 +394,7 @@ impl GrammarBuilder {
     pub(crate) fn new() -> Self {
         GrammarBuilder {
             simple: Vec::new(),
+            simple_meta: Vec::new(),
             types: Vec::new(),
             castable: Vec::new(),
             derives: Vec::new(),
@@ -425,7 +427,22 @@ impl GrammarBuilder {
         rep: Representation,
     ) -> SimpleTypeId {
         self.simple.push((name, rep));
+        self.simple_meta.push(None);
         SimpleTypeId(self.simple.len() as u32 - 1)
+    }
+    #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+    pub(crate) fn set_simple_meta(
+        &mut self,
+        id: SimpleTypeId,
+        meta: SimpleMeta,
+    ) {
+        if let Some(slot) = self.simple_meta.get_mut(id.0 as usize) {
+            *slot = Some(Box::new(meta));
+        }
+    }
+    #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+    pub(crate) fn simple_meta(&self, id: SimpleTypeId) -> Option<&SimpleMeta> {
+        self.simple_meta.get(id.0 as usize).and_then(Option::as_deref)
     }
     /// A type with simple content of type `ty`: states `[CH(ty) → 1]`,
     /// `[EE]`; `content` 0.

@@ -30,6 +30,7 @@
 use super::compile::Compiler;
 use super::schema::{Decl, Kind};
 use super::*;
+use crate::grammar::informed::SimpleMeta;
 
 impl<'s> Compiler<'s> {
     pub(super) fn info(&self, t: SimpleTypeId) -> &SInfo {
@@ -79,10 +80,14 @@ impl<'s> Compiler<'s> {
         if let Some(t) = self.simple.get(&decl.key()) {
             return Ok(*t);
         }
-        let info = self.guard(decl, "cyclic simple type definition", |c| {
-            c.simple_info(decl)
-        })?;
+        let (info, meta) = self
+            .guard(decl, "cyclic simple type definition", |c| {
+                c.simple_info(decl)
+            })?;
         let t = self.push_simple(name.map(owned), info);
+        if let Some(meta) = meta {
+            self.b.set_simple_meta(t, meta);
+        }
         self.simple.insert(decl.key(), t);
         Ok(t)
     }
@@ -102,23 +107,42 @@ impl<'s> Compiler<'s> {
             .transpose()
     }
 
-    fn simple_info(&mut self, decl: Decl<'s>) -> Result<SInfo> {
+    fn simple_info(
+        &mut self,
+        decl: Decl<'s>,
+    ) -> Result<(SInfo, Option<SimpleMeta>)> {
         if let Some(l) = decl.child(&["list"]) {
             let item = self
                 .simple_ref(l, "itemType")?
                 .ok_or_else(|| schema_err("xs:list without an item type"))?;
-            return Ok(SInfo {
-                prim: Prim::None,
-                rep: Representation::List(item),
-                ..plain_string()
-            });
+            return Ok((
+                SInfo {
+                    prim: Prim::None,
+                    rep: Representation::List(item),
+                    ..plain_string()
+                },
+                None,
+            ));
         }
-        if decl.child(&["union"]).is_some() {
-            return Ok(SInfo {
-                prim: Prim::None,
-                union: true,
-                ..plain_string()
+        if let Some(u) = decl.child(&["union"]) {
+            let mut members = Vec::new();
+            if let Some(list) = u.attr("memberTypes") {
+                for tok in list.split_ascii_whitespace() {
+                    let qname = u.resolve_qname(tok)?;
+                    members.push(self.simple_named(&qname)?);
+                }
+            }
+            for child in u.xs().filter(|c| c.local == "simpleType") {
+                members.push(self.simple_type(child, None)?);
+            }
+            let meta = (!members.is_empty()).then_some(SimpleMeta {
+                union_members: members,
+                ..SimpleMeta::default()
             });
+            return Ok((
+                SInfo { prim: Prim::None, union: true, ..plain_string() },
+                meta,
+            ));
         }
         let r = decl.child(&["restriction"]).ok_or_else(|| {
             schema_err("xs:simpleType without restriction, list or union")
@@ -126,7 +150,80 @@ impl<'s> Compiler<'s> {
         let base = self
             .simple_ref(r, "base")?
             .ok_or_else(|| schema_err("xs:restriction without a base"))?;
-        Ok(self.restrict(base, r))
+        let info = self.restrict(base, r);
+        let meta = self.restrict_meta(base, r);
+        Ok((info, Some(meta)))
+    }
+
+    fn restrict_meta(&self, base: SimpleTypeId, r: Decl<'_>) -> SimpleMeta {
+        let mut meta = self.b.simple_meta(base).cloned().unwrap_or_default();
+        meta.base = Some(base);
+        let usize_facet = |name: &str| {
+            r.child(&[name])?
+                .attr("value")?
+                .trim()
+                .parse::<usize>()
+                .ok()
+        };
+        let i128_facet = |name: &str| {
+            r.child(&[name])?
+                .attr("value")?
+                .trim()
+                .trim_start_matches('+')
+                .parse::<i128>()
+                .ok()
+        };
+        let f64_facet = |name: &str| {
+            r.child(&[name])?
+                .attr("value")?
+                .trim()
+                .parse::<f64>()
+                .ok()
+        };
+        if let Some(v) = usize_facet("length") {
+            meta.length = Some(v);
+        }
+        if let Some(v) = usize_facet("minLength") {
+            meta.min_length = Some(meta.min_length.map_or(v, |p| p.max(v)));
+        }
+        if let Some(v) = usize_facet("maxLength") {
+            meta.max_length = Some(meta.max_length.map_or(v, |p| p.min(v)));
+        }
+        if let Some(v) = i128_facet("minInclusive") {
+            meta.min_int = Some(meta.min_int.map_or(v, |p| p.max(v)));
+        }
+        if let Some(v) = i128_facet("minExclusive") {
+            let v = v.saturating_add(1);
+            meta.min_int = Some(meta.min_int.map_or(v, |p| p.max(v)));
+        }
+        if let Some(v) = i128_facet("maxInclusive") {
+            meta.max_int = Some(meta.max_int.map_or(v, |p| p.min(v)));
+        }
+        if let Some(v) = i128_facet("maxExclusive") {
+            let v = v.saturating_sub(1);
+            meta.max_int = Some(meta.max_int.map_or(v, |p| p.min(v)));
+        }
+        if let Some(v) = f64_facet("minInclusive") {
+            meta.min_inclusive =
+                Some(meta.min_inclusive.map_or(v, |p| p.max(v)));
+        }
+        if let Some(v) = f64_facet("maxInclusive") {
+            meta.max_inclusive =
+                Some(meta.max_inclusive.map_or(v, |p| p.min(v)));
+        }
+        if let Some(v) = f64_facet("minExclusive") {
+            meta.min_exclusive =
+                Some(meta.min_exclusive.map_or(v, |p| p.max(v)));
+        }
+        if let Some(v) = f64_facet("maxExclusive") {
+            meta.max_exclusive =
+                Some(meta.max_exclusive.map_or(v, |p| p.min(v)));
+        }
+        let values: Vec<Box<str>> = facet_values(r, "enumeration");
+        if !values.is_empty() {
+            meta.enumerations = values;
+        }
+        meta
     }
 
     /// `base` with the facets of a restriction node.

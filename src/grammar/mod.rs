@@ -511,6 +511,93 @@ impl GrammarSet {
         self.schema.as_ref()?.simple_named(uri, local)
     }
 
+    /// The name of a simple type, if it is a named type.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="code"><xs:restriction base="xs:int"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// let st = set.simple_type_id("", "code").unwrap();
+    /// assert_eq!(set.simple_name(st).unwrap().as_name().local_name(), "code");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn simple_name(&self, ty: informed::SimpleTypeId) -> Option<&OwnedName> {
+        self.schema.as_ref()?.simple_name(ty)
+    }
+
+    /// The base simple type of a restricted simple type, if recorded.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="code"><xs:restriction base="xs:int"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// let st = set.simple_type_id("", "code").unwrap();
+    /// let base = set.simple_base(st).unwrap();
+    /// assert_eq!(set.simple_name(base).unwrap().as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn simple_base(
+        &self,
+        ty: informed::SimpleTypeId,
+    ) -> Option<informed::SimpleTypeId> {
+        self.schema.as_ref()?.simple_meta(ty)?.base
+    }
+
+    /// The item type of a list simple type, if `ty` is a list.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="nums"><xs:list itemType="xs:int"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// let st = set.simple_type_id("", "nums").unwrap();
+    /// let item = set.simple_list_item(st).unwrap();
+    /// assert_eq!(set.simple_name(item).unwrap().as_name().local_name(), "int");
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn simple_list_item(
+        &self,
+        ty: informed::SimpleTypeId,
+    ) -> Option<informed::SimpleTypeId> {
+        let s = self.schema.as_ref()?;
+        match s.simple.get(ty.0 as usize)? {
+            informed::Representation::List(item) => Some(*item),
+            _ => None,
+        }
+    }
+
+    /// The member types of a union simple type, or empty if `ty` is not
+    /// a union with recorded members.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="u"><xs:union memberTypes="xs:int xs:date"/></xs:simpleType>
+    /// </xs:schema>"#)?;
+    /// let st = set.simple_type_id("", "u").unwrap();
+    /// assert_eq!(set.simple_union_members(st).len(), 2);
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn simple_union_members(
+        &self,
+        ty: informed::SimpleTypeId,
+    ) -> &[informed::SimpleTypeId] {
+        self.schema
+            .as_ref()
+            .and_then(|s| s.simple_meta(ty))
+            .map_or(&[], |m| m.union_members.as_slice())
+    }
+
     /// Validates `text` against simple type `ty` and returns its typed
     /// [`OwnedValue`](crate::OwnedValue).
     ///
@@ -541,12 +628,7 @@ impl GrammarSet {
                 "not a schema-informed grammar set",
             )
         })?;
-        let prepared = crate::engine::prepare(
-            Some(s),
-            crate::engine::Slot::Typed(ty),
-            &crate::Value::Str(text),
-        )?;
-        Ok(prepared.into_value(s, ty))
+        crate::validate::check_simple_facets(s, ty, text)
     }
     ///
     /// ```

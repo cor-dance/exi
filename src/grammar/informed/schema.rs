@@ -57,10 +57,29 @@ pub(crate) struct ElemDef {
     pub nillable: bool,
 }
 
+/// Validation-only metadata for a simple type (not used by the EXI wire
+/// codec).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SimpleMeta {
+    pub base: Option<SimpleTypeId>,
+    pub union_members: Vec<SimpleTypeId>,
+    pub length: Option<usize>,
+    pub min_length: Option<usize>,
+    pub max_length: Option<usize>,
+    pub min_int: Option<i128>,
+    pub max_int: Option<i128>,
+    pub min_inclusive: Option<f64>,
+    pub max_inclusive: Option<f64>,
+    pub min_exclusive: Option<f64>,
+    pub max_exclusive: Option<f64>,
+    pub enumerations: Vec<Box<str>>,
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct Schema {
     pub simple: Vec<Representation>,
     pub simple_names: Vec<Option<OwnedName>>,
+    pub simple_meta: Vec<Option<Box<SimpleMeta>>>,
     pub types: Vec<TypeDef>,
     pub elements: Vec<ElemDef>,
     /// Global declarations, sorted by local name then URI.
@@ -88,6 +107,9 @@ impl Schema {
     }
     pub fn simple_name(&self, t: SimpleTypeId) -> Option<&OwnedName> {
         self.simple_names.get(t.0 as usize).and_then(Option::as_ref)
+    }
+    pub fn simple_meta(&self, t: SimpleTypeId) -> Option<&SimpleMeta> {
+        self.simple_meta.get(t.0 as usize).and_then(Option::as_deref)
     }
     pub fn simple_named(
         &self,

@@ -221,6 +221,8 @@ fn decl_attr<'a>(c: &mut Cur<'a>, name: &str) -> Result<Option<&'a str>> {
 fn encoding_named(name: &str) -> Option<Enc> {
     let known = [
         ("utf-8", Enc::Utf8),
+        ("us-ascii", Enc::Utf8),
+        ("ascii", Enc::Utf8),
         ("utf-16", Enc::Utf16Le),
         ("iso-8859-1", Enc::Latin1),
         ("latin1", Enc::Latin1),

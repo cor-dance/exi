@@ -133,6 +133,150 @@ pub struct ValidationResult {
     pub attribute_types: Vec<(crate::dom::NodeId, OwnedName)>,
 }
 
+/// Validates `text` against simple type `ty`, checking union members,
+/// list item types, and recorded restriction facets.
+pub(crate) fn check_simple_facets(
+    schema: &Schema,
+    ty: SimpleTypeId,
+    text: &str,
+) -> Result<OwnedValue> {
+    check_simple_facets_depth(schema, ty, text, 0)
+}
+
+fn check_simple_facets_depth(
+    schema: &Schema,
+    ty: SimpleTypeId,
+    text: &str,
+    depth: usize,
+) -> Result<OwnedValue> {
+    if depth > 32 {
+        return Err(invalid("simple type nesting limit exceeded"));
+    }
+    let meta = schema.simple_meta(ty);
+    if let Some(meta) = meta {
+        if !meta.union_members.is_empty() {
+            for &member in &meta.union_members {
+                if let Ok(val) =
+                    check_simple_facets_depth(schema, member, text, depth + 1)
+                {
+                    if !meta.enumerations.is_empty()
+                        && !meta
+                            .enumerations
+                            .iter()
+                            .any(|e| e.as_ref() == text.trim())
+                    {
+                        return Err(invalid("value not in enumeration"));
+                    }
+                    return Ok(val);
+                }
+            }
+            return Err(invalid("value does not match any union member"));
+        }
+    }
+    if let crate::grammar::informed::Representation::List(item) =
+        schema.rep(ty)
+    {
+        let mut items = Vec::new();
+        for word in text.split_ascii_whitespace() {
+            items.push(check_simple_facets_depth(
+                schema,
+                *item,
+                word,
+                depth + 1,
+            )?);
+        }
+        if let Some(meta) = meta {
+            let n = items.len();
+            if meta.length.is_some_and(|l| n != l)
+                || meta.min_length.is_some_and(|l| n < l)
+                || meta.max_length.is_some_and(|l| n > l)
+            {
+                return Err(invalid("list length out of bounds"));
+            }
+            if !meta.enumerations.is_empty() {
+                let norm: String = text
+                    .split_ascii_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if !meta.enumerations.iter().any(|e| {
+                    let en: String = e
+                        .split_ascii_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    en == norm
+                }) {
+                    return Err(invalid("value not in enumeration"));
+                }
+            }
+        }
+        return Ok(OwnedValue::List(items));
+    }
+    let prepared = engine::prepare(
+        Some(schema),
+        Slot::Typed(ty),
+        &Value::Str(text),
+    )?;
+    let val = prepared.into_value(schema, ty);
+    if let Some(meta) = meta {
+        let len = match &val {
+            OwnedValue::Binary(b, _) => b.len(),
+            _ => text.chars().count(),
+        };
+        if !matches!(
+            val,
+            OwnedValue::Int(_)
+                | OwnedValue::BigInt(_)
+                | OwnedValue::Decimal(_)
+                | OwnedValue::BigDecimal(_)
+                | OwnedValue::Float(_)
+                | OwnedValue::Bool(_)
+                | OwnedValue::BoolDigit(_)
+        ) && (meta.length.is_some_and(|l| len != l)
+            || meta.min_length.is_some_and(|l| len < l)
+            || meta.max_length.is_some_and(|l| len > l))
+        {
+            return Err(invalid("value length out of bounds"));
+        }
+        let int_val = match &val {
+            OwnedValue::Int(i) => Some(*i as i128),
+            OwnedValue::BigInt(s) => s.parse::<i128>().ok(),
+            _ => None,
+        };
+        if let Some(i) = int_val {
+            if meta.min_int.is_some_and(|m| i < m)
+                || meta.max_int.is_some_and(|m| i > m)
+            {
+                return Err(invalid("integer value out of bounds"));
+            }
+        } else if matches!(
+            val,
+            OwnedValue::Decimal(_)
+                | OwnedValue::BigDecimal(_)
+                | OwnedValue::Float(_)
+        ) {
+            if let Ok(f) = text.trim().parse::<f64>() {
+                if !f.is_nan()
+                    && (meta.min_inclusive.is_some_and(|m| f < m)
+                        || meta.max_inclusive.is_some_and(|m| f > m)
+                        || meta.min_exclusive.is_some_and(|m| f <= m)
+                        || meta.max_exclusive.is_some_and(|m| f >= m))
+                {
+                    return Err(invalid("numeric value out of bounds"));
+                }
+            }
+        }
+        if !meta.enumerations.is_empty()
+            && !meta
+                .enumerations
+                .iter()
+                .any(|e| e.as_ref() == text || e.as_ref() == text.trim())
+        {
+            return Err(invalid("value not in enumeration"));
+        }
+    }
+    Ok(val)
+}
+
 /// Validates an event stream against a schema-informed [`Grammars`]
 /// without writing EXI output.
 pub struct Validator<'g> {
@@ -312,6 +456,10 @@ impl<'g> Validator<'g> {
     }
 
     fn check_value(&self, ty: SimpleTypeId, v: &Value<'_>) -> Result<()> {
+        if let Value::Str(text) = v {
+            check_simple_facets(self.schema, ty, text)?;
+            return Ok(());
+        }
         engine::prepare(Some(self.schema), Slot::Typed(ty), v)?;
         Ok(())
     }
@@ -331,11 +479,7 @@ impl<'g> Validator<'g> {
                 }
                 if let Some(ch) = st.iter().find(|p| p.term == Terminal::CH) {
                     if let Some(sty) = ch.ty {
-                        engine::prepare(
-                            Some(self.schema),
-                            Slot::Typed(sty),
-                            &Value::Str(""),
-                        )?;
+                        check_simple_facets(self.schema, sty, "")?;
                     }
                     let next = self.schema.ty(*ty).state(ch.next);
                     if next.iter().any(|p| p.term == Terminal::EE) {
@@ -356,11 +500,7 @@ impl<'g> Validator<'g> {
         let st = self.schema.ty(*ty).state(*state);
         if let Some(ch) = st.iter().find(|p| p.term == Terminal::CH) {
             if let Some(sty) = ch.ty {
-                engine::prepare(
-                    Some(self.schema),
-                    Slot::Typed(sty),
-                    &Value::Str(&text),
-                )?;
+                check_simple_facets(self.schema, sty, &text)?;
             }
             *state = ch.next;
             Ok(())
@@ -704,9 +844,20 @@ impl EventSink for Validator<'_> {
                         self.bindings.truncate(ns_mark);
                         let td = self.schema.ty(ty);
                         let st = td.state(state);
-                        let can_end =
+                        let can_end = if empty {
+                            state >= td.content
+                                || st.iter().any(|p| {
+                                    !matches!(
+                                        p.term,
+                                        Terminal::AT(_)
+                                            | Terminal::AtUri(_)
+                                            | Terminal::AtAny
+                                    )
+                                })
+                        } else {
                             st.iter().any(|p| p.term == Terminal::EE)
-                                || (empty && state < td.content);
+                                || (empty && state < td.content)
+                        };
                         if !can_end {
                             return Err(invalid(
                                 "missing required content or attribute",
