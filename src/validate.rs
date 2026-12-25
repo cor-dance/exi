@@ -143,6 +143,87 @@ pub(crate) fn check_simple_facets(
     check_simple_facets_depth(schema, ty, text, 0)
 }
 
+fn valid_duration(text: &str, local: &str) -> bool {
+    let s = text.trim();
+    let s = s.strip_prefix('-').unwrap_or(s);
+    let Some(rest) = s.strip_prefix('P') else {
+        return false;
+    };
+    let (date, time) = match rest.split_once('T') {
+        Some((d, t)) => {
+            if t.is_empty() {
+                return false;
+            }
+            (d, Some(t))
+        }
+        None => (rest, None),
+    };
+    if local == "dayTimeDuration" && (date.contains('Y') || date.contains('M'))
+    {
+        return false;
+    }
+    if local == "yearMonthDuration" && (date.contains('D') || time.is_some()) {
+        return false;
+    }
+    let mut has_part = false;
+    let check_part =
+        |part: &str, allowed: &[u8], allow_frac: bool| -> Option<bool> {
+            let mut saw = false;
+            let mut i = 0;
+            let bytes = part.as_bytes();
+            let mut last_rank = 0usize;
+            while i < bytes.len() {
+                let start = i;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i == start {
+                    return None;
+                }
+                let mut frac = false;
+                if i < bytes.len() && bytes[i] == b'.' {
+                    if !allow_frac {
+                        return None;
+                    }
+                    frac = true;
+                    i += 1;
+                    let fstart = i;
+                    while i < bytes.len() && bytes[i].is_ascii_digit() {
+                        i += 1;
+                    }
+                    if i == fstart {
+                        return None;
+                    }
+                }
+                if i >= bytes.len() {
+                    return None;
+                }
+                let designator = bytes[i];
+                let rank = allowed.iter().position(|&b| b == designator)? + 1;
+                if rank <= last_rank || (frac && designator != b'S') {
+                    return None;
+                }
+                last_rank = rank;
+                i += 1;
+                saw = true;
+            }
+            Some(saw)
+        };
+    if let Some(saw) = check_part(date, b"YMD", false) {
+        has_part |= saw;
+    } else {
+        return false;
+    }
+    if let Some(t) = time {
+        if let Some(saw) = check_part(t, b"HMS", true) {
+            has_part |= saw;
+        } else {
+            return false;
+        }
+    }
+    has_part
+}
+
 fn check_simple_facets_depth(
     schema: &Schema,
     ty: SimpleTypeId,
@@ -217,6 +298,25 @@ fn check_simple_facets_depth(
         &Value::Str(text),
     )?;
     let val = prepared.into_value(schema, ty);
+    let mut cur = Some(ty);
+    for _ in 0..32 {
+        let Some(id) = cur else { break };
+        if let Some(name) = schema.simple_name(id) {
+            let n = name.as_name();
+            if n.uri() == "http://www.w3.org/2001/XMLSchema"
+                && matches!(
+                    n.local_name(),
+                    "duration" | "dayTimeDuration" | "yearMonthDuration"
+                )
+            {
+                if !valid_duration(text, n.local_name()) {
+                    return Err(invalid("invalid duration"));
+                }
+                break;
+            }
+        }
+        cur = schema.simple_meta(id).and_then(|m| m.base);
+    }
     if let Some(meta) = meta {
         let len = match &val {
             OwnedValue::Binary(b, _) => b.len(),
