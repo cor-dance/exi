@@ -388,6 +388,14 @@ impl<S: Sink> EventSink for JsonWriter<S> {
                     "unexpected characters in EXI4JSON stream",
                 )),
             },
+            #[cfg(feature = "profile")]
+            Event::Attribute(name, Value::QName(q))
+                if name.is("http://www.w3.org/2001/XMLSchema-instance", "type")
+                    && q.is("http://www.w3.org/2001/XMLSchema", "anyType") =>
+            {
+                // EXI Profile §3.1 / Appendix F.2: strip synthetic xsi:type="xsd:anyType".
+                Ok(())
+            }
             _ => Err(Error::new(
                 ErrorKind::Grammar,
                 "unsupported event in EXI4JSON stream",

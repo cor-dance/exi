@@ -62,6 +62,16 @@ impl<'g> State<'g> {
         code: EventCode,
         ty: Option<TypeId>,
     ) -> Result<()> {
+        #[cfg(feature = "profile")]
+        if let Some(f) = self.stack.last() {
+            if matches!(f.kind, FrameKind::CappedBuiltin { .. }) {
+                let name = f.name;
+                self.capped_seen.insert(name, ());
+            } else if matches!(f.kind, FrameKind::Builtin { .. }) {
+                self.on_at(term, code, XSI_TYPE)?;
+            }
+        }
+        #[cfg(not(feature = "profile"))]
         if matches!(
             self.stack.last().map(|f| f.kind),
             Some(FrameKind::Builtin { .. })

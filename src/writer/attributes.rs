@@ -148,6 +148,22 @@ impl<S: Sink> Writer<'_, S> {
                 _ => {}
             }
         }
+        #[cfg(feature = "profile")]
+        if self.st.is_capped_builtin() && n.is(XSI_NS, "type") {
+            let code = self
+                .find_added(Terminal::AtAny, 2)?
+                .ok_or_else(|| err(ErrorKind::Internal, "no AT(*) production"))?;
+            let (slot, prepared, ty) =
+                self.prepare_attr(Terminal::AtAny, code.code, n, v)?;
+            return self.write_attr_as(
+                Terminal::AtAny,
+                code,
+                slot,
+                prepared,
+                ty,
+                n,
+            );
+        }
         let (t, code) =
             self.match_name(n.uri(), n.local_name(), false)?.ok_or_else(
                 || unencodable("no production for this attribute here"),
@@ -406,6 +422,18 @@ impl<S: Sink> Writer<'_, S> {
         p.attrs.sort_by(|(a, _), (b, _)| {
             attr_order(a.as_name(), sort_names).cmp(&attr_order(b.as_name(), sort_names))
         });
+        #[cfg(feature = "profile")]
+        if self.st.is_capped_builtin()
+            && !p.attrs.iter().any(|(an, _)| an.as_name().is(XSI_NS, "type"))
+        {
+            self.write_attr(
+                Name::new(XSI_NS, "type"),
+                &Value::QName(Name::new(
+                    "http://www.w3.org/2001/XMLSchema",
+                    "anyType",
+                )),
+            )?;
+        }
         for (n, v) in &p.attrs {
             self.write_attr(n.as_name(), &v.as_value())?;
         }

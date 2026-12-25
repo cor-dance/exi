@@ -18,7 +18,7 @@
 //!
 //! | Included | Later |
 //! |---|---|
-//! | Header and options documents | EXI Profile parameters; datatype representation maps and user meta-data in the options document |
+//! | Header and options documents | datatype representation maps and user meta-data in the options document |
 //! | Bit-packed (`bit-packed`) and byte-aligned bodies | |
 //! | Pre-compression and DEFLATE compression (`compression`, through flate2) | |
 //! | Schema-less streams, built-in grammars that learn | |
@@ -158,6 +158,8 @@ pub mod writer;
 
 pub use header::Header;
 pub use options::{Coding, Options, OptionsBuilder, Preserve, SchemaId};
+#[cfg(feature = "profile")]
+pub use options::ExiProfile;
 pub use reader::{Reader, ReaderConfig, Sequence};
 pub use writer::{DeviationKind, Deviations, DynWriter, Writer, WriterConfig};
 

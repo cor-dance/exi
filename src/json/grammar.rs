@@ -105,5 +105,24 @@ pub(crate) fn build() -> GrammarSet {
         b.global(e);
     }
 
+    #[cfg(feature = "profile")]
+    {
+        // EXI Profile §3.1 uses xsd:anyType to cap unknown elements (e.g. map keys).
+        let xsd_str = b.simple_type(
+            Some(OwnedName::new("http://www.w3.org/2001/XMLSchema", "string")),
+            Representation::String { charset: None },
+        );
+        let any_ty = b.complex_type(
+            Some(OwnedName::new("http://www.w3.org/2001/XMLSchema", "anyType")),
+            vec![vec![
+                Prod::AtAny { next: 0 },
+                Prod::SeAny { next: 0 },
+                Prod::EE,
+                Prod::Ch { ty: xsd_str, next: 0 },
+            ]],
+        );
+        b.castable(any_ty);
+    }
+
     b.build().expect("EXI4JSON grammar is valid")
 }

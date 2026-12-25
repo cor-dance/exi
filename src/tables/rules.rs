@@ -32,6 +32,10 @@ impl ValueRules {
     pub const fn max_length(self, n: Option<u32>) -> Self {
         ValueRules { max_length: n, ..self }
     }
+    /// `localValuePartitions` (EXI Profile §4).
+    pub const fn local_partitions(self, on: bool) -> Self {
+        ValueRules { local_partitions: on, ..self }
+    }
     pub const fn get_local_partitions(&self) -> bool {
         self.local_partitions
     }

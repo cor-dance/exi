@@ -73,6 +73,8 @@ bit-packed = []
 compression = ["std", "dep:flate2"]
 # W3C EXI for JSON (EXI4JSON, https://www.w3.org/TR/exi-for-json/).
 json = []
+# W3C EXI Profile for limiting dynamic memory usage (https://www.w3.org/TR/exi-profile/).
+profile = []
 
 [[bin]]
 # The command-line tool. Commands that need xsd or dom say so when those are off.

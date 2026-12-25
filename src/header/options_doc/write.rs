@@ -26,7 +26,16 @@ pub(in crate::header) fn write<E: Encoder>(
 ) -> Result<()> {
     let byte_or_pre =
         matches!(o.coding(), Coding::ByteAligned | Coding::PreCompression);
+    #[cfg(feature = "profile")]
+    let profile = o
+        .profile()
+        .filter(|p| *p != crate::options::ExiProfile::unbounded());
+    #[cfg(feature = "profile")]
+    let has_profile = profile.is_some();
+    #[cfg(not(feature = "profile"))]
+    let has_profile = false;
     let uncommon = byte_or_pre
+        || has_profile
         || o.self_contained()
         || o.value_max_length().is_some()
         || o.value_partition_capacity().is_some();
@@ -57,6 +66,34 @@ pub(in crate::header) fn write<E: Encoder>(
             let unc_n = [7u32, 5, 4, 3, 2, 2];
             let unc_ee = [6u32, 4, 3, 2, 1, 1];
             let mut u = 0usize;
+            #[cfg(feature = "profile")]
+            if let Some(p) = profile {
+                // EXI Profile §5: <exi:p xsi:type="xsd:decimal"> in Unc0 SE(*).
+                code(e, 5, 7)?; // Unc0: SE(*) (stays in Unc0)
+                code(e, 5, 8)?; // exi URI hit (4 + 1 = 5 in 3 bits)
+                write_uint(e, S, 2)?; // local-name miss: len("p") + 1
+                write_chars(e, S, "p")?;
+                code(e, 1, 4)?; // built-in StartTagContent: AT(*) = 0.1
+                code(e, 3, 8)?; // xsi URI hit (2 + 1 = 3 in 3 bits)
+                write_uint(e, S, 0)?; // local-name hit
+                e.nbit(S, 1, 1)?; // xsi:type index 1
+                code(e, 4, 8)?; // xsd URI hit (3 + 1 = 4 in 3 bits)
+                write_uint(e, S, 0)?; // local-name hit
+                e.nbit(S, 19, 6)?; // xsd:decimal index 19
+                // Sign: 0 (positive) = localValuePartitions off; 1 (negative) = on.
+                e.nbit(S, u32::from(p.local_value_partitions), 1)?;
+                write_uint(
+                    e,
+                    S,
+                    p.max_builtin_grammars.map_or(0, |n| n as u64 + 1),
+                )?;
+                write_uint(
+                    e,
+                    S,
+                    p.max_builtin_productions.map_or(0, |n| n as u64 + 1),
+                )?;
+                // EE of exi:p in xsd:decimal simpleContent is 0 bits.
+            }
             let go = |e: &mut E, target: usize, u: &mut usize| -> Result<()> {
                 // In Unc0, SE(alignment) is 0; in Unc_k the SE leading
                 // to Unc_t is t - k - 1.

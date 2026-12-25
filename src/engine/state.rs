@@ -26,6 +26,10 @@ use crate::{ErrorKind, Limits, NameId, Options, Preserve, Result};
 pub(crate) enum FrameKind {
     /// `content` false: StartTagContent; true: ElementContent.
     Builtin { grammar: usize, content: bool },
+    /// EXI Profile §3.1: capped element before `AT(xsi:type)` switches
+    /// it to a schema-informed grammar (usually `xsd:anyType`).
+    #[cfg(feature = "profile")]
+    CappedBuiltin { learned_xsi: bool },
     /// State `state` of type `ty`. `tag`: in the start tag, which ends
     /// at the first event that is not an attribute. `fresh`: in the
     /// first start tag (state 0, entered by SE or non-strict xsi:type
@@ -100,6 +104,19 @@ pub(crate) struct State<'g> {
     /// The grammar state outside each open self-contained element,
     /// innermost last.
     pub(super) saved: Vec<Saved>,
+    #[cfg(feature = "profile")]
+    pub(super) max_builtin_grammars: Option<u32>,
+    #[cfg(feature = "profile")]
+    pub(super) max_builtin_productions: Option<u32>,
+    #[cfg(feature = "profile")]
+    pub(super) builtin_productions: u32,
+    #[cfg(feature = "profile")]
+    pub(super) capped_seen: Map<NameId, ()>,
+    #[cfg(feature = "profile")]
+    pub(super) capped_tables: Option<(
+        crate::grammar::builtin::CodeTable,
+        crate::grammar::builtin::CodeTable,
+    )>,
 }
 
 /// What a self-contained element moves aside: everything learned, and
@@ -146,6 +163,39 @@ impl<'g> State<'g> {
             elems: Builtins::default(),
             stack: Vec::new(),
             saved: Vec::new(),
+            #[cfg(feature = "profile")]
+            max_builtin_grammars: opts
+                .profile()
+                .and_then(|p| p.max_builtin_grammars),
+            #[cfg(feature = "profile")]
+            max_builtin_productions: opts
+                .profile()
+                .and_then(|p| p.max_builtin_productions),
+            #[cfg(feature = "profile")]
+            builtin_productions: 0,
+            #[cfg(feature = "profile")]
+            capped_seen: Map::default(),
+            #[cfg(feature = "profile")]
+            capped_tables: opts
+                .profile()
+                .filter(|p| {
+                    p.max_builtin_grammars.is_some()
+                        || p.max_builtin_productions.is_some()
+                })
+                .map(|_| {
+                    let g0 = crate::grammar::builtin::ElementGrammar::new(keep);
+                    let t0 = g0.start_tag().clone();
+                    let mut g1 = g0;
+                    let mut b = 1u64;
+                    let _ = g1.learn_start_tag(
+                        crate::grammar::builtin::Learn::XsiType(
+                            super::XSI_TYPE,
+                        ),
+                        &mut b,
+                    );
+                    let t1 = g1.start_tag().clone();
+                    (t0, t1)
+                }),
             opts,
         }
     }
@@ -232,5 +282,22 @@ impl<'g> State<'g> {
 
     pub fn on_ed(&mut self) {
         self.top = Top::Done;
+    }
+
+    #[cfg(feature = "profile")]
+    pub(crate) fn is_capped_builtin(&self) -> bool {
+        matches!(
+            self.stack.last().map(|f| f.kind),
+            Some(FrameKind::CappedBuiltin { .. })
+        )
+    }
+
+    #[cfg(feature = "profile")]
+    pub(super) fn should_cap_new_builtin(&self) -> bool {
+        self.max_builtin_grammars
+            .is_some_and(|max| self.elems.grammars.len() as u32 >= max)
+            || self
+                .max_builtin_productions
+                .is_some_and(|max| self.builtin_productions >= max)
     }
 }

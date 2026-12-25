@@ -285,6 +285,14 @@ impl<'g> State<'g> {
                     g.start_tag()
                 }))
             }
+            #[cfg(feature = "profile")]
+            FrameKind::CappedBuiltin { learned_xsi } => {
+                let (t0, t1) = self
+                    .capped_tables
+                    .as_ref()
+                    .expect("capped tables initialized when capped");
+                Ok(Table::Borrowed(if learned_xsi { t1 } else { t0 }))
+            }
             FrameKind::Informed { ty, state, tag, fresh, empty, nillable } => {
                 let td = self.schema()?.ty(ty);
                 let key = crate::grammar::TableKey {

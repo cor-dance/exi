@@ -102,6 +102,13 @@ pub(in crate::header) fn read(
                                         ));
                                     }
                                     5 => {
+                                        #[cfg(feature = "profile")]
+                                        {
+                                            b = read_profile(d, limits, b)?;
+                                            u = 0;
+                                            continue;
+                                        }
+                                        #[cfg(not(feature = "profile"))]
                                         return Err(unsupported(
                                             "user meta-data in the options",
                                         ));
@@ -209,4 +216,47 @@ fn read_schema_string(
     } else {
         SchemaId::Id(s.into())
     })
+}
+
+#[cfg(feature = "profile")]
+fn read_profile(
+    d: &mut BitDecoder<'_>,
+    limits: &Limits,
+    b: crate::OptionsBuilder,
+) -> Result<crate::OptionsBuilder> {
+    // Only <exi:p xsi:type="xsd:decimal"> (EXI Profile §5) is supported.
+    let uri = d.nbit(S, 3)?;
+    if uri != 5 {
+        return Err(unsupported("user meta-data in the options"));
+    }
+    let lv = read_uint(d, S, limits.get_max_integer_octets())?;
+    if lv != 2 {
+        return Err(unsupported("user meta-data in the options"));
+    }
+    let mut local = alloc::string::String::new();
+    read_chars(d, S, 1, &mut local)?;
+    if local != "p" {
+        return Err(unsupported("user meta-data in the options"));
+    }
+    // Built-in StartTagContent: AT(*) = 0.1 (2 bits).
+    if choice(d, 4)? != 1 {
+        return Err(header_err("exi:p must start with xsi:type=\"xsd:decimal\""));
+    }
+    // Attribute QName must be xsi:type (URI hit 3, local hit 1).
+    if d.nbit(S, 3)? != 3 || read_uint(d, S, limits.get_max_integer_octets())? != 0 || d.nbit(S, 1)? != 1 {
+        return Err(header_err("exi:p attribute must be xsi:type"));
+    }
+    // Type QName must be xsd:decimal (URI hit 4, local hit 19).
+    if d.nbit(S, 3)? != 4 || read_uint(d, S, limits.get_max_integer_octets())? != 0 || d.nbit(S, 6)? != 19 {
+        return Err(header_err("exi:p xsi:type must be xsd:decimal"));
+    }
+    let sign = d.nbit(S, 1)?;
+    let integral = read_u32(d, limits)?;
+    let revfrac = read_u32(d, limits)?;
+    let p = crate::options::ExiProfile {
+        local_value_partitions: sign != 0,
+        max_builtin_grammars: (integral != 0).then(|| integral - 1),
+        max_builtin_productions: (revfrac != 0).then(|| revfrac - 1),
+    };
+    Ok(b.profile(p))
 }

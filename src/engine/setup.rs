@@ -62,6 +62,18 @@ pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
         }
         _ => {}
     }
+    #[cfg(feature = "profile")]
+    if let Some(p) = opts.profile() {
+        if (p.max_builtin_grammars.is_some()
+            || p.max_builtin_productions.is_some())
+            && informed.is_none()
+        {
+            return Err(err(
+                ErrorKind::Schema,
+                "EXI Profile grammar capping requires schema-informed grammars",
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -96,9 +108,13 @@ pub(crate) fn new_session<'g>(
         &Limits,
     ) -> SessionTables<'g>,
 ) -> (State<'g>, SessionTables<'g>) {
-    let rules = ValueRules::unbounded()
+    let mut rules = ValueRules::unbounded()
         .capacity(opts.value_partition_capacity())
         .max_length(opts.value_max_length());
+    #[cfg(feature = "profile")]
+    if let Some(p) = opts.profile() {
+        rules = rules.local_partitions(p.local_value_partitions);
+    }
     let tables = make_tables(grammars.initial(), rules, &limits);
     (State::new(opts, grammars, limits), tables)
 }
