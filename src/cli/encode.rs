@@ -25,6 +25,9 @@ pub(crate) fn encode(a: &Args) -> Res<()> {
     if a.html || a.xhtml5 {
         return encode_html(a);
     }
+    if a.json {
+        return encode_json(a);
+    }
     let set = if a.schemas.is_empty() {
         GrammarSet::schemaless()
     } else {
@@ -71,4 +74,33 @@ pub(crate) fn encode(a: &Args) -> Res<()> {
     }
     w.into_sink().0.flush()?;
     Ok(())
+}
+
+#[cfg(feature = "json")]
+fn encode_json(a: &Args) -> Res<()> {
+    let mut text = String::new();
+    a.input()?.read_to_string(&mut text)?;
+    let opts = a
+        .options(true)
+        .strict(true)
+        .schema_id(SchemaId::Id(exi::json::SCHEMA_ID.into()))
+        .build()?;
+    let header = if a.bare {
+        Header::Bare { cookie: a.cookie }
+    } else {
+        Header::WithOptions { cookie: a.cookie }
+    };
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let set = exi::json::grammars();
+    let g = set.attach(&strings)?;
+    let mut w =
+        Writer::new(IoSink(a.output()?), a.writer_config(opts, &g, header))?;
+    exi::json::encode_json(&text, &mut w)?;
+    w.into_sink().0.flush()?;
+    Ok(())
+}
+
+#[cfg(not(feature = "json"))]
+fn encode_json(_a: &Args) -> Res<()> {
+    Err(crate::needs("json", "--json"))
 }

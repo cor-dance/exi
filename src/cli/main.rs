@@ -90,6 +90,8 @@ and says so when the header has them.
                        header names the profile, unless --bare. decode: for bare
                        headers; a header that names the profile needs no flag.
                                                                    (feature xhtml5)
+      --json           encode: the input is JSON text (W3C EXI for JSON).
+                       decode: write JSON text.                    (feature json)
 
 The default body is byte-aligned: ready for zstd, xz or gzip, which do better on it
 than on bit-packed EXI or on the XML text. `-c pre` groups values by name first, which

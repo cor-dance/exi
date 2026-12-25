@@ -51,10 +51,20 @@ pub(crate) fn decode(a: &Args) -> Res<()> {
         Some(SchemaId::Id(id)) => Some(id.to_string()),
         _ => None,
     };
-    let profile = profile_version(named.as_deref(), a)?;
+    let is_json = a.json || named.as_deref() == Some("exi4json");
+    let profile = if is_json { None } else { profile_version(named.as_deref(), a)? };
     let owned;
     let set: &GrammarSet = match profile {
         Some(v) => profile_grammars(v)?,
+        None if is_json => {
+            #[cfg(feature = "json")]
+            {
+                owned = exi::json::grammars();
+                &owned
+            }
+            #[cfg(not(feature = "json"))]
+            return Err(crate::needs("json", "--json"));
+        }
         None => {
             owned = decode_grammars(&header, a)?;
             &owned
@@ -75,6 +85,16 @@ pub(crate) fn decode(a: &Args) -> Res<()> {
     } else {
         let opts = match profile {
             Some(v) => a.recoded(profile_options(v)?)?,
+            None if is_json => {
+                #[cfg(feature = "json")]
+                {
+                    let mut b = a.options(true).strict(true);
+                    b = b.schema_id(SchemaId::Id(exi::json::SCHEMA_ID.into()));
+                    b.build()?
+                }
+                #[cfg(not(feature = "json"))]
+                return Err(crate::needs("json", "--json"));
+            }
             None => assumed(a, !a.schemas.is_empty())?,
         };
         fragment = opts.fragment();
@@ -84,6 +104,13 @@ pub(crate) fn decode(a: &Args) -> Res<()> {
     let html = a.html;
     let mut w = if html {
         html_writer(a)?
+    } else if is_json {
+        #[cfg(feature = "json")]
+        {
+            Out::Json(exi::json::JsonWriter::new(IoSink(a.output()?)))
+        }
+        #[cfg(not(feature = "json"))]
+        return Err(crate::needs("json", "--json"));
     } else {
         // With prefixes in the stream, write the document's own
         // declarations and prefixes.
@@ -132,11 +159,13 @@ pub(crate) fn decode(a: &Args) -> Res<()> {
 
 pub(crate) type OutSink = IoSink<Box<dyn Write>>;
 
-/// Where decoded events go: XML text, or HTML text.
+/// Where decoded events go: XML text, HTML text, or JSON text.
 pub(crate) enum Out {
     Xml(XmlWriter<OutSink>),
     #[cfg(feature = "html")]
     Html(exi::html::HtmlWriter<OutSink>),
+    #[cfg(feature = "json")]
+    Json(exi::json::JsonWriter<OutSink>),
 }
 
 impl exi::EventSink for Out {
@@ -145,6 +174,8 @@ impl exi::EventSink for Out {
             Out::Xml(w) => w.event(e),
             #[cfg(feature = "html")]
             Out::Html(w) => w.event(e),
+            #[cfg(feature = "json")]
+            Out::Json(w) => w.event(e),
         }
     }
 }
@@ -155,6 +186,8 @@ impl Out {
             Out::Xml(w) => w.into_sink().0.flush()?,
             #[cfg(feature = "html")]
             Out::Html(w) => w.into_sink().0.flush()?,
+            #[cfg(feature = "json")]
+            Out::Json(w) => w.into_sink().0.flush()?,
         }
         Ok(())
     }

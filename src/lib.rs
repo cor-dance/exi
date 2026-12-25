@@ -83,6 +83,7 @@
 //! | `xsd` | XSD documents to grammars (feature `xsd`) |
 //! | `dom` | layer 2: the document tree, after libxml2's, and schemas learned from example documents (feature `dom`) |
 //! | `html` | HTML pages as EXI events and back (features `html`, `html5ever`, `xhtml5`) |
+//! | `json` | W3C EXI for JSON (EXI4JSON) streams in and out (feature `json`) |
 //! | `capi` | the C ABI (feature `capi`) |
 //!
 //! # A round trip
@@ -169,6 +170,8 @@ pub(crate) mod tables;
 // Text formats and schema compilation.
 #[cfg(feature = "html")]
 pub mod html;
+#[cfg(feature = "json")]
+pub mod json;
 #[cfg(feature = "xml")]
 pub mod xml;
 #[cfg(feature = "xsd")]

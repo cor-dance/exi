@@ -26,6 +26,7 @@ pub(crate) struct Args {
     pub(crate) non_strict: bool,
     pub(crate) html: bool,
     pub(crate) xhtml5: bool,
+    pub(crate) json: bool,
     pub(crate) top: Option<usize>,
     pub(crate) cookie: bool,
     pub(crate) coding: Option<Coding>,
@@ -63,6 +64,7 @@ impl Args {
                 "--non-strict" => a.non_strict = true,
                 "--html" => a.html = true,
                 "--xhtml5" => a.xhtml5 = true,
+                "--json" => a.json = true,
                 "--top" => {
                     a.top = Some(
                         value(x)?

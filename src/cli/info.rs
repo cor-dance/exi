@@ -106,6 +106,11 @@ pub(crate) fn features() {
             cfg!(feature = "xhtml5"),
             "the XHTML5 profile: --xhtml5, xhtml5 report|suggest",
         ),
+        (
+            "json",
+            cfg!(feature = "json"),
+            "EXI for JSON (EXI4JSON): --json",
+        ),
         ("capi", cfg!(feature = "capi"), "the C ABI (libexi.so)"),
     ];
     for (name, on, what) in f {

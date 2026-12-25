@@ -1,0 +1,15 @@
+{
+  "map": 1,
+  "array": 2,
+  "string": 3,
+  "number": 4,
+  "boolean": 5,
+  "null": 6,
+  "other": 7,
+  "a_b": "underscore",
+  "_x": "leading_underscore",
+  "1key": "leading_digit",
+  "a:b": "colon",
+  "$id": "dollar",
+  "@type": "at"
+}
