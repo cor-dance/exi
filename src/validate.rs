@@ -631,11 +631,14 @@ impl<'g> Validator<'g> {
         self.stack.push(frame);
         self.validate_attrs(&tag)?;
         if let Some(Frame::Informed { ty, .. }) = self.stack.last() {
-            self.last_element_type = self
-                .schema
-                .types
-                .get(ty.0 as usize)
-                .and_then(|t| t.name.clone());
+            let td = self.schema.ty(*ty);
+            self.last_element_type = td.name.clone().or_else(|| {
+                td.state(td.content)
+                    .iter()
+                    .find(|p| p.term == Terminal::CH)
+                    .and_then(|p| p.ty)
+                    .and_then(|st| self.schema.simple_name(st).cloned())
+            });
         }
         Ok(())
     }

@@ -486,6 +486,34 @@ impl GrammarSet {
         false
     }
 
+    /// Whether any other global element substitutes for
+    /// `(head_uri, head_local)`.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:element name="head" type="xs:string"/>
+    ///   <xs:element name="sub" type="xs:string" substitutionGroup="head"/>
+    ///   <xs:element name="leaf" type="xs:string"/>
+    /// </xs:schema>"#)?;
+    /// assert!(set.has_substitutes("", "head"));
+    /// assert!(!set.has_substitutes("", "sub"));
+    /// assert!(!set.has_substitutes("", "leaf"));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn has_substitutes(&self, head_uri: &str, head_local: &str) -> bool {
+        let Some(s) = self.schema.as_ref() else { return false };
+        let Some(hid) = self.name_id(head_uri, head_local) else {
+            return false;
+        };
+        let Some(head) = s.global_named(hid) else {
+            return false;
+        };
+        s.substitutions.iter().any(|&(m, h)| h == head && m != head)
+    }
+
     /// The global element declaration named `(uri, local)`, if any.
     ///
     /// ```
