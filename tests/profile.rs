@@ -257,3 +257,129 @@ fn exi4json_with_restrictive_profile() {
     let out = exi::json::from_exi_with(&exi, Some(opts)).unwrap();
     assert_eq!(out, json);
 }
+
+/// Small documents of repeating elements, attributes and text.
+#[cfg(all(feature = "xml", any(feature = "exig", feature = "xsd")))]
+fn small_document(seed: &mut u32, depth: u32, out: &mut String) {
+    let mut pick = |n: u32| {
+        *seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        (*seed >> 16) % n
+    };
+    let name = ["a", "b", "c"][pick(3) as usize];
+    let (attrs, children) = (pick(4), pick(5));
+    out.push_str(&format!("<{name}"));
+    if attrs & 1 != 0 {
+        out.push_str(" p=\"1\"");
+    }
+    if attrs & 2 != 0 {
+        out.push_str(" q=\"2\"");
+    }
+    out.push('>');
+    for i in 0..children {
+        if *seed & (1 << 20) == 0 {
+            out.push_str("text");
+        }
+        if depth < 4 {
+            small_document(seed, depth + 1, out);
+        }
+        out.push_str(if i % 2 == 0 { "" } else { "<!--c-->" });
+    }
+    out.push_str(&format!("</{name}>"));
+}
+
+/// Productions past the limit are not stored, but still count in the
+/// event codes (§3.1): a reader with the profile and an EXI 1.0 reader
+/// without it read the same events.
+#[cfg(all(feature = "xml", any(feature = "exig", feature = "xsd")))]
+#[test]
+fn production_limits_keep_event_codes() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::builtin_types().unwrap();
+    let g = set.attach(&strings).unwrap();
+    let mut seed = 1;
+    for round in 0..400 {
+        let mut xml = String::new();
+        small_document(&mut seed, 0, &mut xml);
+        let grammars = [None, Some(1), Some(2)][round % 3];
+        let productions = Some(round as u32 % 13);
+        let options = || {
+            Options::builder()
+                .coding(Coding::ByteAligned)
+                .preserve(exi::Preserve::COMMENTS)
+                .schema_id(SchemaId::BuiltinTypes)
+        };
+        let profile = ExiProfile {
+            max_builtin_grammars: grammars,
+            max_builtin_productions: productions,
+            ..ExiProfile::unbounded()
+        };
+        let limited = options().profile(profile).build().unwrap();
+        let config = WriterConfig::new(limited.clone(), &g).header(Header::Bare { cookie: false });
+        let mut w = Writer::new(Vec::new(), config).unwrap();
+        let mut x: exi::xml::XmlReader =
+            exi::xml::XmlReader::new(exi::xml::XmlConfig::new(), &g);
+        assert_eq!(x.feed(xml.as_bytes()), xml.len());
+        x.end_input();
+        exi::transcode(&mut x, &mut w).unwrap();
+        let bytes = w.into_sink();
+        let events = decode_events(&bytes, &set, Some(limited));
+        let plain = decode_events(&bytes, &set, Some(options().build().unwrap()));
+        assert_eq!(events, plain, "{xml} {profile:?}");
+        let starts = events.iter().filter(|e| matches!(e, OwnedEvent::StartElement(_))).count();
+        assert_eq!(starts, xml.matches("</").count());
+    }
+}
+
+/// Past the production limit an encoder may leave out `xsi:type`.
+#[cfg(any(feature = "exig", feature = "xsd"))]
+#[test]
+fn production_limit_does_not_require_xsi_type() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::builtin_types().unwrap();
+    let g = set.attach(&strings).unwrap();
+    let options = || Options::builder().coding(Coding::ByteAligned).schema_id(SchemaId::BuiltinTypes);
+    // No name or kind of event repeats, so no learned code is used.
+    let config = WriterConfig::new(options().build().unwrap(), &g).header(Header::Bare { cookie: false });
+    let mut w = Writer::new(Vec::new(), config).unwrap();
+    w.start_element("r").unwrap();
+    w.start_element("x").unwrap();
+    w.text("t").unwrap();
+    w.end_element().unwrap();
+    w.start_element("y").unwrap();
+    w.end_element().unwrap();
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    let bytes = w.into_sink();
+    let none = ExiProfile { max_builtin_productions: Some(0), ..ExiProfile::unbounded() };
+    let limited = options().profile(none).build().unwrap();
+    assert_eq!(
+        decode_events(&bytes, &set, Some(limited)),
+        decode_events(&bytes, &set, Some(options().build().unwrap())),
+    );
+}
+
+/// The third `y` would use a learned code. A reader with the profile
+/// has no such production.
+#[cfg(any(feature = "exig", feature = "xsd"))]
+#[test]
+fn learned_codes_past_the_limit_are_errors() {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::builtin_types().unwrap();
+    let g = set.attach(&strings).unwrap();
+    let options = || Options::builder().coding(Coding::ByteAligned).schema_id(SchemaId::BuiltinTypes);
+    let config = WriterConfig::new(options().build().unwrap(), &g).header(Header::Bare { cookie: false });
+    let mut w = Writer::new(Vec::new(), config).unwrap();
+    w.start_element("r").unwrap();
+    for _ in 0..3 {
+        w.start_element("y").unwrap();
+        w.end_element().unwrap();
+    }
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    let bytes = w.into_sink();
+    let one = ExiProfile { max_builtin_productions: Some(1), ..ExiProfile::unbounded() };
+    let config = ReaderConfig::new(&g).options(options().profile(one).build().unwrap());
+    let mut r: Reader = Reader::new(config).unwrap();
+    let e = r.decode_all(&bytes, &mut Vec::<OwnedEvent>::new()).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Grammar);
+}

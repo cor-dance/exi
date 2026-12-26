@@ -83,6 +83,7 @@ pub(super) struct Builtins {
 
 impl Builtins {
     /// Learns in one of the grammars, in ElementContent when `content`.
+    /// `full` is [`State::productions_full`].
     #[inline]
     pub(super) fn learn(
         &mut self,
@@ -90,8 +91,15 @@ impl Builtins {
         l: Learn,
         content: bool,
         budget: &mut u64,
+        full: bool,
     ) -> Result<()> {
         let g = &mut self.grammars[grammar];
+        #[cfg(feature = "profile")]
+        if full {
+            return g.skip(l, content);
+        }
+        #[cfg(not(feature = "profile"))]
+        let _ = full; // always false
         #[cfg(feature = "profile")]
         let before = *budget;
         if content {
@@ -310,10 +318,38 @@ impl<'g> State<'g> {
             let grammars = self.elems.grammars.len() as u64;
             return p
                 .max_builtin_grammars
-                .is_some_and(|n| grammars >= n as u64)
-                || p.max_builtin_productions
-                    .is_some_and(|n| self.elems.productions >= n as u64);
+                .is_some_and(|n| grammars >= n as u64);
         }
         false
+    }
+
+    /// EXI Profile §3.2: no more productions in built-in element
+    /// grammars. Events still move the event codes (§3.1).
+    #[inline]
+    pub(super) fn productions_full(&self) -> bool {
+        #[cfg(feature = "profile")]
+        if let Some(p) = self.opts.profile() {
+            return p
+                .max_builtin_productions
+                .is_some_and(|n| self.elems.productions >= n as u64);
+        }
+        false
+    }
+
+    /// Whether a writer adds `xsi:type="xsd:anyType"` to this start
+    /// tag. A capped element needs it. Once no production can be
+    /// learned, an element whose grammar has none should have it too
+    /// (EXI Profile §3.1), though a reader must not count on that.
+    #[cfg(feature = "profile")]
+    pub(crate) fn needs_any_type(&self) -> bool {
+        match self.stack.last().map(|f| f.kind) {
+            Some(FrameKind::CappedBuiltin { .. }) => true,
+            Some(FrameKind::Builtin { grammar, content: false }) => {
+                let tag = self.elems.grammars[grammar].start_tag();
+                self.productions_full()
+                    && tag.entries().iter().all(|(_, c)| c.len() > 1)
+            }
+            _ => false,
+        }
     }
 }

@@ -21,6 +21,9 @@ use super::*;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeTable {
     entries: Vec<(Terminal, EventCode)>,
+    /// Terminals [`skip`](Self::skip) counted, which count once.
+    #[cfg(feature = "profile")]
+    skipped: Vec<Terminal>,
 }
 
 impl CodeTable {
@@ -69,6 +72,14 @@ impl CodeTable {
 }
 
 impl CodeTable {
+    fn new(entries: Vec<(Terminal, EventCode)>) -> CodeTable {
+        CodeTable {
+            entries,
+            #[cfg(feature = "profile")]
+            skipped: Vec::new(),
+        }
+    }
+
     /// Keeps the productions whose terminal `keep` accepts, from a full
     /// table in code order, and renumbers each level so its values stay
     /// contiguous.
@@ -99,20 +110,20 @@ impl CodeTable {
             entries.push((term, EventCode::new(&ranks[..code.parts().len()])));
             previous = Some(code);
         }
-        CodeTable { entries }
+        CodeTable::new(entries)
     }
 
     /// One-part codes 0, 1, 2, … in the order given.
     pub(crate) fn flat(
         terminals: impl IntoIterator<Item = Terminal>,
     ) -> CodeTable {
-        CodeTable {
-            entries: terminals
+        CodeTable::new(
+            terminals
                 .into_iter()
                 .enumerate()
                 .map(|(i, t)| (t, EventCode::new(&[i as u32])))
                 .collect(),
-        }
+        )
     }
 
     /// Appends `t` with the code `parts`.
@@ -138,19 +149,47 @@ impl CodeTable {
         t: Terminal,
         budget: &mut u64,
     ) -> Result<()> {
-        if self.entries.iter().any(|(x, c)| *x == t && c.len() == 1) {
+        if self.learned(t) {
             return Ok(());
         }
         self.learn(t, budget)
     }
 
+    /// Whether `t` has a code of one part.
+    fn learned(&self, t: Terminal) -> bool {
+        self.entries.iter().any(|(x, c)| *x == t && c.len() == 1)
+    }
+
+    /// Shifts the codes as learning does, without storing a production
+    /// (EXI Profile §3.1). The code 0 this leaves names no production.
+    /// `once` is a terminal learned only once.
+    #[cfg(feature = "profile")]
+    pub(super) fn skip(&mut self, once: Option<Terminal>) -> Result<()> {
+        if let Some(t) = once {
+            if self.learned(t) || self.skipped.contains(&t) {
+                return Ok(());
+            }
+            self.skipped.push(t);
+        }
+        // Skipping costs no budget, so the codes need their own bound.
+        if self.count(&[]) == u32::MAX {
+            return Err(Error::new(ErrorKind::Limit, "too many event codes"));
+        }
+        self.shift();
+        Ok(())
+    }
+
     /// Adds `t` with code 0 and shifts the first part of every other
     /// code.
     fn insert_front(&mut self, t: Terminal) {
+        self.shift();
+        self.entries.insert(0, (t, EventCode::new(&[0])));
+    }
+
+    fn shift(&mut self) {
         for (_, c) in &mut self.entries {
             c.parts[0] += 1;
         }
-        self.entries.insert(0, (t, EventCode::new(&[0])));
     }
 }
 

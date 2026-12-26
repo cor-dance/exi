@@ -81,13 +81,13 @@ impl<'g> State<'g> {
         let unknown = child.is_none() && existing.is_none();
         let capped = unknown && self.caps_new_builtin();
         let new_grammar = unknown && !capped;
-        let learns =
-            t == Terminal::SeAny
-                && (self.stack.last().is_some_and(|f| {
-                    matches!(f.kind, FrameKind::Builtin { .. })
-                }) || (self.stack.is_empty()
-                    && self.fragment()
-                    && self.informed_top().is_none()));
+        let full = t == Terminal::SeAny && self.productions_full();
+        let learns = t == Terminal::SeAny
+            && (self.stack.last().is_some_and(|f| {
+                !full && matches!(f.kind, FrameKind::Builtin { .. })
+            }) || (self.stack.is_empty()
+                && self.fragment()
+                && self.informed_top().is_none()));
         if (new_grammar as u64 + learns as u64) > self.budget {
             return Err(err(
                 ErrorKind::Limit,
@@ -127,6 +127,7 @@ impl<'g> State<'g> {
                             Learn::SE(id),
                             *content,
                             &mut self.budget,
+                            full,
                         )?;
                     }
                     *content = true;
@@ -211,7 +212,8 @@ impl<'g> State<'g> {
                 } else {
                     Learn::AT(id)
                 };
-                self.elems.learn(grammar, l, false, &mut self.budget)?;
+                let full = self.productions_full();
+                self.elems.learn(grammar, l, false, &mut self.budget, full)?;
             }
             return Ok(());
         }
@@ -239,6 +241,7 @@ impl<'g> State<'g> {
             Some(FrameKind::Informed { ty, .. }) => self.content_of(ty)?,
             _ => 0,
         };
+        let full = code.len() > 1 && self.productions_full();
         let f = self
             .stack
             .last_mut()
@@ -252,6 +255,7 @@ impl<'g> State<'g> {
                         Learn::CH,
                         *content,
                         &mut self.budget,
+                        full,
                     )?;
                 }
                 *content = true;
@@ -289,11 +293,13 @@ impl<'g> State<'g> {
             .ok_or_else(|| internal("EE outside an element"))?;
         if let FrameKind::Builtin { grammar, content: false } = f.kind {
             if code.len() > 1 {
+                let full = self.productions_full();
                 self.elems.learn(
                     grammar,
                     Learn::EE,
                     false,
                     &mut self.budget,
+                    full,
                 )?;
             }
         }

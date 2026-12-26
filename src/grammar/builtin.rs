@@ -244,6 +244,20 @@ impl ElementGrammar {
             }
         }
     }
+    /// EXI Profile §3.1: counts what `l` would teach in the event
+    /// codes, and learns nothing. In ElementContent when `content`.
+    #[cfg(feature = "profile")]
+    pub fn skip(&mut self, l: Learn, content: bool) -> Result<()> {
+        let once = match l {
+            Learn::SE(_) | Learn::AT(_) => None,
+            Learn::XsiType(q) => Some(Terminal::AT(q)),
+            Learn::CH => Some(Terminal::CH),
+            Learn::EE => Some(Terminal::EE),
+        };
+        let table =
+            if content { &mut self.content } else { &mut self.start_tag };
+        table.skip(once)
+    }
 }
 
 /// The document and fragment grammars' top-level states after pruning.

@@ -410,7 +410,7 @@ impl<S: Sink> Writer<'_, S> {
             attr_order(a.as_name(), sort_names).cmp(&attr_order(b.as_name(), sort_names))
         });
         #[cfg(feature = "profile")]
-        if self.st.is_capped_builtin()
+        if self.st.needs_any_type()
             && !p.attrs.iter().any(|(an, _)| an.as_name().is(XSI_NS, "type"))
         {
             self.write_attr(
