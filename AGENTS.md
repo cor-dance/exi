@@ -6,7 +6,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 ## The project
 
 - `exi` is a W3C EXI 1.0 implementation in Rust with a C ABI.
-- Hosted publicly at https://github.com/arcriley/exi
+- Hosted publicly at https://github.com/cor-dance/exi
 - The crate is `exi`; the shared library built from it is `libexi.so`.
 - Rust users depend on `exi`.
 - License `MIT OR Apache-2.0`.
@@ -68,7 +68,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/reader/` | `pull.rs` is `next`, `skip_element` and `EventSource`. `sequence.rs` how streams follow each other. `input.rs` feeds the ring and tracks frame boundaries. `delivery.rs` returns or queues events for `next`, `bulk.rs` implements `decode_all` and `drain`, `decode.rs` reads headers and events, `session.rs` applies productions and resolves names, `blocks.rs` reads compressed blocks, `no_blocks.rs` stands in for it without `compression` |
 | `src/writer/` | `body.rs` dispatches events, `canonical.rs` handles text and `xml:space`, `tag.rs` accepts complete start tags, `attributes.rs` writes pending tags, `wire.rs` writes codes, names and values, `output.rs` handles the sink and frames, `deviations.rs` counts schema deviations, `setup.rs` also holds the event trait, `dynamic.rs` is the writer over any sink, compiled here once |
 | `src/canonical.rs` | Canonical EXI rules, value normalization, EXIficient differences |
-| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `owned.rs` keeps grammars with their string pool. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
+| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `owned.rs` keeps grammars with their string pool. `registry.rs` finds the grammars a stream's `schemaId` names. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
 | `src/strings/` | Global string pool. `global.rs` holds the four tables, `kinds.rs` the kinds of string and their ids, `table.rs` is one table, `held.rs` a counted reference, `pending.rs` strings built in pieces. `arena.rs` holds the bytes, `inner/` the entries and index (`index.rs` finding, `add.rs` adding, `pieces.rs` strings built in pieces, `refs.rs` references and freeing), `freed.rs` the free lists |
 | `src/tables/` | Per-stream string tables: `session.rs` the tables of one stream, `rules.rs` the options for value partitions, `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
@@ -76,6 +76,8 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/chars.rs` | XML character classes, names and escaping (public) |
 | `src/xml/` | XML 1.0 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD compiler (feature `xsd`) |
+| `src/validate.rs` | Validation of events and trees against schema grammars, without encoding |
+| `src/json/` | W3C EXI for JSON (feature `json`): `grammar.rs` the schema's grammars, `parse.rs` JSON text to events, `writer.rs` events to JSON text |
 | `src/html/` | HTML pipeline and the XHTML5 profile (features `html`, `html5ever`, `xhtml5`) |
 | `src/dom/` | Layer 2 document tree (feature `dom`). `mod.rs` holds the document; `node.rs` ids; `create.rs`, `edit.rs`, `content.rs`, `copy.rs`, `adopt.rs`, `names.rs`, `attr.rs`, `tree.rs`, `path.rs` operations; `ns.rs` and `repair.rs` namespaces; `builder.rs`, `insert.rs`, `events.rs`, `io.rs`, `options.rs` input and output; `parse.rs` XML text straight into a tree |
 | `src/dom/learn.rs`, `src/dom/learn/` | Schemas learned from example trees (with `xml`): `observe.rs`, `stats.rs`, then `plan.rs`, `decls.rs`, then `xsd.rs` and `build.rs` |
@@ -83,7 +85,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/capi/` | C ABI (feature `capi`). `mod.rs` defines layouts and re-exports the stream API. `imp/` holds config, event and handle conversions. `dom.rs` and `dom/` expose the libxml2-style C DOM |
 | `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs` and `xhtml5.rs` |
 | `include/` | Generated `exi.h` and hand-written `exi_dom.h` and `exi_libxml_compat.h` |
-| `schemas/` | `exig-1.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
+| `schemas/` | `exig-1.xsd`, `exi4json.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
 | `fixtures/` | EXIficient reference fixtures and the program that makes them |
 | `tests/` | Integration tests; `tests/c/` holds C programs |
 | `benches/` | `exi.rs`, `codecs.rs`, `compare.sh`, XMPP session generator |
@@ -102,6 +104,8 @@ Defaults: `std`, `xml`, `bit-packed`, `compression`, `exig`.
 | `xsd` | XSD compiler |
 | `dom` | Layer 2 tree; with `xml`, schemas learned from examples (`dom::learn`) |
 | `html`, `html5ever`, `xhtml5` | HTML input, HTML text parsing, XHTML5 profile grammars |
+| `json` | W3C EXI for JSON |
+| `profile` | W3C EXI Profile: `ExiProfile` limits learned grammars, productions and local value partitions. The limits are in `src/engine/state.rs` and `moves.rs` |
 | `capi` | C ABI (implies `std`, `xml`, `dom`, `exig`) |
 
 ## Build and test
@@ -112,6 +116,9 @@ cargo test --all-features       # everything
 cargo build --lib --no-default-features   # the no_std + alloc engine
 cargo doc --all-features --no-deps        # must pass: broken and private doc links are errors
 ```
+
+After changing the version in `Cargo.toml`, update the lock files in `fuzz/` and
+`tests/wasm/` too (`cargo update -p exi`), or CI fails.
 
 See `.github/workflows/ci.yml` for the full checks. CI uses stable Rust
 and checks the library on Rust 1.87. Run `cargo hack check --locked
@@ -254,8 +261,11 @@ Findings so far (synthetic XMPP data):
 - The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
 - The generator for `schemas/xhtml5-1.xsd` (`gen_xhtml5.py`) lives outside the repo.
   Add it, or record how the schema is maintained.
-- Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). The goal is 24 hours
-  without a failure on every target, on the code that is released.
+- Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). It is continuous
+  debugging, not a condition for a release: restart the runs when the code changes.
+  `validate`, `json` and `profile` have no target yet.
+- Validation does not check `pattern` facets or identity constraints. `.exig` files do
+  not keep length and range facets, unions or substitution groups.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
   35 fail and 76 are skipped (datatype representation maps).
   `tests/w3c-known.tsv` lists each failure with its reason; all are differences
@@ -278,10 +288,9 @@ Findings so far (synthetic XMPP data):
   readers reach without a lock, with locks only for the index and counts. Needs a
   prototype.
 - Name tables with or without reference counts: decide from benchmarks.
-- Resolvers and a `GrammarCache`: a table of every grammar libexi can encode and
+- A `GrammarCache` beyond `GrammarRegistry`: a table of every grammar libexi can encode and
   decode, so a server can convert between grammars quickly.
 - Built-in grammar for XSD documents (`bootstrap`), so schemas sent as EXI can be read.
-- EXI Profile parameters.
 - Datatype representation maps (`dtrm`, optional under EXI §10.2).
 - Spec-notation event tracing (`trace`).
 - XMPP support: the EXI binding of XEP-0322, which Arc is revising outside this repo

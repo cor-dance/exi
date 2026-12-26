@@ -29,7 +29,10 @@
 //! | The XSD compiler (`xsd`) | |
 //! | Schemas learned from example documents (`dom`) | |
 //! | Layer 2: the document tree, after libxml2's (`dom`) | |
+//! | Validation against a schema ([`validate`]) | `pattern` facets and identity constraints |
 //! | HTML pages in and out (`html`, `html5ever`), the XHTML5 profile (`xhtml5`) | |
+//! | JSON in and out, as EXI for JSON (`json`) | |
+//! | The EXI Profile's memory limits (`profile`) | |
 //! | String tables shared across sessions | |
 //! | XML 1.0 text reader and writer (`xml`) | |
 //! | The C ABI (`capi`), with the DOM in C (`include/exi_dom.h`, `include/exi_libxml_compat.h`) | |
@@ -79,6 +82,7 @@
 //! | [`strings`] | shared string storage |
 //! | [`grammar`] | built-in and schema-informed grammars, `.exig` files |
 //! | [`reader`], [`writer`] | EXI in and out |
+//! | [`validate`] | checking events and trees against a schema |
 //! | `xml` | XML text in and out (feature `xml`) |
 //! | `xsd` | XSD documents to grammars (feature `xsd`) |
 //! | `dom` | layer 2: the document tree, after libxml2's, and schemas learned from example documents (feature `dom`) |

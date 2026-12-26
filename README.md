@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/arcriley/exi/main/assets/exi-logo.svg" alt="exi" width="480"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/cor-dance/exi/main/assets/exi-logo.svg" alt="exi" width="480"></p>
 
 # exi
 
@@ -17,7 +17,12 @@ be sent as EXI and turned back into XML with the same elements, attributes and t
   documents.
 - Saves compiled grammars as `.exig` files, so a device can load grammars without an XSD
   compiler.
+- Checks documents against a schema (`exi::validate`).
 - Turns HTML pages into EXI and back, including an XHTML5 profile.
+- Turns JSON into EXI and back, as W3C [EXI for JSON](https://www.w3.org/TR/exi-for-json/)
+  describes.
+- Limits the memory a stream needs, with the W3C
+  [EXI Profile](https://www.w3.org/TR/exi-profile/).
 - Gives a document tree modeled on libxml2's, also in C.
 - Has an `exi` command-line tool.
 
@@ -25,8 +30,8 @@ The engine is `no_std` with `alloc`, so it builds for small devices. XHTML5 with
 SVG and XMPP streams are its main uses.
 
 Interoperability with [EXIficient](https://github.com/EXIficient/exificient) is tested
-against reference files EXIficient wrote. Where EXIficient differs from EXI 1.0, exi
-follows EXIficient and documents the difference in the code.
+against reference files EXIficient wrote. Where EXIficient differs from the W3C text, exi
+follows the text, and still reads what EXIficient writes where that is safe.
 
 ## What a round trip keeps
 
@@ -72,9 +77,11 @@ left to the program that uses it:
 - **Compression and secrets.** The compressed length of a stream reveals something of
   its content (as in CRIME). Do not compress data a peer controls together with secrets
   in one stream.
-- **Schemas.** A schema does not validate. A stream that is not strict carries content
-  the schema does not declare. Checking a document is the application's job. A schema
-  from a peer is untrusted input: compile it with limits.
+- **Schemas.** Encoding with a schema does not validate. A stream that is not strict
+  carries content the schema does not declare. To check a document, use
+  `exi::validate::Validator` or `Document::validate`. They do not check `pattern`
+  facets, `unique`, `key` or `keyref`. A schema from a peer is untrusted input: compile
+  it with limits.
 - **Text.** Strings are UTF-8. Convert other encodings first.
 - **C strings.** Strings given to the C API are UTF-8 and end at their first NUL, even
   inside a character or within a length given with them. Invalid UTF-8 is refused.
@@ -83,13 +90,14 @@ left to the program that uses it:
 ## The `exi` tool
 
 ```sh
-cargo build --release --features dom,xsd,xhtml5,html5ever
+cargo build --release --features dom,xsd,xhtml5,html5ever,json
 target/release/exi encode logo.svg -o logo.exi
 target/release/exi decode logo.exi
 target/release/exi compile schema.xsd -o schema.exig
 target/release/exi encode -s schema.exig data.xml -o data.exi
 target/release/exi learn data.xml -d xsd -o learned.exig
 target/release/exi encode --html --xhtml5 page.html -o page.exi
+target/release/exi encode --json data.json -o data.exi
 ```
 
 `exi help` lists every command. A command that needs a feature the build lacks says
@@ -151,6 +159,8 @@ The defaults are `std`, `xml`, `bit-packed`, `compression` and `exig`.
 | `xsd` | the XML Schema compiler |
 | `dom` | the document tree, and schemas learned from example documents |
 | `html`, `html5ever`, `xhtml5` | HTML in and out, HTML parsing, the XHTML5 profile |
+| `json` | JSON in and out (EXI for JSON) |
+| `profile` | the EXI Profile: limits on learned grammars and local string tables |
 | `capi` | the C ABI (`libexi.so`) |
 
 ## Fixed grammar in firmware
@@ -170,7 +180,7 @@ cargo rustc --release --lib --features capi -- --crate-type cdylib
 On Linux this produces `target/release/libexi.so`. `include/exi.h` declares the
 reader, writer and grammar API. `include/exi_dom.h` declares the document tree,
 and `include/exi_libxml_compat.h` maps libxml2's tree API onto it. The C ABI is
-at version 0.13 and is not frozen.
+at version 0.14 and is not frozen.
 
 ## Building and testing
 

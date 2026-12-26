@@ -1,7 +1,7 @@
 # Fuzzing libexi
 
-Fuzz targets for `cargo fuzz` (libFuzzer, nightly Rust). The goal before
-1.0 is 24 hours on every target without a failure.
+Fuzz targets for `cargo fuzz` (libFuzzer, nightly Rust). Fuzzing is
+continuous debugging: restart the runs when the code changes.
 
 ```sh
 cargo install cargo-fuzz                # once
