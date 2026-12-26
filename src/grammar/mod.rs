@@ -343,7 +343,16 @@ impl GrammarSet {
         self.entries.name_id(uri, local)
     }
     pub(crate) fn uri_matches(&self, uid: u32, uri: &str) -> bool {
-        self.entries.uris().get(uid as usize).copied() == Some(uri)
+        self.entries.uri(uid) == Some(uri)
+    }
+    /// The global element named `(uri, local)`, with its schema.
+    fn global(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<(&informed::Schema, informed::ElementId)> {
+        let s = self.schema.as_ref()?;
+        Some((s, s.global_named(self.name_id(uri, local)?)?))
     }
     /// True when the grammars accept no name they do not declare:
     /// schema-informed, and no wildcard anywhere.
@@ -422,14 +431,11 @@ impl GrammarSet {
         base_uri: &str,
         base_local: &str,
     ) -> bool {
-        let Some(s) = self.schema.as_ref() else { return false };
-        let (Some(sub), Some(base)) = (
-            s.type_named(sub_uri, sub_local),
-            s.type_named(base_uri, base_local),
-        ) else {
-            return false;
-        };
-        s.derives_from(sub, base)
+        self.schema.as_ref().is_some_and(|s| {
+            s.type_named(sub_uri, sub_local)
+                .zip(s.type_named(base_uri, base_local))
+                .is_some_and(|(sub, base)| s.derives_from(sub, base))
+        })
     }
 
     /// Whether global element `(elem_uri, elem_local)` is the same as or
@@ -458,17 +464,12 @@ impl GrammarSet {
         head_uri: &str,
         head_local: &str,
     ) -> bool {
-        if elem_uri == head_uri && elem_local == head_local {
+        if (elem_uri, elem_local) == (head_uri, head_local) {
             return true;
         }
-        let Some(s) = self.schema.as_ref() else { return false };
-        let (Some(eid), Some(hid)) =
-            (self.name_id(elem_uri, elem_local), self.name_id(head_uri, head_local))
-        else {
-            return false;
-        };
-        let (Some(mut cur), Some(head)) =
-            (s.global_named(eid), s.global_named(hid))
+        let Some(((s, mut cur), (_, head))) = self
+            .global(elem_uri, elem_local)
+            .zip(self.global(head_uri, head_local))
         else {
             return false;
         };
@@ -476,12 +477,10 @@ impl GrammarSet {
             if cur == head {
                 return true;
             }
-            let Some(&(_, next)) =
-                s.substitutions.iter().find(|&&(m, _)| m == cur)
-            else {
-                return false;
-            };
-            cur = next;
+            match s.substitutions.iter().find(|&&(m, _)| m == cur) {
+                Some(&(_, next)) => cur = next,
+                None => return false,
+            }
         }
         false
     }
@@ -504,14 +503,9 @@ impl GrammarSet {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn has_substitutes(&self, head_uri: &str, head_local: &str) -> bool {
-        let Some(s) = self.schema.as_ref() else { return false };
-        let Some(hid) = self.name_id(head_uri, head_local) else {
-            return false;
-        };
-        let Some(head) = s.global_named(hid) else {
-            return false;
-        };
-        s.substitutions.iter().any(|&(m, h)| h == head && m != head)
+        self.global(head_uri, head_local).is_some_and(|(s, head)| {
+            s.substitutions.iter().any(|&(m, h)| h == head && m != head)
+        })
     }
 
     /// The global element declaration named `(uri, local)`, if any.
@@ -533,16 +527,11 @@ impl GrammarSet {
         uri: &str,
         local: &str,
     ) -> Option<ElementDecl> {
-        let s = self.schema.as_ref()?;
-        let id = self.name_id(uri, local)?;
-        let e = s.global_named(id)?;
+        let (s, e) = self.global(uri, local)?;
         let def = s.elem(e);
         Some(ElementDecl {
             ty: def.ty,
-            type_name: s
-                .types
-                .get(def.ty.0 as usize)
-                .and_then(|t| t.name.clone()),
+            type_name: s.ty(def.ty).name.clone(),
             nillable: def.nillable,
         })
     }
@@ -710,8 +699,10 @@ impl GrammarSet {
                 "not a schema-informed grammar set",
             )
         })?;
-        crate::validate::check_simple_facets(s, ty, text)
+        crate::validate::check_simple(s, ty, text)
     }
+
+    /// Counts of what the set holds.
     ///
     /// ```
     /// use exi::grammar::GrammarSet;

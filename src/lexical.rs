@@ -65,7 +65,7 @@ fn trim(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
-fn digits(s: &str) -> bool {
+pub(crate) fn digits(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 

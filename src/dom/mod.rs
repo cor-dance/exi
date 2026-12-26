@@ -117,6 +117,7 @@ use core::ptr::{self, NonNull};
 use hashbrown::HashSet;
 use rustc_hash::FxBuildHasher;
 
+use crate::name::{XML_NS, XMLNS_NS};
 use crate::strings::{
     GlobalStrings, GlobalTable, Held, Kind, Local, Prefix, StrId, Uri,
 };
@@ -133,9 +134,6 @@ pub(crate) use links::{
 };
 use links::{collect_ns, raw_ids, subtree_elements};
 use raw::*;
-
-const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 
 fn check_attribute_name(name: Name<'_>) -> Result<()> {
     if name.uri() == XMLNS_NS

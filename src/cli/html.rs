@@ -19,7 +19,7 @@ use exi::grammar::GrammarSet;
 #[cfg(feature = "html5ever")]
 use exi::strings::{GlobalConfig, GlobalStrings};
 #[cfg(feature = "html5ever")]
-use exi::{Header, Preserve, SchemaId, Writer};
+use exi::{Preserve, SchemaId, Writer};
 
 use crate::decode::Out;
 #[allow(unused_imports)]
@@ -93,11 +93,6 @@ pub(crate) fn read_text(a: &Args) -> Res<String> {
 #[cfg(feature = "html5ever")]
 pub(crate) fn encode_html(a: &Args) -> Res<()> {
     let page = read_text(a)?;
-    let header = if a.bare {
-        Header::Bare { cookie: a.cookie }
-    } else {
-        Header::WithOptions { cookie: a.cookie }
-    };
     let owned;
     let (set, opts): (&GrammarSet, Options) = match profile_version(None, a)? {
         Some(v) => {
@@ -124,8 +119,7 @@ pub(crate) fn encode_html(a: &Args) -> Res<()> {
     };
     let strings = GlobalStrings::new(GlobalConfig::new())?;
     let g = set.attach(&strings)?;
-    let mut w =
-        Writer::new(IoSink(a.output()?), a.writer_config(opts, &g, header))?;
+    let mut w = Writer::new(IoSink(a.output()?), a.writer_config(opts, &g))?;
     let html_opts = exi::html::HtmlOptions::new()
         .keep_doctype(a.preserve.contains(Preserve::DTD));
     exi::html::encode_html(&page, &mut w, &html_opts)?;

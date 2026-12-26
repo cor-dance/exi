@@ -135,7 +135,7 @@ pub const EXIG_NS: &str = "urn:exig:draft-1";
 pub const EXIG_SCHEMA: &str = include_str!("../../schemas/exig-1.xsd");
 
 /// The XML Schema namespace: its types are the built-in ones.
-const XS: &str = "http://www.w3.org/2001/XMLSchema";
+use crate::name::XSD_NS as XS;
 
 /// The EXIG schema's grammars, from the constant tables.
 ///

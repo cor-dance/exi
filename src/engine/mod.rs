@@ -54,7 +54,9 @@ mod xsi;
 use codes::Table;
 pub(crate) use codes::{CachedTable, TopTables, WriteCode};
 pub(crate) use probe::{Probe, TryTables};
-pub(crate) use setup::{check_options, new_session, resolve_qname};
+pub(crate) use setup::{
+    check_options, new_session, parse_qname, resolve_qname,
+};
 pub(crate) use slots::Slot;
 pub(crate) use state::{Frame, FrameKind, State, Top};
 #[cfg(feature = "compression")]

@@ -9,35 +9,39 @@
 // communicating that changes are made under these same conditions.
 //
 
+use alloc::borrow::Cow;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write;
+use core::mem::replace;
 
+use super::parse::is_number;
+use super::{NS, unescape_key};
 use crate::coding::Sink;
+use crate::engine::lexical_string;
 use crate::{Error, ErrorKind, Event, EventSink, Result, Value};
 
-use super::{NS, unescape_key};
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum PrimKind {
+/// What an open element is.
+#[derive(Copy, Clone)]
+enum Open {
+    Map,
+    /// A key of a map: holds one value.
+    Key,
+    Array,
+    /// `j:other`: holds one typed value.
+    Other,
+    /// `j:string`, empty when it has no CH.
     String,
+    /// A value in `j:other` that JSON writes as a string.
+    Text,
     Number,
     Boolean,
     Null,
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum OtherKind {
-    AsString,
-    AsNumber,
-}
-
-enum State {
-    Map { first: bool },
-    Key { has_value: bool },
-    Array { first: bool },
-    Prim { kind: PrimKind, has_value: bool },
-    Other,
-    OtherVal { kind: OtherKind, has_value: bool },
+fn misplaced(detail: &'static str) -> Error {
+    Error::new(ErrorKind::Grammar, detail)
 }
 
 /// An [`EventSink`] that writes EXI4JSON events as RFC 8259 JSON text.
@@ -51,8 +55,8 @@ enum State {
 /// ```
 pub struct JsonWriter<S: Sink> {
     sink: S,
-    stack: Vec<State>,
-    started: bool,
+    /// Open elements, and whether each has content yet.
+    stack: Vec<(Open, bool)>,
     wrote_root: bool,
 }
 
@@ -65,7 +69,7 @@ impl<S: Sink> JsonWriter<S> {
     /// assert!(w.into_sink().is_empty());
     /// ```
     pub fn new(sink: S) -> Self {
-        JsonWriter { sink, stack: Vec::new(), started: false, wrote_root: false }
+        JsonWriter { sink, stack: Vec::new(), wrote_root: false }
     }
 
     /// Consumes the writer and returns the underlying sink.
@@ -81,45 +85,103 @@ impl<S: Sink> JsonWriter<S> {
         self.sink
     }
 
-    fn sep(&mut self) -> Result<()> {
-        match self.stack.last_mut() {
-            Some(State::Array { first }) => {
-                if !*first {
-                    self.sink.write(b",")?;
-                }
-                *first = false;
-            }
-            Some(State::Key { has_value }) => {
-                if *has_value {
-                    return Err(Error::new(
-                        ErrorKind::Grammar,
-                        "multiple values under one EXI4JSON key",
-                    ));
-                }
-                *has_value = true;
-            }
-            None => {
-                if self.wrote_root {
-                    return Err(Error::new(
-                        ErrorKind::Grammar,
-                        "multiple root values in EXI4JSON stream",
-                    ));
-                }
-                self.wrote_root = true;
-            }
-            _ => {
-                return Err(Error::new(
-                    ErrorKind::Grammar,
-                    "unexpected value element in EXI4JSON stream",
-                ));
-            }
+    fn start(&mut self, local: &str) -> Result<()> {
+        let (parent, filled) = match self.stack.last_mut() {
+            Some((open, filled)) => (Some(*open), replace(filled, true)),
+            None => (None, replace(&mut self.wrote_root, true)),
+        };
+        if filled && matches!(parent, Some(Open::Map | Open::Array)) {
+            self.sink.write(b",")?;
         }
+        let open = match (parent, filled) {
+            (Some(Open::Map), _) => {
+                self.string(&unescape_key(local)?)?;
+                self.sink.write(b":")?;
+                Open::Key
+            }
+            (Some(Open::Other), false) => match local {
+                "base64Binary" | "dateTime" | "time" | "date" => Open::Text,
+                "integer" | "decimal" => Open::Number,
+                _ => return Err(misplaced("unknown element inside j:other")),
+            },
+            (Some(Open::Array), _) | (None | Some(Open::Key), false) => {
+                match local {
+                    "map" => {
+                        self.sink.write(b"{")?;
+                        Open::Map
+                    }
+                    "array" => {
+                        self.sink.write(b"[")?;
+                        Open::Array
+                    }
+                    "string" => Open::String,
+                    "number" => Open::Number,
+                    "boolean" => Open::Boolean,
+                    "null" => {
+                        self.sink.write(b"null")?;
+                        Open::Null
+                    }
+                    "other" => Open::Other,
+                    _ => return Err(misplaced("unexpected EXI4JSON element")),
+                }
+            }
+            _ => return Err(misplaced("unexpected value in EXI4JSON stream")),
+        };
+        self.stack.push((open, false));
         Ok(())
     }
 
-    fn write_json_str(&mut self, s: &str) -> Result<()> {
-        self.sink.write(b"\"")?;
-        let mut out = String::new();
+    fn end(&mut self) -> Result<()> {
+        match self.stack.pop() {
+            Some((Open::Map, _)) => self.sink.write(b"}"),
+            Some((Open::Array, _)) => self.sink.write(b"]"),
+            Some((Open::String, false)) => self.sink.write(b"\"\""),
+            Some((Open::Null, _) | (_, true)) => Ok(()),
+            Some((_, false)) => {
+                Err(misplaced("missing value in EXI4JSON element"))
+            }
+            None => Err(misplaced("unmatched EndElement")),
+        }
+    }
+
+    fn characters(&mut self, v: &Value<'_>) -> Result<()> {
+        let open = match self.stack.last_mut() {
+            Some((
+                open @ (Open::String
+                | Open::Text
+                | Open::Number
+                | Open::Boolean),
+                filled @ false,
+            )) => {
+                *filled = true;
+                *open
+            }
+            _ => {
+                return Err(misplaced(
+                    "unexpected characters in EXI4JSON stream",
+                ));
+            }
+        };
+        let text = match v.as_str() {
+            Some(s) => Cow::Borrowed(s),
+            None => Cow::Owned(lexical_string(v)?),
+        };
+        match open {
+            Open::Number => self.number(v, &text),
+            Open::Boolean if matches!(&*text, "true" | "false") => {
+                self.sink.write(text.as_bytes())
+            }
+            Open::Boolean => Err(Error::new(
+                ErrorKind::Value,
+                "invalid EXI4JSON boolean value",
+            )),
+            _ => self.string(&text),
+        }
+    }
+
+    fn string(&mut self, s: &str) -> Result<()> {
+        let mut out = String::with_capacity(s.len() + 2);
+        out.push('"');
         for c in s.chars() {
             match c {
                 '"' => out.push_str("\\\""),
@@ -129,277 +191,63 @@ impl<S: Sink> JsonWriter<S> {
                 '\n' => out.push_str("\\n"),
                 '\r' => out.push_str("\\r"),
                 '\t' => out.push_str("\\t"),
-                c if (c as u32) < 0x20 => {
-                    use core::fmt::Write;
+                c if c < ' ' => {
                     let _ = write!(out, "\\u{:04x}", c as u32);
                 }
                 c => out.push(c),
             }
         }
-        self.sink.write(out.as_bytes())?;
-        self.sink.write(b"\"")
+        out.push('"');
+        self.sink.write(out.as_bytes())
     }
 
-    fn write_number_val(&mut self, v: &Value<'_>) -> Result<()> {
-        match v {
-            Value::Float(f) => {
-                if f.is_nan() || f.is_infinite() {
-                    return Err(Error::new(
-                        ErrorKind::Value,
-                        "non-finite float is not valid JSON",
-                    ));
-                }
-                let mut buf = [0u8; 64];
-                let s = v.write_lexical(&mut buf)?;
-                // Write compact integer form when it fits cleanly (e.g. 123.0 -> 123).
-                if let Ok(d) = s.parse::<f64>() {
-                    if d.is_finite() {
-                        if d == 0.0 {
-                            return self.sink.write(if d.is_sign_negative() {
-                                b"-0"
-                            } else {
-                                b"0"
-                            });
-                        }
-                        let mut tmp = String::new();
-                        use core::fmt::Write;
-                        let _ = write!(tmp, "{d}");
-                        return self.sink.write(tmp.as_bytes());
-                    }
-                }
-                self.sink.write(s.as_bytes())
-            }
-            Value::Int(i) => {
-                let mut tmp = String::new();
-                use core::fmt::Write;
-                let _ = write!(tmp, "{i}");
-                self.sink.write(tmp.as_bytes())
-            }
-            Value::Str(s) | Value::BigInt(s) | Value::BigDecimal(s) => {
-                self.sink.write(s.as_bytes())
-            }
-            _ => {
-                let mut buf = [0u8; 128];
-                let s = v.write_lexical(&mut buf)?;
-                self.sink.write(s.as_bytes())
+    /// Writes `v`, whose text is `text`. A Float in the range of `f64`
+    /// is written without an exponent (`123`, not `123E0`).
+    fn number(&mut self, v: &Value<'_>, text: &str) -> Result<()> {
+        if matches!(v, Value::Float(_)) {
+            if let Some(d) = text.parse().ok().filter(|d: &f64| d.is_finite())
+            {
+                return self.sink.write(format!("{d}").as_bytes());
             }
         }
+        // Text can hold anything (`Preserve.lexicalValues`).
+        if !is_number(text) {
+            return Err(Error::new(
+                ErrorKind::Value,
+                "a value that is not a JSON number",
+            ));
+        }
+        self.sink.write(text.as_bytes())
     }
 }
 
 impl<S: Sink> EventSink for JsonWriter<S> {
     fn event(&mut self, ev: &Event<'_>) -> Result<()> {
         match ev {
-            Event::StartDocument => {
-                self.started = true;
+            Event::StartDocument => Ok(()),
+            Event::EndDocument if self.wrote_root && self.stack.is_empty() => {
                 Ok(())
             }
             Event::EndDocument => {
-                if !self.wrote_root || !self.stack.is_empty() {
-                    return Err(Error::new(
-                        ErrorKind::Grammar,
-                        "incomplete EXI4JSON document",
-                    ));
-                }
-                Ok(())
+                Err(misplaced("incomplete EXI4JSON document"))
             }
-            Event::StartElement(name) => {
-                if name.uri() != NS {
-                    return Err(Error::new(
-                        ErrorKind::Grammar,
-                        "element is not in the EXI4JSON namespace",
-                    ));
-                }
-                match self.stack.last_mut() {
-                    Some(State::Map { first }) => {
-                        if !*first {
-                            self.sink.write(b",")?;
-                        }
-                        *first = false;
-                        let key = unescape_key(name.local_name())?;
-                        self.write_json_str(&key)?;
-                        self.sink.write(b":")?;
-                        self.stack.push(State::Key { has_value: false });
-                        Ok(())
-                    }
-                    Some(State::Other) => {
-                        let kind = match name.local_name() {
-                            "base64Binary" | "dateTime" | "time" | "date" => {
-                                OtherKind::AsString
-                            }
-                            "integer" | "decimal" => OtherKind::AsNumber,
-                            _ => {
-                                return Err(Error::new(
-                                    ErrorKind::Grammar,
-                                    "unknown element inside j:other",
-                                ));
-                            }
-                        };
-                        self.stack.push(State::OtherVal { kind, has_value: false });
-                        Ok(())
-                    }
-                    _ => {
-                        self.sep()?;
-                        match name.local_name() {
-                            "map" => {
-                                self.sink.write(b"{")?;
-                                self.stack.push(State::Map { first: true });
-                            }
-                            "array" => {
-                                self.sink.write(b"[")?;
-                                self.stack.push(State::Array { first: true });
-                            }
-                            "string" => self.stack.push(State::Prim {
-                                kind: PrimKind::String,
-                                has_value: false,
-                            }),
-                            "number" => self.stack.push(State::Prim {
-                                kind: PrimKind::Number,
-                                has_value: false,
-                            }),
-                            "boolean" => self.stack.push(State::Prim {
-                                kind: PrimKind::Boolean,
-                                has_value: false,
-                            }),
-                            "null" => {
-                                self.sink.write(b"null")?;
-                                self.stack.push(State::Prim {
-                                    kind: PrimKind::Null,
-                                    has_value: true,
-                                });
-                            }
-                            "other" => self.stack.push(State::Other),
-                            _ => {
-                                return Err(Error::new(
-                                    ErrorKind::Grammar,
-                                    "unexpected EXI4JSON element",
-                                ));
-                            }
-                        }
-                        Ok(())
-                    }
-                }
+            Event::StartElement(name) if name.uri() == NS => {
+                self.start(name.local_name())
             }
-            Event::EndElement(_) => {
-                let state = self.stack.pop().ok_or_else(|| {
-                    Error::new(ErrorKind::Grammar, "unmatched EndElement")
-                })?;
-                match state {
-                    State::Map { .. } => self.sink.write(b"}"),
-                    State::Array { .. } => self.sink.write(b"]"),
-                    State::Prim { kind: PrimKind::String, has_value: false } => {
-                        self.sink.write(b"\"\"")
-                    }
-                    State::Prim { has_value: false, .. } => Err(Error::new(
-                        ErrorKind::Grammar,
-                        "missing value in EXI4JSON element",
-                    )),
-                    State::Key { has_value: false } => Err(Error::new(
-                        ErrorKind::Grammar,
-                        "missing value for EXI4JSON map key",
-                    )),
-                    State::OtherVal { has_value: false, .. } => Err(Error::new(
-                        ErrorKind::Grammar,
-                        "missing value in j:other element",
-                    )),
-                    _ => Ok(()),
-                }
+            Event::StartElement(_) => {
+                Err(misplaced("element is not in the EXI4JSON namespace"))
             }
-            Event::Characters(v) => match self.stack.last_mut() {
-                Some(State::Prim { kind, has_value }) => {
-                    if *has_value {
-                        return Err(Error::new(
-                            ErrorKind::Grammar,
-                            "multiple CH events in EXI4JSON primitive",
-                        ));
-                    }
-                    *has_value = true;
-                    match kind {
-                        PrimKind::String => {
-                            if let Value::Str(s) = v {
-                                self.write_json_str(s)
-                            } else {
-                                let mut buf = [0u8; 256];
-                                let s = v.write_lexical(&mut buf)?;
-                                self.write_json_str(s)
-                            }
-                        }
-                        PrimKind::Number => self.write_number_val(v),
-                        PrimKind::Boolean => match v {
-                            Value::Bool(b) => self
-                                .sink
-                                .write(if *b { b"true" } else { b"false" }),
-                            Value::Str("true") => self.sink.write(b"true"),
-                            Value::Str("false") => self.sink.write(b"false"),
-                            _ => Err(Error::new(
-                                ErrorKind::Value,
-                                "invalid EXI4JSON boolean value",
-                            )),
-                        },
-                        PrimKind::Null => Err(Error::new(
-                            ErrorKind::Grammar,
-                            "unexpected content in j:null",
-                        )),
-                    }
-                }
-                Some(State::OtherVal { kind, has_value }) => {
-                    if *has_value {
-                        return Err(Error::new(
-                            ErrorKind::Grammar,
-                            "multiple CH events in j:other element",
-                        ));
-                    }
-                    *has_value = true;
-                    match kind {
-                        OtherKind::AsString => {
-                            let mut tmp;
-                            let s = match v {
-                                Value::Str(s) => *s,
-                                Value::Binary(data, crate::BinaryKind::Base64) => {
-                                    // Encode arbitrary-length base64 directly without fixed buffer limit
-                                    tmp = String::with_capacity((data.len() + 2) / 3 * 4);
-                                    const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-                                    for chunk in data.chunks(3) {
-                                        let b0 = chunk[0] as u32;
-                                        let b1 = chunk.get(1).copied().unwrap_or(0) as u32;
-                                        let b2 = chunk.get(2).copied().unwrap_or(0) as u32;
-                                        let n = (b0 << 16) | (b1 << 8) | b2;
-                                        tmp.push(B64[((n >> 18) & 63) as usize] as char);
-                                        tmp.push(B64[((n >> 12) & 63) as usize] as char);
-                                        tmp.push(if chunk.len() > 1 { B64[((n >> 6) & 63) as usize] as char } else { '=' });
-                                        tmp.push(if chunk.len() > 2 { B64[(n & 63) as usize] as char } else { '=' });
-                                    }
-                                    &tmp
-                                }
-                                _ => {
-                                    let mut buf = [0u8; 256];
-                                    let s = v.write_lexical(&mut buf)?;
-                                    tmp = String::from(s);
-                                    &tmp
-                                }
-                            };
-                            self.write_json_str(s)
-                        }
-                        OtherKind::AsNumber => self.write_number_val(v),
-                    }
-                }
-                _ => Err(Error::new(
-                    ErrorKind::Grammar,
-                    "unexpected characters in EXI4JSON stream",
-                )),
-            },
+            Event::EndElement(_) => self.end(),
+            Event::Characters(v) => self.characters(v),
+            // EXI Profile §3.1 / Appendix F.2: inserted, not JSON.
             #[cfg(feature = "profile")]
             Event::Attribute(name, Value::QName(q))
-                if name.is("http://www.w3.org/2001/XMLSchema-instance", "type")
-                    && q.is("http://www.w3.org/2001/XMLSchema", "anyType") =>
+                if name.is(crate::name::XSI_NS, "type")
+                    && q.is(crate::name::XSD_NS, "anyType") =>
             {
-                // EXI Profile §3.1 / Appendix F.2: strip synthetic xsi:type="xsd:anyType".
                 Ok(())
             }
-            _ => Err(Error::new(
-                ErrorKind::Grammar,
-                "unsupported event in EXI4JSON stream",
-            )),
+            _ => Err(misplaced("unsupported event in EXI4JSON stream")),
         }
     }
 }

@@ -27,9 +27,7 @@ pub(in crate::header) fn write<E: Encoder>(
     let byte_or_pre =
         matches!(o.coding(), Coding::ByteAligned | Coding::PreCompression);
     #[cfg(feature = "profile")]
-    let profile = o
-        .profile()
-        .filter(|p| *p != crate::options::ExiProfile::unbounded());
+    let profile = o.profile().filter(|p| *p != crate::ExiProfile::unbounded());
     #[cfg(feature = "profile")]
     let has_profile = profile.is_some();
     #[cfg(not(feature = "profile"))]
@@ -82,16 +80,10 @@ pub(in crate::header) fn write<E: Encoder>(
                 e.nbit(S, 19, 6)?; // xsd:decimal index 19
                 // Sign: 0 (positive) = localValuePartitions off; 1 (negative) = on.
                 e.nbit(S, u32::from(p.local_value_partitions), 1)?;
-                write_uint(
-                    e,
-                    S,
-                    p.max_builtin_grammars.map_or(0, |n| n as u64 + 1),
-                )?;
-                write_uint(
-                    e,
-                    S,
-                    p.max_builtin_productions.map_or(0, |n| n as u64 + 1),
-                )?;
+                for max in [p.max_builtin_grammars, p.max_builtin_productions]
+                {
+                    write_uint(e, S, max.map_or(0, |n| n as u64 + 1))?;
+                }
                 // EE of exi:p in xsd:decimal simpleContent is 0 bits.
             }
             let go = |e: &mut E, target: usize, u: &mut usize| -> Result<()> {

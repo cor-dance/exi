@@ -22,204 +22,6 @@ use exi::{
     Value, Writer, WriterConfig,
 };
 
-// ---------------------------------------------------------------------------
-// Minimal JSON value parser for semantic equality checks (no extra dev-deps)
-// ---------------------------------------------------------------------------
-
-#[derive(Debug)]
-enum JVal {
-    Null,
-    Bool(bool),
-    Num(f64),
-    Str(String),
-    Arr(Vec<JVal>),
-    Obj(Vec<(String, JVal)>),
-}
-
-impl PartialEq for JVal {
-    fn eq(&self, other: &Self) -> bool {
-        match (self, other) {
-            (JVal::Null, JVal::Null) => true,
-            (JVal::Bool(a), JVal::Bool(b)) => a == b,
-            (JVal::Num(a), JVal::Num(b)) => a == b || (a.is_nan() && b.is_nan()),
-            (JVal::Str(a), JVal::Str(b)) => a == b,
-            (JVal::Arr(a), JVal::Arr(b)) => a == b,
-            (JVal::Obj(a), JVal::Obj(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .all(|(k, v)| b.iter().any(|(k2, v2)| k == k2 && v == v2))
-            }
-            _ => false,
-        }
-    }
-}
-
-fn parse_jval(s: &str) -> JVal {
-    struct P<'a> {
-        b: &'a [u8],
-        i: usize,
-    }
-    impl<'a> P<'a> {
-        fn ws(&mut self) {
-            while self.i < self.b.len()
-                && matches!(self.b[self.i], b' ' | b'\t' | b'\r' | b'\n')
-            {
-                self.i += 1;
-            }
-        }
-        fn peek(&self) -> u8 {
-            self.b[self.i]
-        }
-        fn str(&mut self) -> String {
-            assert_eq!(self.b[self.i], b'"');
-            self.i += 1;
-            let mut out = String::new();
-            while self.b[self.i] != b'"' {
-                let c = self.b[self.i];
-                self.i += 1;
-                if c == b'\\' {
-                    let e = self.b[self.i];
-                    self.i += 1;
-                    match e {
-                        b'"' => out.push('"'),
-                        b'\\' => out.push('\\'),
-                        b'/' => out.push('/'),
-                        b'b' => out.push('\x08'),
-                        b'f' => out.push('\x0c'),
-                        b'n' => out.push('\n'),
-                        b'r' => out.push('\r'),
-                        b't' => out.push('\t'),
-                        b'u' => {
-                            let h = std::str::from_utf8(&self.b[self.i..self.i + 4]).unwrap();
-                            let u = u16::from_str_radix(h, 16).unwrap();
-                            self.i += 4;
-                            if (0xD800..=0xDBFF).contains(&u) {
-                                assert_eq!(&self.b[self.i..self.i + 2], b"\\u");
-                                let h2 =
-                                    std::str::from_utf8(&self.b[self.i + 2..self.i + 6]).unwrap();
-                                let lo = u16::from_str_radix(h2, 16).unwrap();
-                                self.i += 6;
-                                let cp =
-                                    0x10000 + (((u - 0xD800) as u32) << 10) + ((lo - 0xDC00) as u32);
-                                out.push(char::from_u32(cp).unwrap());
-                            } else {
-                                out.push(char::from_u32(u as u32).unwrap());
-                            }
-                        }
-                        _ => panic!("bad escape \\{}", e as char),
-                    }
-                } else {
-                    let start = self.i - 1;
-                    while self.i < self.b.len()
-                        && self.b[self.i] != b'"'
-                        && self.b[self.i] != b'\\'
-                    {
-                        self.i += 1;
-                    }
-                    out.push_str(std::str::from_utf8(&self.b[start..self.i]).unwrap());
-                }
-            }
-            self.i += 1;
-            out
-        }
-        fn val(&mut self) -> JVal {
-            self.ws();
-            match self.peek() {
-                b'{' => {
-                    self.i += 1;
-                    self.ws();
-                    let mut m = Vec::new();
-                    if self.peek() == b'}' {
-                        self.i += 1;
-                        return JVal::Obj(m);
-                    }
-                    loop {
-                        self.ws();
-                        let k = self.str();
-                        self.ws();
-                        assert_eq!(self.b[self.i], b':');
-                        self.i += 1;
-                        let v = self.val();
-                        m.push((k, v));
-                        self.ws();
-                        match self.peek() {
-                            b',' => self.i += 1,
-                            b'}' => {
-                                self.i += 1;
-                                break;
-                            }
-                            other => panic!("unexpected byte {} in object", other as char),
-                        }
-                    }
-                    JVal::Obj(m)
-                }
-                b'[' => {
-                    self.i += 1;
-                    self.ws();
-                    let mut a = Vec::new();
-                    if self.peek() == b']' {
-                        self.i += 1;
-                        return JVal::Arr(a);
-                    }
-                    loop {
-                        a.push(self.val());
-                        self.ws();
-                        match self.peek() {
-                            b',' => self.i += 1,
-                            b']' => {
-                                self.i += 1;
-                                break;
-                            }
-                            other => panic!("unexpected byte {} in array", other as char),
-                        }
-                    }
-                    JVal::Arr(a)
-                }
-                b'"' => JVal::Str(self.str()),
-                b't' => {
-                    assert_eq!(&self.b[self.i..self.i + 4], b"true");
-                    self.i += 4;
-                    JVal::Bool(true)
-                }
-                b'f' => {
-                    assert_eq!(&self.b[self.i..self.i + 5], b"false");
-                    self.i += 5;
-                    JVal::Bool(false)
-                }
-                b'n' => {
-                    assert_eq!(&self.b[self.i..self.i + 4], b"null");
-                    self.i += 4;
-                    JVal::Null
-                }
-                _ => {
-                    let start = self.i;
-                    while self.i < self.b.len()
-                        && matches!(
-                            self.b[self.i],
-                            b'0'..=b'9' | b'-' | b'+' | b'.' | b'e' | b'E'
-                        )
-                    {
-                        self.i += 1;
-                    }
-                    let num: f64 = std::str::from_utf8(&self.b[start..self.i])
-                        .unwrap()
-                        .parse()
-                        .unwrap();
-                    JVal::Num(num)
-                }
-            }
-        }
-    }
-    let mut p = P {
-        b: s.as_bytes(),
-        i: 0,
-    };
-    let v = p.val();
-    p.ws();
-    assert_eq!(p.i, p.b.len(), "trailing bytes in JSON: {s:?}");
-    v
-}
-
 fn byte_opts() -> Options {
     Options::builder()
         .coding(Coding::ByteAligned)
@@ -227,6 +29,11 @@ fn byte_opts() -> Options {
         .schema_id(SchemaId::Id(SCHEMA_ID.into()))
         .build()
         .unwrap()
+}
+
+/// The EXI of JSON text: the same for texts with the same value.
+fn canonical(json: &str) -> Vec<u8> {
+    to_exi_with(json, byte_opts(), Header::Bare { cookie: false }).unwrap()
 }
 
 // ---------------------------------------------------------------------------
@@ -281,8 +88,8 @@ fn exificient_json_bit_packed_interop() {
 
         let decoded = from_exi(&expected).unwrap_or_else(|e| panic!("{name}: decode failed: {e}"));
         assert_eq!(
-            parse_jval(&decoded),
-            parse_jval(&input),
+            canonical(&decoded),
+            canonical(&input),
             "{name}: decoded JSON mismatch"
         );
 
@@ -305,8 +112,8 @@ fn exificient_json_byte_aligned_interop() {
         let decoded = from_exi_with(&expected, Some(opts.clone()))
             .unwrap_or_else(|e| panic!("{name}-byte: decode failed: {e}"));
         assert_eq!(
-            parse_jval(&decoded),
-            parse_jval(&input),
+            canonical(&decoded),
+            canonical(&input),
             "{name}-byte: decoded JSON mismatch"
         );
 
@@ -330,8 +137,8 @@ fn exificient_json_with_options_interop() {
         let decoded =
             from_exi(&expected).unwrap_or_else(|e| panic!("{name}-options: decode failed: {e}"));
         assert_eq!(
-            parse_jval(&decoded),
-            parse_jval(&input),
+            canonical(&decoded),
+            canonical(&input),
             "{name}-options: decoded JSON mismatch"
         );
 
@@ -435,7 +242,7 @@ fn decode_other_subtypes() {
     let bytes = w.into_sink();
     let decoded = from_exi_with(&bytes, Some(opts)).unwrap();
     let expected = r#"["aGkh","2026-12-25T12:00:00Z","12:34:56Z","2026-12-25",42,-12.5]"#;
-    assert_eq!(parse_jval(&decoded), parse_jval(expected));
+    assert_eq!(canonical(&decoded), canonical(expected));
 }
 
 // ---------------------------------------------------------------------------
@@ -577,6 +384,75 @@ fn invalid_exi4json_streams() {
     }
 }
 
+/// Longer than the reader's input buffer.
+#[test]
+fn long_streams_decode() {
+    let json = format!("[{}]", ["1234.5"; 2_000].join(","));
+    let exi = canonical(&json);
+    assert!(exi.len() > 8_192);
+    assert_eq!(from_exi_with(&exi, Some(byte_opts())).unwrap(), json);
+}
+
+/// With `Preserve.lexicalValues` a number is any text. It must not
+/// become JSON of the sender's choice.
+#[test]
+fn number_text_must_be_a_json_number() {
+    let set = grammars();
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&strings).unwrap();
+    let opts = Options::builder()
+        .coding(Coding::ByteAligned)
+        .preserve(exi::Preserve::LEXICAL_VALUES)
+        .schema_id(SchemaId::Id(SCHEMA_ID.into()))
+        .build()
+        .unwrap();
+    let decode = |text: &str| {
+        let config = WriterConfig::new(opts.clone(), &g);
+        let mut w = Writer::new(Vec::new(), config).unwrap();
+        let names = ["map", "user", "number"].map(|n| Name::new(NS, n));
+        for name in names {
+            w.event(&Event::StartElement(name)).unwrap();
+        }
+        w.event(&Event::Characters(Value::Str(text))).unwrap();
+        for name in names.into_iter().rev() {
+            w.event(&Event::EndElement(name)).unwrap();
+        }
+        w.event(&Event::EndDocument).unwrap();
+        from_exi_with(&w.into_sink(), Some(opts.clone()))
+    };
+    assert_eq!(decode("-1.50e3").unwrap(), r#"{"user":-1.50e3}"#);
+    for text in [r#"1,"admin":true"#, "INF", "NaN", "+1", "01", ".5", "", " 1"]
+    {
+        let e = decode(text).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Value, "{text}");
+    }
+}
+
+#[test]
+fn other_holds_one_value() {
+    let write = |inside: &[&str]| {
+        let mut w = exi::json::JsonWriter::new(Vec::new());
+        let [map, key, other] =
+            ["map", "k", "other"].map(|n| Name::new(NS, n));
+        for name in [map, key, other] {
+            w.event(&Event::StartElement(name))?;
+        }
+        for local in inside {
+            let name = Name::new(NS, local);
+            w.event(&Event::StartElement(name))?;
+            w.event(&Event::Characters(Value::Int(1)))?;
+            w.event(&Event::EndElement(name))?;
+        }
+        for name in [other, key, map] {
+            w.event(&Event::EndElement(name))?;
+        }
+        Ok::<_, exi::Error>(w.into_sink())
+    };
+    assert_eq!(write(&["integer"]).unwrap(), br#"{"k":1}"#);
+    assert!(write(&[]).is_err());
+    assert!(write(&["integer", "integer"]).is_err());
+}
+
 // ---------------------------------------------------------------------------
 // 8. ByteAligned round-trip tests (always run)
 // ---------------------------------------------------------------------------
@@ -605,6 +481,6 @@ fn byte_aligned_round_trips() {
     for input in cases {
         let exi = to_exi_with(input, opts.clone(), Header::Bare { cookie: false }).unwrap();
         let out = from_exi_with(&exi, Some(opts.clone())).unwrap();
-        assert_eq!(parse_jval(&out), parse_jval(input), "round-trip {input}");
+        assert_eq!(canonical(&out), canonical(input), "round-trip {input}");
     }
 }

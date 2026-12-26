@@ -92,11 +92,11 @@ impl<'g> Document<'g> {
         exi: &[u8],
         grammars: &crate::grammar::Grammars<'g>,
     ) -> Result<Document<'g>> {
-        let mut reader: crate::Reader<'_> =
-            crate::Reader::new(crate::ReaderConfig::new(grammars))?;
-        reader.feed(exi);
-        reader.end_input();
-        Self::read(strings, &mut reader)
+        let config = crate::ReaderConfig::new(grammars);
+        let mut reader: crate::Reader = crate::Reader::new(config)?;
+        let mut b = DocumentBuilder::new(strings);
+        reader.decode_all(exi, &mut b)?;
+        b.finish()
     }
 
     /// Encodes this document into EXI bytes using `grammars` and

@@ -11,9 +11,8 @@
 
 use super::{Writer, attributes};
 use crate::coding::Sink;
+use crate::name::XMLNS_NS;
 use crate::{Event, EventSink, Name, NsDecl, Result, Value};
-
-const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 
 pub(super) fn is_xmlns<'a>(n: Name<'a>) -> Option<&'a str> {
     if n.uri() == XMLNS_NS {

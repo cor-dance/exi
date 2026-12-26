@@ -395,8 +395,7 @@ fn exificient_schema_fixtures_from_exig() {
 /// schema, compiled by [`GrammarSet::from_xsd`] and (`exig`) written to
 /// `.exig` and read back.
 fn check(schemas: bool, exig: bool) {
-    #[cfg(not(feature = "exig"))]
-    let _ = exig;
+    let _ = exig; // unused without the features
     // Fixtures where EXIficient departs from the specification: ours
     // must decode, and EXIficient's must be read, but the octets
     // differ. A listed fixture that matches fails, so the list only

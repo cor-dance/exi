@@ -158,67 +158,35 @@ impl<'s> Compiler<'s> {
     fn restrict_meta(&self, base: SimpleTypeId, r: Decl<'_>) -> SimpleMeta {
         let mut meta = self.b.simple_meta(base).cloned().unwrap_or_default();
         meta.base = Some(base);
-        let usize_facet = |name: &str| {
-            r.child(&[name])?
-                .attr("value")?
-                .trim()
-                .parse::<usize>()
-                .ok()
-        };
-        let i128_facet = |name: &str| {
-            r.child(&[name])?
-                .attr("value")?
-                .trim()
-                .trim_start_matches('+')
-                .parse::<i128>()
-                .ok()
-        };
-        let f64_facet = |name: &str| {
-            r.child(&[name])?
-                .attr("value")?
-                .trim()
-                .parse::<f64>()
-                .ok()
-        };
-        if let Some(v) = usize_facet("length") {
+        // A restriction can only narrow what its base allows.
+        fn narrow<T: PartialOrd>(
+            slot: &mut Option<T>,
+            new: Option<T>,
+            tighter: fn(&T, &T) -> bool,
+        ) {
+            if let Some(v) = new {
+                if slot.as_ref().is_none_or(|old| tighter(&v, old)) {
+                    *slot = Some(v);
+                }
+            }
+        }
+        if let Some(v) = facet(r, "length") {
             meta.length = Some(v);
         }
-        if let Some(v) = usize_facet("minLength") {
-            meta.min_length = Some(meta.min_length.map_or(v, |p| p.max(v)));
-        }
-        if let Some(v) = usize_facet("maxLength") {
-            meta.max_length = Some(meta.max_length.map_or(v, |p| p.min(v)));
-        }
-        if let Some(v) = i128_facet("minInclusive") {
-            meta.min_int = Some(meta.min_int.map_or(v, |p| p.max(v)));
-        }
-        if let Some(v) = i128_facet("minExclusive") {
-            let v = v.saturating_add(1);
-            meta.min_int = Some(meta.min_int.map_or(v, |p| p.max(v)));
-        }
-        if let Some(v) = i128_facet("maxInclusive") {
-            meta.max_int = Some(meta.max_int.map_or(v, |p| p.min(v)));
-        }
-        if let Some(v) = i128_facet("maxExclusive") {
-            let v = v.saturating_sub(1);
-            meta.max_int = Some(meta.max_int.map_or(v, |p| p.min(v)));
-        }
-        if let Some(v) = f64_facet("minInclusive") {
-            meta.min_inclusive =
-                Some(meta.min_inclusive.map_or(v, |p| p.max(v)));
-        }
-        if let Some(v) = f64_facet("maxInclusive") {
-            meta.max_inclusive =
-                Some(meta.max_inclusive.map_or(v, |p| p.min(v)));
-        }
-        if let Some(v) = f64_facet("minExclusive") {
-            meta.min_exclusive =
-                Some(meta.min_exclusive.map_or(v, |p| p.max(v)));
-        }
-        if let Some(v) = f64_facet("maxExclusive") {
-            meta.max_exclusive =
-                Some(meta.max_exclusive.map_or(v, |p| p.min(v)));
-        }
+        narrow(&mut meta.min_length, facet(r, "minLength"), usize::gt);
+        narrow(&mut meta.max_length, facet(r, "maxLength"), usize::lt);
+        let above =
+            facet(r, "minExclusive").map(|v: i128| v.saturating_add(1));
+        let below =
+            facet(r, "maxExclusive").map(|v: i128| v.saturating_sub(1));
+        narrow(&mut meta.min_int, facet(r, "minInclusive"), i128::gt);
+        narrow(&mut meta.min_int, above, i128::gt);
+        narrow(&mut meta.max_int, facet(r, "maxInclusive"), i128::lt);
+        narrow(&mut meta.max_int, below, i128::lt);
+        narrow(&mut meta.min_inclusive, facet(r, "minInclusive"), f64::gt);
+        narrow(&mut meta.max_inclusive, facet(r, "maxInclusive"), f64::lt);
+        narrow(&mut meta.min_exclusive, facet(r, "minExclusive"), f64::gt);
+        narrow(&mut meta.max_exclusive, facet(r, "maxExclusive"), f64::lt);
         let values: Vec<Box<str>> = facet_values(r, "enumeration");
         if !values.is_empty() {
             meta.enumerations = values;
@@ -272,6 +240,11 @@ impl<'s> Compiler<'s> {
         }
         info
     }
+}
+
+/// The value of the facet of this name, when it has the type `T`.
+fn facet<T: core::str::FromStr>(r: Decl<'_>, name: &str) -> Option<T> {
+    r.child(&[name])?.attr("value")?.trim().parse().ok()
 }
 
 /// The values of every facet of this name.

@@ -33,6 +33,7 @@ impl ValueRules {
         ValueRules { max_length: n, ..self }
     }
     /// `localValuePartitions` (EXI Profile §4).
+    #[cfg(feature = "profile")]
     pub const fn local_partitions(self, on: bool) -> Self {
         ValueRules { local_partitions: on, ..self }
     }

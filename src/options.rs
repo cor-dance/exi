@@ -268,6 +268,8 @@ pub enum SchemaId {
 ///     (u.local_value_partitions, u.max_builtin_grammars, u.max_builtin_productions),
 ///     (true, None, None)
 /// );
+/// let two = ExiProfile { max_builtin_grammars: Some(2), ..u };
+/// assert_eq!(two.max_builtin_productions, None);
 /// ```
 #[cfg(feature = "profile")]
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -319,34 +321,10 @@ impl ExiProfile {
         }
     }
 
-    /// Sets `localValuePartitions` (§4).
-    ///
-    /// ```
-    /// use exi::ExiProfile;
-    /// assert!(!ExiProfile::unbounded().local_value_partitions(false).local_value_partitions);
-    /// ```
-    pub const fn local_value_partitions(self, on: bool) -> Self {
-        ExiProfile { local_value_partitions: on, ..self }
-    }
-
-    /// Sets `maximumNumberOfBuiltInElementGrammars` (§3.2).
-    ///
-    /// ```
-    /// use exi::ExiProfile;
-    /// assert_eq!(ExiProfile::unbounded().max_builtin_grammars(Some(4)).max_builtin_grammars, Some(4));
-    /// ```
-    pub const fn max_builtin_grammars(self, n: Option<u32>) -> Self {
-        ExiProfile { max_builtin_grammars: n, ..self }
-    }
-
-    /// Sets `maximumNumberOfBuiltInProductions` (§3.2).
-    ///
-    /// ```
-    /// use exi::ExiProfile;
-    /// assert_eq!(ExiProfile::unbounded().max_builtin_productions(Some(8)).max_builtin_productions, Some(8));
-    /// ```
-    pub const fn max_builtin_productions(self, n: Option<u32>) -> Self {
-        ExiProfile { max_builtin_productions: n, ..self }
+    /// Whether built-in grammars or their productions are limited.
+    pub(crate) fn caps_grammars(&self) -> bool {
+        self.max_builtin_grammars.is_some()
+            || self.max_builtin_productions.is_some()
     }
 }
 
@@ -698,45 +676,6 @@ impl OptionsBuilder {
         OptionsBuilder {
             options: Options { profile: Some(p), ..self.options },
         }
-    }
-    /// Sets `localValuePartitions` on the stream's EXI Profile.
-    ///
-    /// ```
-    /// use exi::Options;
-    /// let o = Options::builder().local_value_partitions(false).build()?;
-    /// assert_eq!(o.profile().unwrap().local_value_partitions, false);
-    /// # Ok::<(), exi::Error>(())
-    /// ```
-    #[cfg(feature = "profile")]
-    pub fn local_value_partitions(self, on: bool) -> Self {
-        let p = self.options.profile.unwrap_or_default().local_value_partitions(on);
-        self.profile(p)
-    }
-    /// Sets `maximumNumberOfBuiltInElementGrammars` on the stream's EXI Profile.
-    ///
-    /// ```
-    /// use exi::Options;
-    /// let o = Options::builder().max_builtin_grammars(Some(2)).build()?;
-    /// assert_eq!(o.profile().unwrap().max_builtin_grammars, Some(2));
-    /// # Ok::<(), exi::Error>(())
-    /// ```
-    #[cfg(feature = "profile")]
-    pub fn max_builtin_grammars(self, n: Option<u32>) -> Self {
-        let p = self.options.profile.unwrap_or_default().max_builtin_grammars(n);
-        self.profile(p)
-    }
-    /// Sets `maximumNumberOfBuiltInProductions` on the stream's EXI Profile.
-    ///
-    /// ```
-    /// use exi::Options;
-    /// let o = Options::builder().max_builtin_productions(Some(5)).build()?;
-    /// assert_eq!(o.profile().unwrap().max_builtin_productions, Some(5));
-    /// # Ok::<(), exi::Error>(())
-    /// ```
-    #[cfg(feature = "profile")]
-    pub fn max_builtin_productions(self, n: Option<u32>) -> Self {
-        let p = self.options.profile.unwrap_or_default().max_builtin_productions(n);
-        self.profile(p)
     }
     /// Validates and returns the configured options.
     ///

@@ -28,10 +28,8 @@ pub(crate) mod whole;
 pub use reader::{EntityPolicy, StartTag, XmlConfig, XmlReader};
 pub use writer::{DynXmlWriter, PrefixPolicy, XmlWriter, XmlWriterConfig};
 
+pub(crate) use crate::name::{XML_NS, XMLNS_NS};
 use crate::{Error, ErrorKind};
-
-pub(crate) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-pub(crate) const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
 
 fn xml_err(detail: &'static str) -> Error {
     Error::new(ErrorKind::Xml, detail)

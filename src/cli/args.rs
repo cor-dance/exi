@@ -178,8 +178,12 @@ impl Args {
         &self,
         opts: Options,
         g: &'g exi::grammar::Grammars<'g>,
-        header: Header,
     ) -> WriterConfig<'g> {
+        let header = if self.bare {
+            Header::Bare { cookie: self.cookie }
+        } else {
+            Header::WithOptions { cookie: self.cookie }
+        };
         let c = WriterConfig::new(opts, g)
             .header(header)
             .canonical(self.canonical)

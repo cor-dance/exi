@@ -18,7 +18,7 @@ use std::vec::Vec;
 use super::{MATHML, SVG, XHTML, XLINK, XML_NS, XMLNS, uncoerce_name};
 use crate::coding::Sink;
 use crate::grammar::Grammars;
-use crate::stream::{EventSink, Status};
+use crate::stream::EventSink;
 use crate::{
     Error, ErrorKind, Event, Name, Reader, ReaderConfig, Result, Value,
 };
@@ -474,23 +474,7 @@ pub(crate) fn decode_with(
 ) -> Result<String> {
     let mut r: Reader = Reader::new(cfg)?;
     let mut w = HtmlWriter::new(Vec::new());
-    let mut rest = exi;
-    loop {
-        rest = &rest[r.feed(rest)..];
-        if rest.is_empty() {
-            r.end_input();
-        }
-        match crate::transcode(&mut r, &mut w)? {
-            Status::End => break,
-            Status::NeedInput if rest.is_empty() => {
-                return Err(Error::new(
-                    ErrorKind::Truncated,
-                    "the stream ends too soon",
-                ));
-            }
-            Status::NeedInput => {}
-        }
-    }
+    r.decode_all(exi, &mut w)?;
     String::from_utf8(w.into_sink()).map_err(|_| {
         Error::new(
             ErrorKind::Internal,

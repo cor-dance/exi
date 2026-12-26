@@ -1,4 +1,4 @@
-<p align="center"><img src="https://raw.githubusercontent.com/arcriley/exi/main/exi-logo.svg" alt="exi" width="480"></p>
+<p align="center"><img src="https://raw.githubusercontent.com/arcriley/exi/main/assets/exi-logo.svg" alt="exi" width="480"></p>
 
 # exi
 

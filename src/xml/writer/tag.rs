@@ -10,8 +10,7 @@
 //
 
 use super::*;
-
-const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
+use crate::name::XSD_NS;
 
 impl<S: Sink> XmlWriter<S> {
     fn lookup(&self, prefix: &str) -> Option<&str> {

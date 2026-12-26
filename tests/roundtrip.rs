@@ -107,11 +107,11 @@ fn plain_document() {
     }
 }
 
-/// The project logo (`exi-logo.svg`, shown in the README) round-trips exactly in every
+/// The project logo (`assets/exi-logo.svg`, shown in the README) round-trips exactly in every
 /// coding this build has, and comes out smaller than its text.
 #[test]
 fn logo_svg() {
-    let svg = include_str!("../exi-logo.svg");
+    let svg = include_str!("../assets/exi-logo.svg");
     let mut codings = vec![Coding::ByteAligned];
     if cfg!(feature = "bit-packed") {
         codings.push(Coding::BitPacked);

@@ -91,14 +91,11 @@ impl<'g> State<'g> {
     /// name `id` is coded.
     #[inline]
     pub fn at_slot(&self, t: Terminal, code: EventCode, id: NameId) -> Slot {
-        let kind = self.stack.last().map(|f| f.kind);
-        #[cfg(feature = "profile")]
-        let is_builtin = matches!(
-            kind,
-            Some(FrameKind::Builtin { .. } | FrameKind::CappedBuiltin { .. })
-        );
-        #[cfg(not(feature = "profile"))]
-        let is_builtin = matches!(kind, Some(FrameKind::Builtin { .. }));
+        let is_builtin = self.is_capped_builtin()
+            || matches!(
+                self.stack.last().map(|f| f.kind),
+                Some(FrameKind::Builtin { .. })
+            );
         if is_builtin {
             return match (id == XSI_TYPE, self.lexical()) {
                 (true, false) => Slot::QName,

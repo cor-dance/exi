@@ -16,11 +16,9 @@ use crate::engine::{self, Prepared, Slot, err};
 use crate::event::NsDecl;
 use crate::grammar::informed::TypeId;
 use crate::grammar::{EventCode, Terminal};
-use crate::name::Name;
+use crate::name::{Name, XSI_NS};
 use crate::value::{OwnedValue, Value};
 use crate::{ErrorKind, NameId, OwnedName, Result};
-
-const XSI_NS: &str = "http://www.w3.org/2001/XMLSchema-instance";
 
 pub(super) fn attr_order(name: Name<'_>, sort_names: bool) -> (u8, &str, &str) {
     let priority = match (name.uri(), name.local_name()) {
@@ -34,17 +32,6 @@ pub(super) fn attr_order(name: Name<'_>, sort_names: bool) -> (u8, &str, &str) {
 
 impl<S: Sink> Writer<'_, S> {
     fn resolve_qname(&self, text: &str) -> Option<OwnedName> {
-        let text = text.trim();
-        // Not a full NCName check (that needs the xml feature), but no
-        // name has whitespace, a second colon, or an empty part.
-        if text.is_empty()
-            || text.starts_with(':')
-            || text.ends_with(':')
-            || text.contains(char::is_whitespace)
-            || text.matches(':').nth(1).is_some()
-        {
-            return None;
-        }
         let pending = self.pending.iter().flat_map(|tag| {
             tag.ns.iter().rev().map(|(p, u)| (p.as_str(), u.as_str()))
         });
@@ -53,7 +40,7 @@ impl<S: Sink> Writer<'_, S> {
             .iter()
             .rev()
             .map(|(p, u, _)| (p.as_str(), u.as_str()));
-        Some(engine::resolve_qname(text, pending.chain(outer)).to_owned())
+        engine::parse_qname(text, pending.chain(outer)).map(|n| n.to_owned())
     }
 
     /// A value for a QName slot: a QName, or text resolved with the
@@ -428,10 +415,7 @@ impl<S: Sink> Writer<'_, S> {
         {
             self.write_attr(
                 Name::new(XSI_NS, "type"),
-                &Value::QName(Name::new(
-                    "http://www.w3.org/2001/XMLSchema",
-                    "anyType",
-                )),
+                &Value::QName(Name::new(crate::name::XSD_NS, "anyType")),
             )?;
         }
         for (n, v) in &p.attrs {

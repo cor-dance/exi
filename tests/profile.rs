@@ -39,17 +39,10 @@ fn decode_events(bytes: &[u8], set: &GrammarSet, opts: Option<Options>) -> Vec<O
 fn header_profile_roundtrip_and_exificient_bytes() {
     let cases = [
         ExiProfile::restrictive(),
-        ExiProfile::unbounded().local_value_partitions(false),
-        ExiProfile::unbounded()
-            .local_value_partitions(true)
-            .max_builtin_grammars(Some(2))
-            .max_builtin_productions(Some(5)),
-        ExiProfile::unbounded()
-            .local_value_partitions(false)
-            .max_builtin_grammars(Some(0)),
-        ExiProfile::unbounded()
-            .local_value_partitions(true)
-            .max_builtin_productions(Some(3)),
+        ExiProfile { local_value_partitions: false, ..ExiProfile::unbounded() },
+        ExiProfile { max_builtin_grammars: Some(2), max_builtin_productions: Some(5), ..ExiProfile::unbounded() },
+        ExiProfile { local_value_partitions: false, max_builtin_grammars: Some(0), ..ExiProfile::unbounded() },
+        ExiProfile { max_builtin_productions: Some(3), ..ExiProfile::unbounded() },
     ];
     for p in cases {
         let opts = Options::builder()
@@ -70,13 +63,11 @@ fn header_profile_roundtrip_and_exificient_bytes() {
     let exificient_prefixes: &[(ExiProfile, &str)] = &[
         (ExiProfile::restrictive(), "a005a04e0b00c004c020"),
         (
-            ExiProfile::unbounded().local_value_partitions(false),
+            ExiProfile { local_value_partitions: false, ..ExiProfile::unbounded() },
             "a005a04e0b00c004c000",
         ),
         (
-            ExiProfile::unbounded()
-                .max_builtin_grammars(Some(2))
-                .max_builtin_productions(Some(5)),
+            ExiProfile { max_builtin_grammars: Some(2), max_builtin_productions: Some(5), ..ExiProfile::unbounded() },
             "a005a04e0b00c004e060",
         ),
     ];
@@ -114,7 +105,7 @@ fn schemaless_rejects_grammar_capping_allows_local_value_off() {
     let opts_ok = Options::builder()
         .coding(Coding::ByteAligned)
         .value_partition_capacity(Some(16))
-        .local_value_partitions(false)
+        .profile(ExiProfile { local_value_partitions: false, ..ExiProfile::unbounded() })
         .build()
         .unwrap();
     let mut w = Writer::new(Vec::new(), WriterConfig::new(opts_ok.clone(), &g)).unwrap();
@@ -129,7 +120,7 @@ fn schemaless_rejects_grammar_capping_allows_local_value_off() {
     // Grammar capping requires schema-informed grammars
     let opts_bad = Options::builder()
         .coding(Coding::ByteAligned)
-        .max_builtin_grammars(Some(0))
+        .profile(ExiProfile { max_builtin_grammars: Some(0), ..ExiProfile::unbounded() })
         .build()
         .unwrap();
     let err = Writer::new(Vec::new(), WriterConfig::new(opts_bad, &g))
@@ -147,7 +138,7 @@ fn local_value_partitions_off_still_decodes_global_hits() {
     let opts = Options::builder()
         .coding(Coding::ByteAligned)
         .value_partition_capacity(Some(16))
-        .local_value_partitions(false)
+        .profile(ExiProfile { local_value_partitions: false, ..ExiProfile::unbounded() })
         .build()
         .unwrap();
     let mut w = Writer::new(Vec::new(), WriterConfig::new(opts.clone(), &g)).unwrap();
@@ -227,9 +218,7 @@ fn max_builtin_grammars_partial_cap_and_productions_cap() {
         .coding(Coding::ByteAligned)
         .schema_id(SchemaId::BuiltinTypes)
         .profile(
-            ExiProfile::unbounded()
-                .max_builtin_grammars(Some(2))
-                .max_builtin_productions(Some(4)),
+            ExiProfile { max_builtin_grammars: Some(2), max_builtin_productions: Some(4), ..ExiProfile::unbounded() },
         )
         .build()
         .unwrap();

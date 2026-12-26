@@ -39,7 +39,7 @@ use content::content_states;
 use glushkov::{Glushkov, TermKey, WORK_PER_STATE, too_many_states};
 
 /// The XML Schema namespace.
-pub(crate) const XS: &str = "http://www.w3.org/2001/XMLSchema";
+pub(crate) use crate::name::XSD_NS as XS;
 
 /// The most states a content model may have, by default.
 pub(crate) const MAX_STATES: usize = 65536;

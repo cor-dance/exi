@@ -17,7 +17,9 @@ use alloc::vec::Vec;
 use super::TopTables;
 use super::{Map, err, internal};
 use crate::grammar::Grammars;
-use crate::grammar::builtin::{ElementGrammar, Keep, TopLevel};
+#[cfg(feature = "profile")]
+use crate::grammar::builtin::CodeTable;
+use crate::grammar::builtin::{ElementGrammar, Keep, Learn, TopLevel};
 use crate::grammar::informed::{Schema, TypeId};
 use crate::{ErrorKind, Limits, NameId, Options, Preserve, Result};
 
@@ -74,6 +76,35 @@ pub(crate) enum Top {
 pub(super) struct Builtins {
     pub(super) index: Map<NameId, usize>,
     pub(super) grammars: Vec<ElementGrammar>,
+    /// Productions learned in `grammars`.
+    #[cfg(feature = "profile")]
+    productions: u64,
+}
+
+impl Builtins {
+    /// Learns in one of the grammars, in ElementContent when `content`.
+    #[inline]
+    pub(super) fn learn(
+        &mut self,
+        grammar: usize,
+        l: Learn,
+        content: bool,
+        budget: &mut u64,
+    ) -> Result<()> {
+        let g = &mut self.grammars[grammar];
+        #[cfg(feature = "profile")]
+        let before = *budget;
+        if content {
+            g.learn_content(l, budget)?;
+        } else {
+            g.learn_start_tag(l, budget)?;
+        }
+        #[cfg(feature = "profile")]
+        {
+            self.productions += before - *budget;
+        }
+        Ok(())
+    }
 }
 
 pub(crate) struct State<'g> {
@@ -104,19 +135,14 @@ pub(crate) struct State<'g> {
     /// The grammar state outside each open self-contained element,
     /// innermost last.
     pub(super) saved: Vec<Saved>,
-    #[cfg(feature = "profile")]
-    pub(super) max_builtin_grammars: Option<u32>,
-    #[cfg(feature = "profile")]
-    pub(super) max_builtin_productions: Option<u32>,
-    #[cfg(feature = "profile")]
-    pub(super) builtin_productions: u32,
+    /// Names of capped elements seen: their grammars would have learned
+    /// AT(xsi:type).
     #[cfg(feature = "profile")]
     pub(super) capped_seen: Map<NameId, ()>,
+    /// Start tags of capped elements, the first of a name and later
+    /// ones.
     #[cfg(feature = "profile")]
-    pub(super) capped_tables: Option<(
-        crate::grammar::builtin::CodeTable,
-        crate::grammar::builtin::CodeTable,
-    )>,
+    pub(super) capped_tables: Option<(CodeTable, CodeTable)>,
 }
 
 /// What a self-contained element moves aside: everything learned, and
@@ -164,38 +190,18 @@ impl<'g> State<'g> {
             stack: Vec::new(),
             saved: Vec::new(),
             #[cfg(feature = "profile")]
-            max_builtin_grammars: opts
-                .profile()
-                .and_then(|p| p.max_builtin_grammars),
-            #[cfg(feature = "profile")]
-            max_builtin_productions: opts
-                .profile()
-                .and_then(|p| p.max_builtin_productions),
-            #[cfg(feature = "profile")]
-            builtin_productions: 0,
-            #[cfg(feature = "profile")]
             capped_seen: Map::default(),
             #[cfg(feature = "profile")]
-            capped_tables: opts
-                .profile()
-                .filter(|p| {
-                    p.max_builtin_grammars.is_some()
-                        || p.max_builtin_productions.is_some()
-                })
-                .map(|_| {
-                    let g0 = crate::grammar::builtin::ElementGrammar::new(keep);
-                    let t0 = g0.start_tag().clone();
-                    let mut g1 = g0;
-                    let mut b = 1u64;
-                    let _ = g1.learn_start_tag(
-                        crate::grammar::builtin::Learn::XsiType(
-                            super::XSI_TYPE,
-                        ),
-                        &mut b,
-                    );
-                    let t1 = g1.start_tag().clone();
-                    (t0, t1)
-                }),
+            capped_tables: opts.profile().filter(|p| p.caps_grammars()).map(
+                |_| {
+                    let mut g = ElementGrammar::new(keep);
+                    let first = g.start_tag().clone();
+                    let xsi_type = Learn::XsiType(super::XSI_TYPE);
+                    // Cannot fail: the budget covers one production.
+                    let _ = g.learn_start_tag(xsi_type, &mut 1);
+                    (first, g.start_tag().clone())
+                },
+            ),
             opts,
         }
     }
@@ -284,20 +290,30 @@ impl<'g> State<'g> {
         self.top = Top::Done;
     }
 
-    #[cfg(feature = "profile")]
+    /// In the start tag of an element EXI Profile §3.1 caps.
+    #[inline]
     pub(crate) fn is_capped_builtin(&self) -> bool {
-        matches!(
-            self.stack.last().map(|f| f.kind),
-            Some(FrameKind::CappedBuiltin { .. })
-        )
+        #[cfg(feature = "profile")]
+        if let Some(Frame { kind: FrameKind::CappedBuiltin { .. }, .. }) =
+            self.stack.last()
+        {
+            return true;
+        }
+        false
     }
 
-    #[cfg(feature = "profile")]
-    pub(super) fn should_cap_new_builtin(&self) -> bool {
-        self.max_builtin_grammars
-            .is_some_and(|max| self.elems.grammars.len() as u32 >= max)
-            || self
-                .max_builtin_productions
-                .is_some_and(|max| self.builtin_productions >= max)
+    /// EXI Profile §3.2: no more built-in element grammars.
+    #[inline]
+    pub(super) fn caps_new_builtin(&self) -> bool {
+        #[cfg(feature = "profile")]
+        if let Some(p) = self.opts.profile() {
+            let grammars = self.elems.grammars.len() as u64;
+            return p
+                .max_builtin_grammars
+                .is_some_and(|n| grammars >= n as u64)
+                || p.max_builtin_productions
+                    .is_some_and(|n| self.elems.productions >= n as u64);
+        }
+        false
     }
 }

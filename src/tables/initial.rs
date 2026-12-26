@@ -18,12 +18,10 @@ use alloc::vec::Vec;
 use rustc_hash::FxBuildHasher;
 
 use super::partitions::{NamePart, UriPart, check_count};
+use crate::name::{XML_NS, XSD_NS, XSI_NS};
 use crate::strings::{GlobalStrings, Uri};
 use crate::{NameId, Result};
 
-pub(super) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-pub(super) const XSI_NS: &str = "http://www.w3.org/2001/XMLSchema-instance";
-pub(super) const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
 #[rustfmt::skip]
 const XSD_TYPES: [&str; 46] = [
     "ENTITIES", "ENTITY", "ID", "IDREF", "IDREFS", "NCName", "NMTOKEN",
@@ -82,6 +80,10 @@ impl InitialEntries {
 
     pub fn uris(&self) -> alloc::vec::Vec<&str> {
         self.uris.iter().map(|u| &*u.uri).collect()
+    }
+    /// URI number `uri`.
+    pub fn uri(&self, uri: u32) -> Option<&str> {
+        self.uris.get(uri as usize).map(|u| &*u.uri)
     }
     /// The local names of URI number `uri`; empty when out of range.
     pub fn locals(&self, uri: u32) -> alloc::vec::Vec<&str> {

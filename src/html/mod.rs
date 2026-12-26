@@ -81,8 +81,7 @@ pub(crate) const XHTML: &str = "http://www.w3.org/1999/xhtml";
 pub(crate) const SVG: &str = "http://www.w3.org/2000/svg";
 pub(crate) const MATHML: &str = "http://www.w3.org/1998/Math/MathML";
 pub(crate) const XLINK: &str = "http://www.w3.org/1999/xlink";
-pub(crate) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
-pub(crate) const XMLNS: &str = "http://www.w3.org/2000/xmlns/";
+pub(crate) use crate::name::{XML_NS, XMLNS_NS as XMLNS};
 
 /// What happens to a name XML does not allow.
 ///

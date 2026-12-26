@@ -874,3 +874,53 @@ fn failed_adoption_keeps_the_source_tree_intact() -> exi::Result<()> {
     assert!(dest.root().is_none());
     Ok(())
 }
+
+/// Longer than the reader's input buffer.
+#[test]
+fn long_exi_streams_parse() -> exi::Result<()> {
+    let strings = strings();
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings)?;
+    let xml = format!("<r>{}</r>", "<i>some text</i><j/>".repeat(3_000));
+    let doc = Document::parse_xml(&strings, xml.as_bytes())?;
+    let options = Options::builder().coding(Coding::ByteAligned).build()?;
+    let exi = doc.to_exi(&grammars, options)?;
+    assert!(exi.len() > 8_192);
+    let back = Document::parse_exi(&strings, &exi, &grammars)?;
+    assert_eq!(back.to_xml()?, xml);
+    let back = Document::parse_wire(&strings, &exi, &grammars)?;
+    assert_eq!(back.to_xml()?, xml);
+    let cut = &exi[..exi.len() / 2];
+    let e = Document::parse_exi(&strings, cut, &grammars).err().unwrap();
+    assert_eq!(e.kind(), ErrorKind::Truncated);
+    Ok(())
+}
+
+/// A tree built in a program can be deeper than a parser allows.
+#[cfg(feature = "xsd")]
+#[test]
+fn deep_trees_validate() -> exi::Result<()> {
+    use exi::validate::ValidationMode;
+    let strings = strings();
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="a"><xs:complexType><xs:sequence>
+            <xs:element ref="a" minOccurs="0"/>
+          </xs:sequence></xs:complexType></xs:element>
+        </xs:schema>"#,
+    )?;
+    let grammars = set.attach(&strings)?;
+    let mut doc = Document::new(&strings);
+    let mut last = doc.new_element("a")?;
+    doc.set_root(last)?;
+    for _ in 0..10_000 {
+        let next = doc.new_element("a")?;
+        doc.append_child(last, next)?;
+        last = next;
+    }
+    doc.validate(&grammars, ValidationMode::Strict)?;
+    let bad = doc.new_element("b")?;
+    doc.append_child(last, bad)?;
+    assert!(doc.validate(&grammars, ValidationMode::Strict).is_err());
+    Ok(())
+}

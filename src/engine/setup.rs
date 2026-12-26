@@ -13,6 +13,7 @@
 
 use super::{State, err};
 use crate::grammar::Grammars;
+use crate::name::XML_NS;
 use crate::options::{Coding, SchemaId};
 use crate::tables::{Initial, SessionTables, ValueRules};
 use crate::{ErrorKind, Limits, Name, Options, Result};
@@ -64,10 +65,7 @@ pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
     }
     #[cfg(feature = "profile")]
     if let Some(p) = opts.profile() {
-        if (p.max_builtin_grammars.is_some()
-            || p.max_builtin_productions.is_some())
-            && informed.is_none()
-        {
+        if p.caps_grammars() && informed.is_none() {
             return Err(err(
                 ErrorKind::Schema,
                 "EXI Profile grammar capping requires schema-informed grammars",
@@ -75,6 +73,22 @@ pub(crate) fn check_options(opts: &Options, g: &Grammars<'_>) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The name in a lexical xsi:type, or `None` when it cannot be a
+/// `QName`. Not a full NCName check, but no name has whitespace, a
+/// second colon, or an empty part.
+pub(crate) fn parse_qname<'a>(
+    text: &'a str,
+    bindings: impl Iterator<Item = (&'a str, &'a str)>,
+) -> Option<Name<'a>> {
+    let text = text.trim();
+    let bad = text.is_empty()
+        || text.starts_with(':')
+        || text.ends_with(':')
+        || text.contains(char::is_whitespace)
+        || text.matches(':').nth(1).is_some();
+    (!bad).then(|| resolve_qname(text, bindings))
 }
 
 /// Resolve a lexical xsi:type with the innermost bindings first.
@@ -85,7 +99,7 @@ pub(crate) fn resolve_qname<'a>(
 ) -> Name<'a> {
     let (prefix, local) = text.split_once(':').unwrap_or(("", text));
     let uri = match prefix {
-        "xml" => "http://www.w3.org/XML/1998/namespace",
+        "xml" => XML_NS,
         _ => bindings.find(|(p, _)| *p == prefix).map_or("", |(_, u)| u),
     };
     if prefix.is_empty() {
@@ -108,13 +122,13 @@ pub(crate) fn new_session<'g>(
         &Limits,
     ) -> SessionTables<'g>,
 ) -> (State<'g>, SessionTables<'g>) {
-    let mut rules = ValueRules::unbounded()
+    let rules = ValueRules::unbounded()
         .capacity(opts.value_partition_capacity())
         .max_length(opts.value_max_length());
     #[cfg(feature = "profile")]
-    if let Some(p) = opts.profile() {
-        rules = rules.local_partitions(p.local_value_partitions);
-    }
+    let rules = rules.local_partitions(
+        opts.profile().is_none_or(|p| p.local_value_partitions),
+    );
     let tables = make_tables(grammars.initial(), rules, &limits);
     (State::new(opts, grammars, limits), tables)
 }

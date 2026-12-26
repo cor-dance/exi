@@ -15,7 +15,7 @@ use exi::coding::IoSink;
 use exi::grammar::GrammarSet;
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader};
-use exi::{Header, Preserve, SchemaId, Status, Writer};
+use exi::{Preserve, SchemaId, Status, Writer};
 
 use crate::html::encode_html;
 use crate::schema::load_schema;
@@ -46,13 +46,7 @@ pub(crate) fn encode(a: &Args) -> Res<()> {
         .report_pis(a.preserve.contains(Preserve::PIS))
         .report_doctype(a.preserve.contains(Preserve::DTD));
     let mut x: XmlReader = XmlReader::new(cfg, &g);
-    let header = if a.bare {
-        Header::Bare { cookie: a.cookie }
-    } else {
-        Header::WithOptions { cookie: a.cookie }
-    };
-    let mut w =
-        Writer::new(IoSink(a.output()?), a.writer_config(opts, &g, header))?;
+    let mut w = Writer::new(IoSink(a.output()?), a.writer_config(opts, &g))?;
     let mut input = a.input()?;
     let mut buf = vec![0u8; CHUNK];
     let (mut at, mut len) = (0, 0);
@@ -76,25 +70,22 @@ pub(crate) fn encode(a: &Args) -> Res<()> {
     Ok(())
 }
 
+/// The options EXI for JSON fixes, with the flags' coding.
+#[cfg(feature = "json")]
+pub(crate) fn json_options(a: &Args) -> Res<exi::Options> {
+    let id = SchemaId::Id(exi::json::SCHEMA_ID.into());
+    Ok(a.options(true).strict(true).schema_id(id).build()?)
+}
+
 #[cfg(feature = "json")]
 fn encode_json(a: &Args) -> Res<()> {
     let mut text = String::new();
     a.input()?.read_to_string(&mut text)?;
-    let opts = a
-        .options(true)
-        .strict(true)
-        .schema_id(SchemaId::Id(exi::json::SCHEMA_ID.into()))
-        .build()?;
-    let header = if a.bare {
-        Header::Bare { cookie: a.cookie }
-    } else {
-        Header::WithOptions { cookie: a.cookie }
-    };
+    let opts = json_options(a)?;
     let strings = GlobalStrings::new(GlobalConfig::new())?;
     let set = exi::json::grammars();
     let g = set.attach(&strings)?;
-    let mut w =
-        Writer::new(IoSink(a.output()?), a.writer_config(opts, &g, header))?;
+    let mut w = Writer::new(IoSink(a.output()?), a.writer_config(opts, &g))?;
     exi::json::encode_json(&text, &mut w)?;
     w.into_sink().0.flush()?;
     Ok(())

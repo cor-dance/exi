@@ -298,11 +298,4 @@ impl<K: Kind> GlobalTable<K> {
     pub(crate) fn intern_id(&self, s: &str) -> Result<StrId<K>> {
         self.inner().intern(s).map(|id| StrId(id, PhantomData))
     }
-
-    /// Wraps an id the caller holds a reference to in a handle that
-    /// will release it.
-    #[allow(dead_code)] // for readers that keep values as handles; not used yet
-    pub(crate) fn hold(&self, id: StrId<K>) -> Held<'_, K> {
-        Held { table: self, id }
-    }
 }

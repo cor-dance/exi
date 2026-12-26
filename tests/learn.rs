@@ -10,7 +10,7 @@
 //
 //! Schemas learned from the documents in `fixtures/input/infer` accept those documents in
 //! strict streams, and the streams read back to the same elements, attributes and text.
-#![cfg(all(feature = "dom", feature = "xml"))]
+#![cfg(all(feature = "dom", feature = "xml", feature = "exig"))]
 
 use std::path::Path;
 
@@ -472,7 +472,6 @@ fn adding_examples_widens_values_and_relaxes_presence() {
 
 /// A tree read from XML in pieces, its learned grammars saved as `.exig` and loaded
 /// again, and the tree written as a strict stream under them.
-#[cfg(feature = "exig")]
 #[test]
 fn learn_dom_from_chunks_and_encode_with_reloaded_exig() -> exi::Result<()> {
     use exi::dom::{Document, DocumentBuilder, XmlParseOptions};

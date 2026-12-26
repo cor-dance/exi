@@ -68,7 +68,7 @@ impl Learner {
     pub(super) fn attribute(&mut self, uri: &str, local: &str, text: &str) {
         let max_enum = self.max_enum;
         let Some(f) = self.stack.last_mut() else { return };
-        if uri == XSI {
+        if uri == XSI_NS {
             // XML Schema allows xsi:nil, true or false, only on a
             // nillable element (cvc-elt 3.1).
             if local == "nil" {

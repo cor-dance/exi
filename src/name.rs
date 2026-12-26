@@ -39,6 +39,11 @@ use alloc::boxed::Box;
 use crate::strings::{LocalId, UriId};
 use crate::{Error, ErrorKind, Result};
 
+pub(crate) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+pub(crate) const XMLNS_NS: &str = "http://www.w3.org/2000/xmlns/";
+pub(crate) const XSI_NS: &str = "http://www.w3.org/2001/XMLSchema-instance";
+pub(crate) const XSD_NS: &str = "http://www.w3.org/2001/XMLSchema";
+
 /// A name as the numbers one session gives it: `uri` is its number in
 /// the session's URI partition, `local` its number in that URI's
 /// local-name partition. Both come from the session string table.

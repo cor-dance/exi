@@ -49,15 +49,17 @@ pub use parse::encode_json;
 pub use writer::JsonWriter;
 
 use alloc::borrow::Cow;
+use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::fmt::Write;
 
 use crate::chars::{is_name_char, is_name_start};
 use crate::grammar::GrammarSet;
 use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::{
     Error, ErrorKind, Header, Limits, Options, Reader, ReaderConfig, Result,
-    SchemaId, Writer, WriterConfig, transcode,
+    SchemaId, Writer, WriterConfig,
 };
 
 /// The EXI4JSON namespace URI (§3).
@@ -79,7 +81,8 @@ pub fn grammars() -> GrammarSet {
 }
 
 /// The default EXI4JSON [`Options`] (§2, Table 2-1): `strict = true`,
-/// `schemaId = "exi4json"`, and the crate's default coding (`BitPacked`).
+/// `schemaId = "exi4json"`, and the crate's default coding
+/// (`BitPacked`).
 ///
 /// ```
 /// use exi::json::{options, SCHEMA_ID};
@@ -98,9 +101,10 @@ pub fn options() -> Options {
 
 /// Escapes a JSON object key name as an XML NCName per EXI4JSON §3.1.1.
 ///
-/// Reserved element names (`map`, `array`, `string`, `number`, `boolean`,
-/// `null`, `other`) and the empty string are prefixed with `_.`.
-/// `_` and characters not valid in an XML NCName become `_{decimal}.`.
+/// Reserved element names (`map`, `array`, `string`, `number`,
+/// `boolean`, `null`, `other`) and the empty string are prefixed with
+/// `_.`. `_` and characters not valid in an XML NCName become
+/// `_{decimal}.`.
 ///
 /// ```
 /// use exi::json::escape_key;
@@ -112,13 +116,11 @@ pub fn options() -> Options {
 /// ```
 pub fn escape_key(key: &str) -> Cow<'_, str> {
     if key.is_empty() || RESERVED.contains(&key) {
-        let mut s = String::with_capacity(key.len() + 2);
-        s.push_str("_.");
-        s.push_str(key);
-        return Cow::Owned(s);
+        return Cow::Owned(format!("_.{key}"));
     }
     let ok = |i: usize, c: char| {
-        c != '_' && c != ':' && if i == 0 { is_name_start(c) } else { is_name_char(c) }
+        let allowed = if i == 0 { is_name_start(c) } else { is_name_char(c) };
+        allowed && !matches!(c, '_' | ':')
     };
     if key.chars().enumerate().all(|(i, c)| ok(i, c)) {
         return Cow::Borrowed(key);
@@ -128,7 +130,6 @@ pub fn escape_key(key: &str) -> Cow<'_, str> {
         if ok(i, c) {
             out.push(c);
         } else {
-            use core::fmt::Write;
             let _ = write!(out, "_{}.", c as u32);
         }
     }
@@ -154,36 +155,25 @@ pub fn unescape_key(name: &str) -> Result<Cow<'_, str>> {
     if !name.contains('_') {
         return Ok(Cow::Borrowed(name));
     }
+    let bad = || Error::new(ErrorKind::Value, "invalid EXI4JSON key escape");
     let mut out = String::with_capacity(name.len());
     let mut rest = name;
-    while let Some(pos) = rest.find('_') {
-        out.push_str(&rest[..pos]);
-        let after = &rest[pos + 1..];
-        let dot = after.find('.').ok_or_else(|| {
-            Error::new(ErrorKind::Value, "unterminated EXI4JSON key escape")
-        })?;
-        let digits = &after[..dot];
-        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
-            return Err(Error::new(
-                ErrorKind::Value,
-                "invalid EXI4JSON key escape",
-            ));
+    while let Some((plain, escape)) = rest.split_once('_') {
+        out.push_str(plain);
+        let (code, after) = escape.split_once('.').ok_or_else(bad)?;
+        if !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(bad());
         }
-        let cp: u32 = digits.parse().map_err(|_| {
-            Error::new(ErrorKind::Value, "EXI4JSON key escape out of range")
-        })?;
-        let c = char::from_u32(cp).ok_or_else(|| {
-            Error::new(ErrorKind::Value, "EXI4JSON key escape is not a Unicode scalar")
-        })?;
-        out.push(c);
-        rest = &after[dot + 1..];
+        let c = code.parse().ok().and_then(char::from_u32);
+        out.push(c.ok_or_else(bad)?);
+        rest = after;
     }
     out.push_str(rest);
     Ok(Cow::Owned(out))
 }
 
-/// Encodes JSON text as EXI4JSON using the default [`options`] and a bare
-/// header (matching EXIficient-for-JSON).
+/// Encodes JSON text as EXI4JSON using the default [`options`] and a
+/// bare header (matching EXIficient-for-JSON).
 ///
 /// ```
 /// # #[cfg(feature = "bit-packed")] {
@@ -196,7 +186,8 @@ pub fn to_exi(json: &str) -> Result<Vec<u8>> {
     to_exi_with(json, options(), Header::Bare { cookie: false })
 }
 
-/// Encodes JSON text as EXI4JSON with explicit [`Options`] and [`Header`].
+/// Encodes JSON text as EXI4JSON with explicit [`Options`] and
+/// [`Header`].
 ///
 /// ```
 /// use exi::json::{from_exi_with, to_exi_with, SCHEMA_ID};
@@ -218,8 +209,10 @@ pub fn to_exi_with(
     let strings = GlobalStrings::new(GlobalConfig::new())?;
     let set = grammars();
     let g = set.attach(&strings)?;
-    let mut w =
-        Writer::new(Vec::new(), WriterConfig::new(options, &g).header(header))?;
+    let mut w = Writer::new(
+        Vec::new(),
+        WriterConfig::new(options, &g).header(header),
+    )?;
     encode_json(json, &mut w)?;
     Ok(w.into_sink())
 }
@@ -237,20 +230,21 @@ pub fn to_exi_with(
 /// # Ok::<(), exi::Error>(())
 /// ```
 pub fn from_exi(exi: &[u8]) -> Result<String> {
-    if let Some(h) = crate::header::parse_header(exi, &Limits::new())? {
-        if let Some(o) = h.options {
-            if !matches!(o.schema_id(), SchemaId::Absent)
-                && !matches!(o.schema_id(), SchemaId::Id(id) if id.as_ref() == SCHEMA_ID)
-            {
-                return Err(Error::new(
-                    ErrorKind::Schema,
-                    "stream schemaId is not exi4json",
-                ));
-            }
-            return from_exi_with(exi, None);
+    let header = crate::header::parse_header(exi, &Limits::new())?;
+    let Some(o) = header.and_then(|h| h.options) else {
+        return from_exi_with(exi, Some(options()));
+    };
+    match o.schema_id() {
+        SchemaId::Absent => {}
+        SchemaId::Id(id) if &**id == SCHEMA_ID => {}
+        _ => {
+            return Err(Error::new(
+                ErrorKind::Schema,
+                "stream schemaId is not exi4json",
+            ));
         }
     }
-    from_exi_with(exi, Some(options()))
+    from_exi_with(exi, None)
 }
 
 /// Decodes EXI4JSON bytes to JSON text with optional out-of-band
@@ -277,10 +271,9 @@ pub fn from_exi_with(exi: &[u8], options: Option<Options>) -> Result<String> {
         cfg = cfg.options(o);
     }
     let mut r: Reader = Reader::new(cfg)?;
-    r.feed(exi);
-    r.end_input();
     let mut out = JsonWriter::new(Vec::new());
-    transcode(&mut r, &mut out)?;
-    String::from_utf8(out.into_sink())
-        .map_err(|_| Error::new(ErrorKind::Value, "invalid UTF-8 in JSON output"))
+    r.decode_all(exi, &mut out)?;
+    String::from_utf8(out.into_sink()).map_err(|_| {
+        Error::new(ErrorKind::Value, "invalid UTF-8 in JSON output")
+    })
 }

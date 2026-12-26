@@ -10,8 +10,8 @@
 //
 use alloc::vec::Vec;
 
-use super::initial::{XML_NS, XSD_NS, XSI_NS};
 use super::*;
+use crate::name::{XML_NS, XSD_NS, XSI_NS};
 use crate::strings::{
     GlobalConfig, GlobalStrings, LocalId, PrefixId, ValueId,
 };

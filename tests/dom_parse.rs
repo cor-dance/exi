@@ -374,7 +374,7 @@ fn mutations_never_diverge() {
         .iter()
         .map(|s| s.as_bytes().to_vec())
         .chain(std::fs::read("fixtures/input/complex.xml").ok())
-        .chain(std::fs::read("exi-logo.svg").ok())
+        .chain(std::fs::read("assets/exi-logo.svg").ok())
         .collect();
     let alphabet = b"<>/=\"'&;:!?-[]# \t\nabxmlns#x0123CDATA\x01\xc3\xa9\xef\xbf\xbe";
     let mut r = Lcg(7);

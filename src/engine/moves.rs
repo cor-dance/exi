@@ -78,13 +78,9 @@ impl<'g> State<'g> {
             None => self.elems.index.get(&id).copied(),
             Some(_) => None,
         };
-        #[cfg(feature = "profile")]
-        let cap_new = child.is_none()
-            && existing.is_none()
-            && self.should_cap_new_builtin();
-        #[cfg(not(feature = "profile"))]
-        let cap_new = false;
-        let new_grammar = child.is_none() && existing.is_none() && !cap_new;
+        let unknown = child.is_none() && existing.is_none();
+        let capped = unknown && self.caps_new_builtin();
+        let new_grammar = unknown && !capped;
         let learns =
             t == Terminal::SeAny
                 && (self.stack.last().is_some_and(|f| {
@@ -126,23 +122,12 @@ impl<'g> State<'g> {
             Some(f) => match &mut f.kind {
                 FrameKind::Builtin { grammar, content } => {
                     if t == Terminal::SeAny {
-                        let g = &mut self.elems.grammars[*grammar];
-                        #[cfg(feature = "profile")]
-                        let before = self.budget;
-                        if *content {
-                            g.learn_content(Learn::SE(id), &mut self.budget)?;
-                        } else {
-                            g.learn_start_tag(
-                                Learn::SE(id),
-                                &mut self.budget,
-                            )?;
-                        }
-                        #[cfg(feature = "profile")]
-                        {
-                            self.builtin_productions = self
-                                .builtin_productions
-                                .saturating_add((before - self.budget) as u32);
-                        }
+                        self.elems.learn(
+                            *grammar,
+                            Learn::SE(id),
+                            *content,
+                            &mut self.budget,
+                        )?;
                     }
                     *content = true;
                 }
@@ -183,13 +168,10 @@ impl<'g> State<'g> {
             }
             None => {
                 #[cfg(feature = "profile")]
-                if cap_new {
+                if capped {
                     let learned_xsi = self.capped_seen.contains_key(&id);
-                    self.stack.push(Frame {
-                        name: id,
-                        prefix,
-                        kind: FrameKind::CappedBuiltin { learned_xsi },
-                    });
+                    let kind = FrameKind::CappedBuiltin { learned_xsi };
+                    self.stack.push(Frame { name: id, prefix, kind });
                     return Ok(());
                 }
                 let grammar = existing.unwrap_or_else(|| {
@@ -224,21 +206,12 @@ impl<'g> State<'g> {
                 return Err(internal("AT in element content"));
             }
             if t == Terminal::AtAny {
-                let g = &mut self.elems.grammars[grammar];
-                #[cfg(feature = "profile")]
-                let before = self.budget;
                 let l = if id == XSI_TYPE {
                     Learn::XsiType(id)
                 } else {
                     Learn::AT(id)
                 };
-                g.learn_start_tag(l, &mut self.budget)?;
-                #[cfg(feature = "profile")]
-                {
-                    self.builtin_productions = self
-                        .builtin_productions
-                        .saturating_add((before - self.budget) as u32);
-                }
+                self.elems.learn(grammar, l, false, &mut self.budget)?;
             }
             return Ok(());
         }
@@ -274,20 +247,12 @@ impl<'g> State<'g> {
             FrameKind::Builtin { grammar, content } => {
                 // A one-part CH already names a learned production.
                 if code.len() > 1 {
-                    let g = &mut self.elems.grammars[*grammar];
-                    #[cfg(feature = "profile")]
-                    let before = self.budget;
-                    if *content {
-                        g.learn_content(Learn::CH, &mut self.budget)?;
-                    } else {
-                        g.learn_start_tag(Learn::CH, &mut self.budget)?;
-                    }
-                    #[cfg(feature = "profile")]
-                    {
-                        self.builtin_productions = self
-                            .builtin_productions
-                            .saturating_add((before - self.budget) as u32);
-                    }
+                    self.elems.learn(
+                        *grammar,
+                        Learn::CH,
+                        *content,
+                        &mut self.budget,
+                    )?;
                 }
                 *content = true;
             }
@@ -324,16 +289,12 @@ impl<'g> State<'g> {
             .ok_or_else(|| internal("EE outside an element"))?;
         if let FrameKind::Builtin { grammar, content: false } = f.kind {
             if code.len() > 1 {
-                #[cfg(feature = "profile")]
-                let before = self.budget;
-                self.elems.grammars[grammar]
-                    .learn_start_tag(Learn::EE, &mut self.budget)?;
-                #[cfg(feature = "profile")]
-                {
-                    self.builtin_productions = self
-                        .builtin_productions
-                        .saturating_add((before - self.budget) as u32);
-                }
+                self.elems.learn(
+                    grammar,
+                    Learn::EE,
+                    false,
+                    &mut self.budget,
+                )?;
             }
         }
         self.stack.pop();

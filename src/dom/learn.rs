@@ -165,6 +165,7 @@ use crate::grammar::informed::{
     ElementId, Representation, SimpleTypeId, TypeId,
 };
 use crate::lexical;
+use crate::name::{XML_NS, XSI_NS};
 use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::value::DateTimeKind;
 use crate::{Error, ErrorKind, OwnedName, Result};
@@ -178,9 +179,6 @@ use stats::{
     AttrStats, BOOL, DATE, DATETIME, DECIMAL, DOUBLE, ElemStats, Frame, INT,
     TIME, Values,
 };
-
-const XSI: &str = "http://www.w3.org/2001/XMLSchema-instance";
-const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
 
 /// How closely the schema follows the examples. See the [module documentation](self).
 ///
