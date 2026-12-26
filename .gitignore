@@ -4,6 +4,7 @@
 /fixtures/jars
 /xep-*.xml
 /fixtures/w3c
+/fixtures/exi2
 /build/
 /dist/
 /*.egg-info/
