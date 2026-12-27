@@ -42,8 +42,13 @@ The C ABI is still 0.14.
 
 - The `.exig` format: `string` and `enumeration` can have `whiteSpace`.
   Files with such types, other than the built-in ones, have to be made
-  again from the XSD, and their digests change. Other files stay the
-  same.
+  again from the XSD, and their digests change.
+- `.exig` files are smaller when a named type derives from a built-in
+  type such as `xs:date`: 42 bytes in place of 598 for a schema of one
+  such type. The files listed all the built-in types. Their digests
+  change. Old files are still read.
+- The digest of a schema no longer depends on the order it declares
+  elements that cannot appear, such as those with `maxOccurs="0"`.
 - Schemas are read as XSD version 1.1. An element with
   `vc:maxVersion="1.1"` is left out.
 - XML 1.0 output leaves out a declaration that takes a prefix's binding

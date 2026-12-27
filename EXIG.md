@@ -2,8 +2,8 @@
 
 An `.exig` file holds the schema-informed grammars EXI derives from a schema (EXI 1.0
 §8.5). A receiver needs only an EXI decoder and the EXIG schema to read it, and no XSD
-compiler. Equal grammars are meant to give byte-equal files, so the file's SHA-256 names
-the grammars. [Known gaps](#known-gaps) lists where that fails today.
+compiler. Equal grammars give byte-equal files, so the file's SHA-256 names the grammars.
+[Known gaps](#known-gaps) has the one exception.
 
 EXI 1.0 leaves it to the two sides to agree on a schema, and on what `schemaId` means.
 `.exig` gives them a file to exchange and a name for it: whoever has an EXI file and its
@@ -161,11 +161,15 @@ With `builtinTypes="true"`, the XML Schema built-in types come first and are not
 The lists in the document continue from 46. The reference table is the EXIG schema's
 own grammars (`src/grammar/exig_tables.rs`).
 
+A listed type whose `base` is a built-in type makes that type castable.
+
 A writer sets `builtinTypes` whenever the grammars start with exactly these types.
 
 The five types XSD 1.1 adds (`anyAtomicType`, `dateTimeStamp`, `dayTimeDuration`,
 `yearMonthDuration` and `error`) are not among the 46. Grammars have them only when the
-schema names them, and the file then lists them. See [Known gaps](#known-gaps).
+schema names them, and the file lists them with the other named types. With
+`anyAtomicType` a file has no `builtinTypes` and lists every type, because the built-in
+types then derive from it.
 
 ### Order
 
@@ -182,7 +186,8 @@ The walk visits, in this order:
 2. the global elements, sorted by local name then URI;
 3. the other named types;
 4. the elements nothing above reaches, such as one with `maxOccurs="0"`, which fragment
-   grammars still list (EXI §8.5.2);
+   grammars still list (EXI §8.5.2). They are sorted by local name, then URI, then the
+   number of their type if it has one yet (those without come last), then `nillable`;
 5. the types of the global attributes.
 
 **Elements and simple types:** in the order the same walk first reaches them.
@@ -458,13 +463,9 @@ or require the `.exig` decoder or SHA-256 at runtime.
 
 ## Known gaps
 
-Fixing either of these changes the files and digests of the schemas it affects.
-
-- Elements the canonical walk does not reach are numbered in the order the schema
-  declares them. Two schemas that differ only in that order give different files.
-- A schema that names an XSD 1.1 built-in type gets a file without `builtinTypes`, with
-  all 46 types written out, because the new type sorts among them. An element of type
-  `xs:dayTimeDuration` makes a 659-byte file where `xs:duration` makes 37.
+Two elements can have one name, anonymous types that differ, and no place in any content.
+They are then numbered in the order the schema declares them, so two schemas that differ
+only in that order give different files.
 
 ## EXI 2
 

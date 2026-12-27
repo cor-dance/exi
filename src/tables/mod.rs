@@ -216,6 +216,8 @@ mod tests;
 mod values;
 
 pub(crate) use self::cache::NameCache;
+#[cfg(feature = "exig")]
+pub(crate) use self::initial::XSD_TYPES;
 pub use self::initial::{Initial, InitialEntries};
 pub use self::rules::ValueRules;
 pub use self::session::SessionTables;

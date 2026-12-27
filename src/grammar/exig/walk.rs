@@ -83,22 +83,25 @@ impl Walk {
             walked: alloc::vec![false; s.types.len()],
             attributes: s.attributes.clone(),
         };
-        // Named types first: the XML Schema built-in types by local
-        // name, then the others by URI then local name.
+        // Named types first: the built-in types `builtinTypes` stands
+        // for by local name, then the others by URI then local name.
+        let builtin = |n: &OwnedName| {
+            &*n.uri == XS && crate::tables::XSD_TYPES.contains(&&*n.local)
+        };
         let mut named: Vec<(&OwnedName, usize)> = s
             .types
             .iter()
             .enumerate()
             .filter_map(|(i, t)| Some((t.name.as_ref()?, i)))
             .collect();
-        named.sort_by_key(|(n, _)| (&*n.uri != XS, &*n.uri, &*n.local));
+        named.sort_by_key(|(n, _)| (!builtin(n), &*n.uri, &*n.local));
         for &(_, t) in &named {
             w.types.add(t);
         }
         // Then a depth-first walk from the built-in types (so their
         // simple types come first too), the globals, then the other
         // named types.
-        for &(_, t) in named.iter().filter(|(n, _)| &*n.uri == XS) {
+        for &(_, t) in named.iter().filter(|(n, _)| builtin(n)) {
             w.ty(s, t);
         }
         let mut globals: Vec<ElementId> = s.globals.clone();
@@ -110,10 +113,20 @@ impl Walk {
             w.ty(s, t);
         }
         // Elements no walk reaches still name FragmentContent entries.
-        for (e, d) in s.elements.iter().enumerate() {
-            if Some(d.ty) != s.relaxed {
-                w.element(s, e);
-            }
+        // Types already numbered tell those of one name apart.
+        let mut rest: Vec<usize> = (0..s.elements.len())
+            .filter(|&e| {
+                w.elements.new[e].is_none()
+                    && Some(s.elements[e].ty) != s.relaxed
+            })
+            .collect();
+        rest.sort_by_key(|&e| {
+            let d = &s.elements[e];
+            let ty = w.types.new[d.ty.0 as usize].unwrap_or(u32::MAX);
+            (local_first(&d.name), ty, d.nillable)
+        });
+        for e in rest {
+            w.element(s, e);
         }
         let locals: Vec<Vec<&str>> = (0..entries.uris().len() as u32)
             .map(|u| entries.locals(u))

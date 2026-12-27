@@ -169,7 +169,11 @@ fn rep(set: &GrammarSet, local: &str) -> String {
                 .position(|e| start(e).as_deref() == Some("scalar"))
                 .unwrap();
             let n: usize = attr(i + scalar, "type").unwrap().parse().unwrap();
-            return simple[n].clone();
+            // The 46 built-in types come first, listed or not.
+            let short = evs.iter().any(|e| {
+                matches!(e, Attribute(n, _) if n.as_name().local_name() == "builtinTypes")
+            });
+            return simple[if short { n - 46 } else { n }].clone();
         }
     }
     panic!("no type {local}")

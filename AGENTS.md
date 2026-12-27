@@ -312,9 +312,9 @@ Open questions:
   canonical order `EXIG.md` describes. The XML form `exi exig` prints serves as the text
   form. `.exig` 1 stays the way to share grammars for EXI 1.0, as a separate file. An
   EXI 2 file will refer to `.exig` 2 grammars or hold them itself. libexi maintains the
-  EXI 1.0 wire format and will mainly support EXI 2's, which is not designed yet. Arc's proposal: the header's
-  `schemaId` becomes `grammar`, holding the `.exig` digest. A file cannot name itself, so
-  `.exig` has no `schemaId` attribute.
+  EXI 1.0 wire format and will mainly support EXI 2's, which is not designed yet. Arc's
+  proposal: the header's `schemaId` becomes `grammar`, holding the `.exig` digest. A file
+  cannot name itself, so `.exig` has no `schemaId` attribute.
 - HTML profile: permanent profile identifiers in place of `urn:libexi:`; typed
   attributes in profile version 2 (`width`, `tabindex`); registering the `schema`
   parameter of `application/exi`.

@@ -23,7 +23,7 @@ use crate::strings::{GlobalStrings, Uri};
 use crate::{NameId, Result};
 
 #[rustfmt::skip]
-const XSD_TYPES: [&str; 46] = [
+pub(crate) const XSD_TYPES: [&str; 46] = [
     "ENTITIES", "ENTITY", "ID", "IDREF", "IDREFS", "NCName", "NMTOKEN",
     "NMTOKENS", "NOTATION", "Name", "QName", "anySimpleType", "anyType",
     "anyURI", "base64Binary", "boolean", "byte", "date", "dateTime", "decimal",

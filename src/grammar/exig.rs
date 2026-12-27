@@ -453,6 +453,102 @@ mod tests {
         assert_eq!(error.kind(), ErrorKind::Schema);
     }
 
+    fn digest(declarations: &str) -> String {
+        let xsd = format!(
+            r#"<xs:schema xmlns:xs="{XS}">
+              <xs:element name="r" type="xs:int"/>{declarations}</xs:schema>"#
+        );
+        let set = GrammarSet::from_xsd(xsd.as_bytes()).unwrap();
+        let file = set.to_exig().unwrap();
+        let back = GrammarSet::from_exig(&file).unwrap();
+        assert_eq!(back.to_exig().unwrap(), file);
+        set.digest().unwrap()
+    }
+
+    /// Elements that cannot appear are in the file for the fragment
+    /// grammar. The order the schema declares them in is not.
+    #[test]
+    fn unused_elements_have_one_order() {
+        let with = |elements: [&str; 4]| {
+            let unused: String = elements
+                .iter()
+                .map(|e| {
+                    format!(r#"<xs:element {e} minOccurs="0" maxOccurs="0"/>"#)
+                })
+                .collect();
+            digest(&format!(
+                r#"<xs:element name="q"><xs:complexType>
+                  <xs:sequence>{unused}</xs:sequence>
+                </xs:complexType></xs:element>"#
+            ))
+        };
+        let a = r#"name="a" type="xs:date""#;
+        let b = r#"name="b" type="xs:time""#;
+        let b_int = r#"name="b" type="xs:int""#;
+        let b_nil = r#"name="b" type="xs:int" nillable="true""#;
+        let first = with([a, b, b_int, b_nil]);
+        assert_eq!(with([b_nil, b_int, b, a]), first);
+        assert_eq!(with([b, a, b_nil, b_int]), first);
+    }
+
+    /// The types XSD 1.1 adds come after the ones `builtinTypes` stands
+    /// for. `anyAtomicType` changes what those derive from, so with it
+    /// they are written out.
+    #[test]
+    fn xsd_1_1_types_follow_the_built_in_ones() {
+        for (ty, short) in [
+            ("dateTimeStamp", true),
+            ("dayTimeDuration", true),
+            ("yearMonthDuration", true),
+            ("error", true),
+            ("anyAtomicType", false),
+        ] {
+            let xsd = format!(
+                r#"<xs:schema xmlns:xs="{XS}" targetNamespace="a:first">
+                  <xs:complexType name="T"/>
+                  <xs:element name="e" type="xs:{ty}"/></xs:schema>"#
+            );
+            let set = GrammarSet::from_xsd(xsd.as_bytes()).unwrap();
+            let file = set.to_exig().unwrap();
+            let grammar = exig_grammars().unwrap();
+            let doc = read_doc(&grammar, &file, Limits::new()).unwrap();
+            assert_eq!(doc.builtin_types, short, "{ty}");
+            let back = GrammarSet::from_exig(&file).unwrap();
+            assert_eq!(back.to_exig().unwrap(), file, "{ty}");
+            // What derives from what is kept, both ways.
+            let names = ["anySimpleType", "string", "dateTime", "duration"];
+            for x in names.into_iter().chain([ty]) {
+                for y in names.into_iter().chain([ty]) {
+                    let derives = |set: &GrammarSet| {
+                        let id = |n| set.type_id(XS, n).unwrap();
+                        let schema = set.schema.as_ref().unwrap();
+                        schema.derives_from(id(x), id(y))
+                    };
+                    assert_eq!(derives(&back), derives(&set), "{x} {y}");
+                }
+            }
+        }
+    }
+
+    /// A named type derived from a built-in one makes that castable,
+    /// which its `base` says.
+    #[test]
+    fn deriving_from_a_built_in_type_keeps_the_short_form() {
+        for base in ["date", "boolean", "duration", "int", "string"] {
+            let xsd = format!(
+                r#"<xs:schema xmlns:xs="{XS}">
+                  <xs:element name="e" type="xs:{base}"/>
+                  <xs:simpleType name="T"><xs:restriction base="xs:{base}"/>
+                  </xs:simpleType></xs:schema>"#
+            );
+            let set = GrammarSet::from_xsd(xsd.as_bytes()).unwrap();
+            let doc = Doc::from_model(&Model::from_set(&set).unwrap());
+            assert!(doc.unwrap().builtin_types, "{base}");
+            let back = GrammarSet::from_exig(&set.to_exig().unwrap()).unwrap();
+            assert_eq!(Model::from_set(&back), Model::from_set(&set));
+        }
+    }
+
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {
         let grammar = exig_grammars().unwrap();
         let bytes = include_bytes!("../../fixtures/input/complex.exig");

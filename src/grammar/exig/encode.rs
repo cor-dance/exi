@@ -27,7 +27,10 @@ impl Doc {
             && (0..nb).all(|i| {
                 let t = &m.types[i];
                 t.name == bi.types[i].name
-                    && t.castable == bi.types[i].castable
+                    && base[i] == bi.base[i]
+                    // Types derived from it make it castable.
+                    && t.castable
+                        == (bi.types[i].castable || !t.casts.is_empty())
                     && t.states == bi.types[i].states
                     && t.casts
                         .iter()
