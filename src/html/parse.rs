@@ -110,45 +110,36 @@ fn parse_into<S: EventSink>(
 ) -> Result<()> {
     let dom = parse_document(RcDom::default(), ParseOpts::default()).one(html);
     let mut ser = HtmlSerializer::new(sink, opts.clone());
-    for child in dom.document.children.borrow().iter() {
-        walk(child, &mut ser, &start, &end)?;
+    // The nodes still to write, the next one last, and whether an
+    // element's content is written: a page nests as deep as it likes.
+    let mut todo = Vec::new();
+    let push = |todo: &mut Vec<(Handle, bool)>, parent: &Handle| {
+        let children = parent.children.borrow();
+        todo.extend(children.iter().rev().map(|c| (c.clone(), false)));
+    };
+    push(&mut todo, &dom.document);
+    while let Some((node, written)) = todo.pop() {
+        let r = match &node.data {
+            NodeData::Element { name, .. } if written => end(&mut ser, name),
+            NodeData::Element { name, attrs, template_contents, .. } => {
+                todo.push((node.clone(), true));
+                if let Some(t) = template_contents.borrow().as_ref() {
+                    push(&mut todo, t);
+                }
+                push(&mut todo, &node);
+                start(&mut ser, name, &mut attrs.borrow_mut())
+            }
+            NodeData::Text { contents } => ser.write_text(&contents.borrow()),
+            NodeData::Comment { contents } => ser.write_comment(contents),
+            NodeData::Doctype { name, .. } => ser.write_doctype(name),
+            NodeData::ProcessingInstruction { target, contents } => {
+                ser.write_processing_instruction(target, contents)
+            }
+            NodeData::Document => Ok(()),
+        };
+        r.map_err(|_| err(&mut ser))?;
     }
     ser.finish()
-}
-
-/// One node and what is inside it, through the serializer's events.
-fn walk<S: EventSink>(
-    node: &Handle,
-    ser: &mut HtmlSerializer<'_, S>,
-    start: &impl Fn(
-        &mut HtmlSerializer<'_, S>,
-        &QualName,
-        &mut [Attribute],
-    ) -> std::io::Result<()>,
-    end: &impl Fn(&mut HtmlSerializer<'_, S>, &QualName) -> std::io::Result<()>,
-) -> Result<()> {
-    let r = match &node.data {
-        NodeData::Element { name, attrs, template_contents, .. } => {
-            start(ser, name, &mut attrs.borrow_mut()).map_err(|_| err(ser))?;
-            for c in node.children.borrow().iter() {
-                walk(c, ser, start, end)?;
-            }
-            if let Some(t) = template_contents.borrow().as_ref() {
-                for c in t.children.borrow().iter() {
-                    walk(c, ser, start, end)?;
-                }
-            }
-            end(ser, name)
-        }
-        NodeData::Text { contents } => ser.write_text(&contents.borrow()),
-        NodeData::Comment { contents } => ser.write_comment(contents),
-        NodeData::Doctype { name, .. } => ser.write_doctype(name),
-        NodeData::ProcessingInstruction { target, contents } => {
-            ser.write_processing_instruction(target, contents)
-        }
-        NodeData::Document => Ok(()),
-    };
-    r.map_err(|_| err(ser))
 }
 
 fn err<S: EventSink>(ser: &mut HtmlSerializer<'_, S>) -> Error {

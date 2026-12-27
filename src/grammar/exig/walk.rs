@@ -137,33 +137,41 @@ impl Walk {
     }
 
     pub(super) fn ty(&mut self, s: &Schema, t: usize) {
-        if core::mem::replace(&mut self.walked[t], true) {
-            return;
-        }
-        self.types.add(t);
-        let td = &s.types[t];
-        for st in state_order(&td.states).order {
-            for p in &td.states[st] {
-                if let Some(ty) = p.ty {
-                    self.simple(s, ty);
+        // The types being walked, each with its productions still to
+        // come: types can nest as deep as a schema is long.
+        let mut open = Vec::new();
+        let mut next = Some(t);
+        loop {
+            if let Some(t) = next.take() {
+                if !core::mem::replace(&mut self.walked[t], true) {
+                    self.types.add(t);
+                    let states = &s.types[t].states;
+                    let order = state_order(states).order.into_iter();
+                    open.push(order.flat_map(move |st| &states[st]));
                 }
-                if let Some(e) = p.elem {
-                    self.element(s, e.0 as usize);
-                }
+            }
+            let Some(productions) = open.last_mut() else { return };
+            let Some(p) = productions.next() else {
+                open.pop();
+                continue;
+            };
+            if let Some(ty) = p.ty {
+                self.simple(s, ty);
+            }
+            if let Some(e) = p.elem.filter(|e| self.elements.add(e.0 as usize))
+            {
+                next = Some(s.elem(e).ty.0 as usize);
             }
         }
     }
 
-    pub(super) fn simple(&mut self, s: &Schema, t: SimpleTypeId) {
-        if !self.simple.add(t.0 as usize) {
-            return;
-        }
-        match s.rep(t) {
-            Representation::List(dep)
-            | Representation::Enumeration { base: dep, .. } => {
-                self.simple(s, *dep)
+    pub(super) fn simple(&mut self, s: &Schema, mut t: SimpleTypeId) {
+        while self.simple.add(t.0 as usize) {
+            match s.rep(t) {
+                Representation::List(dep)
+                | Representation::Enumeration { base: dep, .. } => t = *dep,
+                _ => return,
             }
-            _ => {}
         }
     }
 

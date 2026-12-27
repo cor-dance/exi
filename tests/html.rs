@@ -257,6 +257,14 @@ fn parser_coercion_and_doctype_options() {
     assert!(with.starts_with("<!DOCTYPE html>"));
 }
 
+/// Nothing recurses into the page, so its depth is not the stack's.
+#[test]
+fn deep_pages_encode() {
+    let page = format!("{}x", "<span>".repeat(20_000));
+    let xhtml = exi::html::html_to_xhtml(&page).unwrap();
+    assert_eq!(xhtml.matches("</span>").count(), 20_000);
+}
+
 #[test]
 fn implied_elements_count_toward_the_writer_depth_limit() {
     let pool = GlobalStrings::new(GlobalConfig::new()).unwrap();

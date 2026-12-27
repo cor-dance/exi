@@ -35,6 +35,8 @@ ABI. Versions follow [Semantic Versioning]; before
   chain of derived types could take gigabytes or hours. Reading it fails
   with `ErrorKind::Limit`. Grammars with many elements in one state, or
   many derived types, build faster.
+- An HTML page with thousands of nested elements overflowed the stack.
+  So did the digest of a schema with a very long chain of types.
 - `Decimal::from_scaled` takes any number of fraction digits. It
   panicked with 20 or more.
 

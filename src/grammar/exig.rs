@@ -391,6 +391,29 @@ mod tests {
         assert_eq!(chain(1500).err(), Some(ErrorKind::Limit));
     }
 
+    /// Each type here is reached only through the one before it.
+    #[test]
+    fn deep_types_have_a_digest() {
+        let mut b = GrammarSet::builder();
+        let n = 50_000;
+        let types: Vec<_> = (0..n).map(|_| b.reserve_type(None)).collect();
+        let mut first = None;
+        for (i, &t) in types.iter().enumerate() {
+            let e = b.element(OwnedName::new("", "e"), t, false);
+            first.get_or_insert(e);
+            let element = ElementId(e.0 + 1);
+            b.set_states(
+                t,
+                vec![match i + 1 < n {
+                    true => vec![Prod::Se { element, next: 0 }, Prod::EE],
+                    false => vec![Prod::EE],
+                }],
+            );
+        }
+        b.global(first.unwrap());
+        b.build().unwrap().digest().unwrap();
+    }
+
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {
         let grammar = exig_grammars().unwrap();
         let bytes = include_bytes!("../../fixtures/input/complex.exig");
