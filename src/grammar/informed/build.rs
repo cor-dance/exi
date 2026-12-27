@@ -113,26 +113,28 @@ impl GrammarBuilder {
                     })
                 };
                 let content = states.iter().position(|st| !has_at(st));
+                let content = content.unwrap_or(states.len()) as u32;
+                let (prods, ends) = TypeDef::flat(states);
                 TypeDef {
                     name: name.clone(),
-                    content: content.unwrap_or(states.len()) as u32,
-                    states,
+                    content,
+                    prods,
+                    ends,
                     castable: castable[i],
-                    casts,
+                    casts: casts.into(),
                     base: bases[i],
                 }
             })
             .collect();
-        let closed =
-            !types.iter().flat_map(|t| &t.states).flatten().any(|p| {
-                matches!(
-                    p.term,
-                    Terminal::AtUri(_)
-                        | Terminal::AtAny
-                        | Terminal::SeUri(_)
-                        | Terminal::SeAny
-                )
-            });
+        let closed = !types.iter().flat_map(|t| &*t.prods).any(|p| {
+            matches!(
+                p.term,
+                Terminal::AtUri(_)
+                    | Terminal::AtAny
+                    | Terminal::SeUri(_)
+                    | Terminal::SeAny
+            )
+        });
 
         let key = |e: &ElementId| local_first(&elements[e.0 as usize].name);
         let mut globals = b.globals.clone();
@@ -155,19 +157,19 @@ impl GrammarBuilder {
         let (simple_names, simple): (Vec<_>, Vec<_>) =
             b.simple.into_iter().unzip();
         let schema = Schema {
-            simple,
-            white_space: b.white_space,
-            simple_names,
-            simple_meta: b.simple_meta,
-            types,
-            elements,
-            globals,
-            fragment,
+            simple: simple.into(),
+            white_space: b.white_space.into(),
+            simple_names: simple_names.into(),
+            simple_meta: b.simple_meta.into(),
+            types: types.into(),
+            elements: elements.into(),
+            globals: globals.into(),
+            fragment: fragment.into(),
             relaxed,
             closed,
             builtin_only: entries == InitialEntries::builtin_types(),
-            attributes: globals_at,
-            substitutions: b.substitutions,
+            attributes: globals_at.into(),
+            substitutions: b.substitutions.into(),
         };
         drop(ids);
         Ok(GrammarSet::new(entries, Some(schema)))

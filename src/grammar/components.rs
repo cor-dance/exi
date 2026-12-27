@@ -19,7 +19,7 @@ mod builtins;
 mod content;
 mod glushkov;
 
-use alloc::boxed::Box;
+use alloc::borrow::Cow;
 use alloc::collections::{BTreeMap, BTreeSet};
 use alloc::string::String;
 use alloc::vec::Vec;

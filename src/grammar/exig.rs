@@ -82,6 +82,7 @@ mod shape;
 mod walk;
 mod write;
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
@@ -89,7 +90,7 @@ use alloc::vec::Vec;
 
 use crate::grammar::informed::{
     ElementId, IProd, IntegerRep, Prod, Representation, Schema, SimpleTypeId,
-    TypeId, WhiteSpace, local_first, schema_err, simple_states,
+    TypeDef, TypeId, WhiteSpace, local_first, schema_err, simple_states,
 };
 use crate::grammar::{GrammarSet, Terminal};
 use crate::header::Header;
@@ -99,7 +100,7 @@ use crate::tables::InitialEntries;
 use crate::value::{BinaryKind, DateTimeKind, OwnedValue};
 use crate::writer::{Writer, WriterConfig};
 use crate::{
-    Coding, Error, ErrorKind, EventSink, Limits, Options, OwnedEvent,
+    Coding, Error, ErrorKind, EventSink, Limits, NameId, Options, OwnedEvent,
     OwnedName, Result, Step,
 };
 
@@ -145,7 +146,7 @@ use crate::name::XSD_NS as XS;
 /// # Ok::<(), exi::Error>(())
 /// ```
 pub fn exig_grammars() -> Result<GrammarSet> {
-    super::exig_tables::model().build()
+    super::exig_tables::grammars()
 }
 
 /// The built-in types alone, as a schema without declarations has them.
@@ -251,9 +252,9 @@ impl GrammarSet {
 /// needs the core `exi` dependency under that name, with no `exig`
 /// feature.
 ///
-/// The expression constructs the grammar once with the ordinary
-/// builder. The target needs an allocator and can share the result
-/// across streams.
+/// The expression is constant tables: a device keeps them in flash,
+/// and getting the grammars allocates nothing. Both crates have to use
+/// the same version of `exi`.
 ///
 /// ```
 /// use exi::grammar::exig::compile_to_rust;
@@ -261,7 +262,7 @@ impl GrammarSet {
 ///     env!("CARGO_MANIFEST_DIR"), "/fixtures/input/complex.exig"
 /// ));
 /// let source = compile_to_rust(bytes)?;
-/// assert!(source.contains("::exi::grammar::GrammarSet::builder()"));
+/// assert!(source.contains("::exi::grammar::fixed"));
 /// assert!(compile_to_rust(b"invalid").is_err());
 /// # Ok::<(), exi::Error>(())
 /// ```
@@ -281,12 +282,12 @@ impl GrammarSet {
     /// ```
     /// use exi::grammar::{GrammarSet, exig::exig_grammars};
     /// let source = exig_grammars()?.to_rust()?;
-    /// assert!(source.contains("::exi::grammar::GrammarSet::builder()"));
+    /// assert!(source.contains("::exi::grammar::fixed"));
     /// assert!(GrammarSet::schemaless().to_rust().is_err());
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn to_rust(&self) -> Result<String> {
-        rust_of(&Model::from_set(self)?)
+        rust_of(&Model::from_set(self)?, "::exi")
     }
 }
 
@@ -295,7 +296,7 @@ mod tests {
     use alloc::vec;
 
     use super::read::{Node, type_of};
-    use super::rust::render_tables;
+    use super::rust::tables_of;
     use super::*;
 
     include!("../../tests/support/cases.rs");
@@ -445,7 +446,7 @@ mod tests {
         assert_eq!(facets, [Preserve, Replace, Preserve, Collapse]);
         let back = GrammarSet::from_exig(&file).unwrap();
         assert_eq!(back.to_exig().unwrap(), file);
-        assert!(back.to_rust().unwrap().contains(", WhiteSpace::Replace);"));
+        assert!(back.to_rust().unwrap().contains("WhiteSpace::Replace,"));
 
         doc.simple[0].1 = Collapse;
         let wire = write_doc(&grammar, &doc).unwrap();
@@ -601,7 +602,7 @@ mod tests {
     #[test]
     fn exig_tables_are_current() {
         let set = GrammarSet::from_xsd(EXIG_SCHEMA.as_bytes()).unwrap();
-        let src = render_tables(&Model::from_set(&set).unwrap());
+        let src = tables_of(&Model::from_set(&set).unwrap());
         let path =
             concat!(env!("CARGO_MANIFEST_DIR"), "/src/grammar/exig_tables.rs");
         if std::env::var("EXIG_REGEN").is_ok() {

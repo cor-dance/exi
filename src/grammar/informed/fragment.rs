@@ -111,12 +111,15 @@ fn element_fragment(
     content.push(prod(Terminal::EE, 0, None, None));
     content.push(prod(Terminal::CH, 2, None, None));
     start.extend(content.iter().cloned());
+    let (prods, ends) =
+        TypeDef::flat(alloc::vec![start, content.clone(), content]);
     TypeDef {
         name: None,
-        states: alloc::vec![start, content.clone(), content],
+        prods,
+        ends,
         content: 1,
         castable: true,
-        casts,
+        casts: casts.into(),
         base: None,
     }
 }

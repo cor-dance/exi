@@ -11,7 +11,7 @@
 //! A value for a schema type: given typed, or as text parsed into the
 //! type's datatype.
 
-use alloc::boxed::Box;
+use alloc::borrow::Cow;
 use alloc::vec::Vec;
 
 use super::Prepared;
@@ -154,7 +154,7 @@ pub(super) fn prepare_typed<'a>(
                 }
                 _ => {
                     let s = text()?;
-                    let find = |s: &str| values.iter().position(|x| &**x == s);
+                    let find = |s: &str| values.iter().position(|x| x == s);
                     // Space at the ends never keeps a value from being
                     // written, also where its type preserves it.
                     let ordinal = find(&s)
@@ -178,11 +178,11 @@ pub(super) fn prepare_typed<'a>(
 // Different lexical forms can name the same enumeration value.
 fn enum_value(
     base: &Representation,
-    values: &[Box<str>],
+    values: &[Cow<'static, str>],
     s: &str,
 ) -> Option<usize> {
     fn find<T: PartialEq>(
-        values: &[Box<str>],
+        values: &[Cow<'static, str>],
         s: &str,
         parse: impl Fn(&str) -> Option<T>,
     ) -> Option<usize> {

@@ -25,6 +25,7 @@ The C ABI is still 0.14.
   returns the text in that form. Other streams keep text as given.
   `.exig` files keep the facet, and `GrammarBuilder::white_space` sets
   it.
+- `OwnedName::from_static`, a `const` name of constant strings.
 - XML 1.1. The reader takes documents that declare it (they were
   `ErrorKind::Unsupported`), and `XmlWriterConfig::xml_1_1` writes it.
   Trees can take a prefix's binding away: `declare_ns` with a prefix and
@@ -49,6 +50,12 @@ The C ABI is still 0.14.
   change. Old files are still read.
 - The digest of a schema no longer depends on the order it declares
   elements that cannot appear, such as those with `maxOccurs="0"`.
+- `compile_to_rust` and `GrammarSet::to_rust` give constant tables, which
+  a device keeps in flash. Getting the grammars allocates nothing: a
+  small sensor grammar took 1,891 allocations and 48 KB. Make the Rust
+  again with this version, as a build script does.
+- `Representation::String` and `Representation::Enumeration` hold
+  `Cow<'static, _>` in place of `Box`.
 - Schemas are read as XSD version 1.1. An element with
   `vc:maxVersion="1.1"` is left out.
 - XML 1.0 output leaves out a declaration that takes a prefix's binding

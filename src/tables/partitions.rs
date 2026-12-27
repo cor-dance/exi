@@ -64,7 +64,7 @@ impl<K: Kind> NamePart<K> {
     pub(super) fn fill(
         &mut self,
         table: &GlobalTable<K>,
-        names: &[Box<str>],
+        names: &[alloc::borrow::Cow<'static, str>],
     ) -> Result<()> {
         self.ids.reserve_exact(names.len());
         self.rev.reserve(names.len());

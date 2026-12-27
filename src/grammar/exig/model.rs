@@ -68,7 +68,7 @@ impl Model {
         }
         for &old in &w.types.order {
             let td = &s.types[old];
-            let states = order_states(&td.states, entries, &w);
+            let states = order_states(td, entries, &w);
             let mut casts: Vec<u32> = td
                 .casts
                 .iter()
@@ -167,11 +167,11 @@ fn added_strings(
 
 /// A type's states in canonical order, as the builder takes them.
 fn order_states(
-    states: &[Vec<IProd>],
+    td: &TypeDef,
     entries: &InitialEntries,
     w: &Walk,
 ) -> Vec<Vec<Prod>> {
-    let order = state_order(states);
+    let order = state_order(td);
     let uri = |u: u32| Box::from(entries.uris()[u as usize]);
     let prod = |p: &IProd| {
         let next = order.get(p.next);
@@ -195,6 +195,6 @@ fn order_states(
             _ => Prod::EE,
         }
     };
-    let in_order = order.order.iter().map(|&st| &states[st]);
+    let in_order = order.order.iter().map(|&st| td.state(st as u32));
     in_order.map(|st| st.iter().map(prod).collect()).collect()
 }

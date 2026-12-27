@@ -67,7 +67,7 @@ impl Learner {
                         info.rep = Representation::Enumeration {
                             values: values
                                 .iter()
-                                .map(|v| v.as_str().into())
+                                .map(|v| v.clone().into())
                                 .collect(),
                             base: base_st,
                         };

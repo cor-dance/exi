@@ -160,11 +160,7 @@ impl<'g> State<'g> {
         ) else {
             return false;
         };
-        schema
-            .ty(ty)
-            .states
-            .get(prod.next as usize)
-            .is_some_and(|state| state.iter().any(|p| p.term == Terminal::EE))
+        schema.ty(ty).state(prod.next).iter().any(|p| p.term == Terminal::EE)
     }
 
     /// The declaration an SE with terminal `t`, code `code` and name

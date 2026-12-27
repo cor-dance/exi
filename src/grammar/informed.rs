@@ -98,8 +98,9 @@ mod build;
 mod check;
 mod fragment;
 mod minimize;
-mod schema;
+pub(super) mod schema;
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 use core::cmp::Ordering;
@@ -223,7 +224,7 @@ pub enum IntegerRep {
 /// use exi::grammar::{GrammarSet, informed::Representation};
 /// let mut b = GrammarSet::builder();
 /// let base = b.simple_type(None, Representation::String { charset: None });
-/// let values = ["red", "green"].map(Into::into);
+/// let values = ["red", "green"].map(Into::into).to_vec();
 /// b.simple_type(None, Representation::Enumeration { values: values.into(), base });
 /// assert_eq!(b.build()?.stats().simple_types, 2);
 /// # Ok::<(), exi::Error>(())
@@ -232,7 +233,7 @@ pub enum IntegerRep {
 pub enum Representation {
     /// `charset`: a restricted character set, sorted, 1 to 255 members.
     String {
-        charset: Option<Box<[char]>>,
+        charset: Option<Cow<'static, [char]>>,
     },
     /// `pattern`: the type has a pattern facet (2-bit form).
     Boolean {
@@ -248,7 +249,7 @@ pub enum Representation {
     /// codes them when `Preserve.lexicalValues` is off and a value is
     /// not in the list (it is not encodable under strict).
     Enumeration {
-        values: Box<[Box<str>]>,
+        values: Cow<'static, [Cow<'static, str>]>,
         base: SimpleTypeId,
     },
 }

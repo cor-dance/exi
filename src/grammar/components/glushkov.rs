@@ -23,7 +23,7 @@ pub(super) enum TermKey {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum OrderKey {
-    Elem(Box<str>, Box<str>),
+    Elem(Cow<'static, str>, Cow<'static, str>),
     Uri(String),
     Any,
 }

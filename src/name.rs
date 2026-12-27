@@ -34,7 +34,7 @@
 //! [`GlobalStrings`](crate::strings::GlobalStrings). The reader sets it on every name it
 //! reports.
 
-use alloc::boxed::Box;
+use alloc::borrow::Cow;
 
 use crate::strings::{LocalId, UriId};
 use crate::{Error, ErrorKind, Result};
@@ -234,9 +234,9 @@ impl<'a> Name<'a> {
     /// ```
     pub fn to_owned(&self) -> OwnedName {
         OwnedName {
-            uri: self.uri.into(),
-            local: self.local.into(),
-            prefix: self.prefix.map(Into::into),
+            uri: owned(self.uri),
+            local: owned(self.local),
+            prefix: self.prefix.map(owned),
         }
     }
 }
@@ -267,12 +267,30 @@ impl Eq for Name<'_> {}
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct OwnedName {
-    pub(crate) uri: Box<str>,
-    pub(crate) local: Box<str>,
-    pub(crate) prefix: Option<Box<str>>,
+    pub(crate) uri: Cow<'static, str>,
+    pub(crate) local: Cow<'static, str>,
+    pub(crate) prefix: Option<Cow<'static, str>>,
 }
 
 impl OwnedName {
+    /// A name of constant strings, which are not copied.
+    ///
+    /// ```
+    /// use exi::OwnedName;
+    /// static UNIT: OwnedName = OwnedName::from_static("urn:s", "unit");
+    /// assert_eq!(UNIT, OwnedName::new("urn:s", "unit"));
+    /// ```
+    pub const fn from_static(
+        uri: &'static str,
+        local: &'static str,
+    ) -> OwnedName {
+        OwnedName {
+            uri: Cow::Borrowed(uri),
+            local: Cow::Borrowed(local),
+            prefix: None,
+        }
+    }
+
     /// Copies the URI and local name into an owned name.
     ///
     /// ```
@@ -280,7 +298,7 @@ impl OwnedName {
     /// assert_eq!(OwnedName::new("", "note").as_name(), Name::local("note"));
     /// ```
     pub fn new(uri: &str, local: &str) -> Self {
-        OwnedName { uri: uri.into(), local: local.into(), prefix: None }
+        OwnedName { uri: owned(uri), local: owned(local), prefix: None }
     }
     /// Copies and attaches a prefix.
     ///
@@ -289,7 +307,7 @@ impl OwnedName {
     /// assert_eq!(OwnedName::new("urn:example", "note").with_prefix("n").as_name().prefix(), Some("n"));
     /// ```
     pub fn with_prefix(self, prefix: &str) -> Self {
-        OwnedName { prefix: Some(prefix.into()), ..self }
+        OwnedName { prefix: Some(owned(prefix)), ..self }
     }
     /// Parses a name in `{uri}local` notation.
     ///
@@ -332,6 +350,11 @@ impl OwnedName {
             None => n,
         }
     }
+}
+
+/// A copy of `s`, where constant text could be too.
+pub(crate) fn owned(s: &str) -> Cow<'static, str> {
+    Cow::Owned(s.into())
 }
 
 mod sealed {

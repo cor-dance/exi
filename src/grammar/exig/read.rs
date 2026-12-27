@@ -228,7 +228,7 @@ fn simple_of(s: &Node) -> Result<(Representation, WhiteSpace)> {
             values: s
                 .kids
                 .iter()
-                .map(|v| node_text(v).map(Box::from))
+                .map(|v| node_text(v).map(Cow::Owned))
                 .collect::<Result<_>>()?,
             base: SimpleTypeId(s.uint("base")?),
         },

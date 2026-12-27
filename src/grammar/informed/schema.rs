@@ -14,27 +14,34 @@ use alloc::borrow::Cow;
 
 use super::*;
 
+/// Part of a schema: made when the schema is built, or constant data
+/// in Rust made from an `.exig` file.
+pub type Table<T> = Cow<'static, [T]>;
+
 /// A production with its terminal resolved to fixed name numbers.
 #[derive(Clone, Debug)]
-pub(crate) struct IProd {
-    pub term: Terminal,
-    pub next: u32,
+pub struct IProd {
+    pub(crate) term: Terminal,
+    pub(crate) next: u32,
     /// The value's type: AT(name) and CH.
-    pub ty: Option<SimpleTypeId>,
+    pub(crate) ty: Option<SimpleTypeId>,
     /// The element: SE(name).
-    pub elem: Option<ElementId>,
+    pub(crate) elem: Option<ElementId>,
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct TypeDef {
+pub struct TypeDef {
     pub name: Option<OwnedName>,
-    pub states: Vec<Vec<IProd>>,
+    /// The productions of every state, one state after the other.
+    pub prods: Table<IProd>,
+    /// Where each state ends in `prods`.
+    pub ends: Table<u32>,
     pub content: u32,
     pub castable: bool,
     /// Named types derived from this one (itself included). `.exig`
     /// keeps them; `xsi:type` may name any type (EXI §8.5.4.4.2).
     #[cfg_attr(not(feature = "exig"), allow(dead_code))]
-    pub casts: Vec<TypeId>,
+    pub casts: Table<TypeId>,
     /// The base of an anonymous complex type. `.exig` does not keep it.
     pub base: Option<TypeId>,
 }
@@ -49,12 +56,31 @@ impl TypeDef {
     /// state for its content: that state is EE alone. Content that is
     /// not declared moves there in streams that are not strict.
     pub fn state(&self, state: u32) -> &[IProd] {
-        self.states.get(state as usize).map_or(&NO_CONTENT, Vec::as_slice)
+        let i = state as usize;
+        let Some(&end) = self.ends.get(i) else { return &NO_CONTENT };
+        let start = if i == 0 { 0 } else { self.ends[i - 1] };
+        &self.prods[start as usize..end as usize]
+    }
+
+    /// Every state, in order.
+    pub fn states(&self) -> impl ExactSizeIterator<Item = &[IProd]> {
+        (0..self.ends.len() as u32).map(|i| self.state(i))
+    }
+
+    /// `states` as `prods` and `ends`.
+    pub fn flat(states: Vec<Vec<IProd>>) -> (Table<IProd>, Table<u32>) {
+        let mut end = 0;
+        let ends = states.iter().map(|st| {
+            end += st.len() as u32;
+            end
+        });
+        let ends = ends.collect();
+        (states.into_iter().flatten().collect(), ends)
     }
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct ElemDef {
+pub struct ElemDef {
     pub name: OwnedName,
     pub id: NameId,
     pub ty: TypeId,
@@ -85,7 +111,7 @@ impl WhiteSpace {
 /// Validation-only metadata for a simple type (not used by the EXI wire
 /// codec).
 #[derive(Clone, Debug, Default)]
-pub(crate) struct SimpleMeta {
+pub struct SimpleMeta {
     pub base: Option<SimpleTypeId>,
     pub union_members: Vec<SimpleTypeId>,
     pub length: Option<usize>,
@@ -103,20 +129,20 @@ pub(crate) struct SimpleMeta {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct Schema {
-    pub simple: Vec<Representation>,
+pub struct Schema {
+    pub simple: Table<Representation>,
     /// What [`white_space`](Self::white_space) gives for the types the
     /// builder takes it for; `Preserve` for the others.
-    pub white_space: Vec<WhiteSpace>,
-    pub simple_names: Vec<Option<OwnedName>>,
-    pub simple_meta: Vec<Option<Box<SimpleMeta>>>,
-    pub types: Vec<TypeDef>,
-    pub elements: Vec<ElemDef>,
+    pub white_space: Table<WhiteSpace>,
+    pub simple_names: Table<Option<OwnedName>>,
+    pub simple_meta: Table<Option<Box<SimpleMeta>>>,
+    pub types: Table<TypeDef>,
+    pub elements: Table<ElemDef>,
     /// Global declarations, sorted by local name then URI.
-    pub globals: Vec<ElementId>,
+    pub globals: Table<ElementId>,
     /// Every declared name for the fragment grammar, sorted (EXI
     /// §8.5.2).
-    pub fragment: Vec<ElementId>,
+    pub fragment: Table<ElementId>,
     /// The element fragment grammar's type (EXI §8.5.3), when a name
     /// needs it, and the declarations it adds. Building the set makes
     /// them, so `.exig` leaves them out.
@@ -128,9 +154,9 @@ pub(crate) struct Schema {
     pub builtin_only: bool,
     /// Global attribute declarations, sorted by name: the type of an
     /// attribute AT(\*) matches (EXI §8.5.4.4.1).
-    pub attributes: Vec<(NameId, SimpleTypeId)>,
+    pub attributes: Table<(NameId, SimpleTypeId)>,
     /// Substitution group edges `(member, head)`.
-    pub substitutions: Vec<(ElementId, ElementId)>,
+    pub substitutions: Table<(ElementId, ElementId)>,
 }
 
 /// Whether values are Strings, or enumerated Strings: the types whose

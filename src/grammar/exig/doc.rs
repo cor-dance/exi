@@ -173,7 +173,7 @@ pub(super) struct Builtins {
 }
 
 pub(super) fn builtins() -> Result<Builtins> {
-    let m = crate::grammar::exig_tables::model();
+    let m = Model::from_set(&exig_grammars()?)?;
     let n = m
         .types
         .iter()

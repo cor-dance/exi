@@ -148,11 +148,11 @@ impl Prepared<'_> {
             Self::Enum(ord, _) => {
                 let text = match rep {
                     Representation::Enumeration { values, .. } => {
-                        values.get(ord as usize).cloned().unwrap_or_default()
+                        values.get(ord as usize).map_or("", |v| v)
                     }
-                    _ => alloc::boxed::Box::from(""),
+                    _ => "",
                 };
-                OwnedValue::Enum { ordinal: ord, text }
+                OwnedValue::Enum { ordinal: ord, text: text.into() }
             }
         }
     }

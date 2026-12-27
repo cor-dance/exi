@@ -68,7 +68,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/reader/` | `pull.rs` is `next`, `skip_element` and `EventSource`. `sequence.rs` how streams follow each other. `input.rs` feeds the ring and tracks frame boundaries. `delivery.rs` returns or queues events for `next`, `bulk.rs` implements `decode_all` and `drain`, `decode.rs` reads headers and events, `session.rs` applies productions and resolves names, `blocks.rs` reads compressed blocks, `no_blocks.rs` stands in for it without `compression` |
 | `src/writer/` | `body.rs` dispatches events, `canonical.rs` handles text and `xml:space`, `tag.rs` accepts complete start tags, `attributes.rs` writes pending tags, `wire.rs` writes codes, names and values, `output.rs` handles the sink and frames, `deviations.rs` counts schema deviations, `setup.rs` also holds the event trait, `dynamic.rs` is the writer over any sink, compiled here once |
 | `src/canonical.rs` | Canonical EXI rules, value normalization, EXIficient differences |
-| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `owned.rs` keeps grammars with their string pool. `registry.rs` finds the grammars a stream's `schemaId` names. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
+| `src/grammar/` | Built-in grammars (`builtin.rs`), schema-informed grammars (`informed.rs`: the builder; `informed/`: building, checks, minimizing, fragment grammars, the built form) and the code-table cache. `fixed.rs` is what generated Rust is written in. `owned.rs` keeps grammars with their string pool. `registry.rs` finds the grammars a stream's `schemaId` names. `components.rs` turns schema components into grammars for both the XSD compiler and `dom::learn` |
 | `src/grammar/exig/` | `.exig` files: `model.rs` and `walk.rs` (canonical order), `shape.rs`, `doc.rs` (the document form), `encode.rs` and `decode.rs` (model to document and back), `write.rs` and `read.rs` (EXI), `rust.rs` (generated source) |
 | `src/strings/` | Global string pool. `global.rs` holds the four tables, `kinds.rs` the kinds of string and their ids, `table.rs` is one table, `held.rs` a counted reference, `pending.rs` strings built in pieces. `arena.rs` holds the bytes, `inner/` the entries and index (`index.rs` finding, `add.rs` adding, `pieces.rs` strings built in pieces, `refs.rs` references and freeing), `freed.rs` the free lists |
 | `src/tables/` | Per-stream string tables: `session.rs` the tables of one stream, `rules.rs` the options for value partitions, `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
@@ -149,7 +149,9 @@ cargo +nightly build --release --lib --no-default-features --features bare-heade
 - `XHTML5_REGEN=1 cargo test --features xhtml5,html5ever,xsd --test xhtml5` rewrites
   `schemas/xhtml5-1.exig` from `schemas/xhtml5-1.xsd`.
 - `EXIG_REGEN=1 cargo test --features xsd exig_tables_are_current` rewrites
-  `src/grammar/exig_tables.rs` from `schemas/exig-1.xsd`.
+  `src/grammar/exig_tables.rs` from `schemas/exig-1.xsd`. With `--test exig_rust` it
+  rewrites `tests/support/fixed_tables.rs`. Do both after changing `src/grammar/fixed.rs`,
+  `exig/rust.rs` or the built form of a schema.
 
 ## Fixtures (EXIficient 1.0.7)
 

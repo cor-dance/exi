@@ -456,10 +456,11 @@ fn sensor_grammar() -> exi::Result<exi::grammar::GrammarSet> {
 }
 ```
 
-Call `sensor_grammar()` once, then attach the result to the firmware's string pool
-and reuse the attachment. The target constructs the regular owned grammar tables
-and still needs an allocator. The generated Rust does not embed the `.exig` file
-or require the `.exig` decoder or SHA-256 at runtime.
+The generated Rust is constant tables, which stay in flash: `sensor_grammar()` allocates
+nothing and builds nothing. Attach the result to the firmware's string pool once and
+reuse the attachment. That copies the names, so the target still needs an allocator. The
+`.exig` decoder and SHA-256 are not needed at runtime. Use the same version of `exi` for
+both dependencies: the tables are in the form that version of the crate uses.
 
 ## Known gaps
 

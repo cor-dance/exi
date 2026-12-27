@@ -322,7 +322,7 @@ impl<S: Sink> Writer<'_, S> {
         }
         let id = self.tables.find_name(n.uri(), n.local_name());
         let uri = self.tables.find_uri_str(n.uri());
-        for st in &td.states[..td.content as usize] {
+        for st in td.states().take(td.content as usize) {
             for pr in st {
                 let hit = match pr.term {
                     Terminal::AT(x) => Some(x) == id,

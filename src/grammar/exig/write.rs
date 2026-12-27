@@ -93,7 +93,7 @@ pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
             Representation::List(i) => int(&mut w, "itemType", i.0)?,
             Representation::Enumeration { values, .. } => {
                 for v in values.iter() {
-                    leaf(&mut w, "value", OwnedValue::Str(v.clone()))?;
+                    leaf(&mut w, "value", OwnedValue::Str((**v).into()))?;
                 }
             }
             Representation::String { charset: Some(cs) } => leaf(

@@ -173,7 +173,7 @@ fn decode_typed<D: Decoder>(
         }
         Representation::Enumeration { values, .. } => {
             let i = read_enum(d, ch, values.len() as u32)?;
-            OwnedValue::Enum { ordinal: i, text: values[i as usize].clone() }
+            OwnedValue::Enum { ordinal: i, text: (*values[i as usize]).into() }
         }
     })
 }

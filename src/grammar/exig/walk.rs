@@ -43,12 +43,12 @@ impl Numbered {
 
 /// States in breadth-first order from state 0, following productions in
 /// order.
-pub(super) fn state_order(states: &[Vec<IProd>]) -> Numbered {
-    let mut out = Numbered::new(states.len());
+pub(super) fn state_order(td: &TypeDef) -> Numbered {
+    let mut out = Numbered::new(td.ends.len());
     out.add(0);
     let mut i = 0;
     while i < out.order.len() {
-        for p in &states[out.order[i]] {
+        for p in td.state(out.order[i] as u32) {
             if p.term != Terminal::EE {
                 out.add(p.next as usize);
             }
@@ -81,7 +81,7 @@ impl Walk {
             elements: Numbered::new(s.elements.len()),
             simple: Numbered::new(s.simple.len()),
             walked: alloc::vec![false; s.types.len()],
-            attributes: s.attributes.clone(),
+            attributes: s.attributes.to_vec(),
         };
         // Named types first: the built-in types `builtinTypes` stands
         // for by local name, then the others by URI then local name.
@@ -104,7 +104,7 @@ impl Walk {
         for &(_, t) in named.iter().filter(|(n, _)| builtin(n)) {
             w.ty(s, t);
         }
-        let mut globals: Vec<ElementId> = s.globals.clone();
+        let mut globals: Vec<ElementId> = s.globals.to_vec();
         globals.sort_by_key(|g| local_first(&s.elem(*g).name));
         for g in &globals {
             w.element(s, g.0 as usize);
@@ -158,9 +158,9 @@ impl Walk {
             if let Some(t) = next.take() {
                 if !core::mem::replace(&mut self.walked[t], true) {
                     self.types.add(t);
-                    let states = &s.types[t].states;
-                    let order = state_order(states).order.into_iter();
-                    open.push(order.flat_map(move |st| &states[st]));
+                    let td = &s.types[t];
+                    let order = state_order(td).order.into_iter();
+                    open.push(order.flat_map(move |st| td.state(st as u32)));
                 }
             }
             let Some(productions) = open.last_mut() else { return };

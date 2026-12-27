@@ -252,7 +252,10 @@ impl<'s> Compiler<'s> {
                 }
                 Representation::List(item) => Representation::List(item),
                 _ => Representation::Enumeration {
-                    values: values.into(),
+                    values: values
+                        .into_iter()
+                        .map(|v| v.into_string().into())
+                        .collect(),
                     base: eb,
                 },
             };
@@ -260,7 +263,9 @@ impl<'s> Compiler<'s> {
         } else if info.enum_base.is_none() {
             info.rep = match charset(&info) {
                 None => components::rep_for(&info),
-                charset => Representation::String { charset },
+                charset => Representation::String {
+                    charset: charset.map(|c| c.into_vec().into()),
+                },
             };
         }
         info

@@ -11,6 +11,7 @@
 //! Initial entries (R2), as strings and attached to a
 //! [`GlobalStrings`].
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::vec::Vec;
 
@@ -18,7 +19,7 @@ use alloc::vec::Vec;
 use rustc_hash::FxBuildHasher;
 
 use super::partitions::{NamePart, UriPart, check_count};
-use crate::name::{XML_NS, XSD_NS, XSI_NS};
+use crate::name::{XML_NS, XSD_NS, XSI_NS, owned};
 use crate::strings::{GlobalStrings, Uri};
 use crate::{NameId, Result};
 
@@ -39,14 +40,16 @@ pub(crate) const XSD_TYPES: [&str; 46] = [
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InitialEntries {
     // Per URI, in number order: the URI, its prefixes, its local names.
-    uris: Vec<UriEntry>,
+    pub(crate) uris: Cow<'static, [UriEntry]>,
 }
 
+/// A URI with its prefixes and local names. Constant in Rust made from
+/// an `.exig` file.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct UriEntry {
-    uri: Box<str>,
-    prefixes: Vec<Box<str>>,
-    locals: Vec<Box<str>>,
+pub struct UriEntry {
+    pub uri: Cow<'static, str>,
+    pub prefixes: Cow<'static, [Cow<'static, str>]>,
+    pub locals: Cow<'static, [Cow<'static, str>]>,
 }
 
 impl InitialEntries {
@@ -57,14 +60,15 @@ impl InitialEntries {
                 uri_entry("", &[""], &[]),
                 uri_entry(XML_NS, &["xml"], &["base", "id", "lang", "space"]),
                 uri_entry(XSI_NS, &["xsi"], &["nil", "type"]),
-            ],
+            ]
+            .into(),
         }
     }
 
     /// With the XML Schema built-in types only: URIs 0 to 3.
     pub fn builtin_types() -> InitialEntries {
         let mut e = Self::schemaless();
-        e.uris.push(uri_entry(XSD_NS, &[], &XSD_TYPES));
+        e.uris.to_mut().push(uri_entry(XSD_NS, &[], &XSD_TYPES));
         e
     }
 
@@ -137,7 +141,7 @@ impl InitialEntries {
         };
         // On error `init` is dropped, which releases every string
         // interned so far.
-        for u in &self.uris {
+        for u in self.uris.iter() {
             init.uris.push(g.uris().intern_id(&u.uri)?, 0);
             init.per_uri.push(UriPart::default());
             let part = init.per_uri.last_mut().expect("pushed above");
@@ -179,23 +183,24 @@ impl InitialBuilder {
         let mut extra: Vec<Box<str>> = self
             .uris
             .into_iter()
-            .filter(|u| !e.uris.iter().any(|x| &x.uri == u))
+            .filter(|u| !e.uris.iter().any(|x| x.uri == **u))
             .collect();
         extra.sort();
         extra.dedup();
-        e.uris.extend(extra.iter().map(|u| uri_entry(u, &[], &[])));
+        let uris = e.uris.to_mut();
+        uris.extend(extra.iter().map(|u| uri_entry(u, &[], &[])));
         for (u, l) in self.locals {
-            let entry = e
-                .uris
+            let entry = uris
                 .iter_mut()
-                .find(|x| x.uri == u)
+                .find(|x| x.uri == *u)
                 .expect("every URI was added above");
-            entry.locals.push(l);
+            entry.locals.to_mut().push(Cow::Owned(l.into()));
         }
-        for entry in &mut e.uris {
-            entry.locals.sort();
-            entry.locals.dedup();
-            check_count(entry.locals.len())?;
+        for entry in uris {
+            let locals = entry.locals.to_mut();
+            locals.sort();
+            locals.dedup();
+            check_count(locals.len())?;
         }
         check_count(e.uris.len())?;
         Ok(e)
@@ -245,8 +250,8 @@ impl Drop for Initial<'_> {
 
 fn uri_entry(uri: &str, prefixes: &[&str], locals: &[&str]) -> UriEntry {
     UriEntry {
-        uri: uri.into(),
-        prefixes: prefixes.iter().map(|&p| p.into()).collect(),
-        locals: locals.iter().map(|&l| l.into()).collect(),
+        uri: owned(uri),
+        prefixes: prefixes.iter().map(|p| owned(p)).collect(),
+        locals: locals.iter().map(|l| owned(l)).collect(),
     }
 }
