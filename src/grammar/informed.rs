@@ -137,6 +137,27 @@ pub struct SimpleTypeId(pub(crate) u32);
 /// ```
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TypeId(pub(crate) u32);
+/// What the elements of a type contain: the {variety} of its content
+/// type (XSD 1.1 Part 1 §3.4.1).
+///
+/// ```
+/// use exi::grammar::{GrammarSet, informed::TypeContent};
+/// let mut b = GrammarSet::builder();
+/// let ty = b.empty_type(None);
+/// assert_eq!(b.build()?.type_content(ty), Some(TypeContent::Empty));
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum TypeContent {
+    /// Nothing.
+    Empty,
+    /// A value of this type, and no elements.
+    Simple(SimpleTypeId),
+    /// Elements. Text between them is white space without meaning.
+    ElementOnly,
+    /// Elements and text.
+    Mixed,
+}
 /// Index of an element declaration in its grammar set.
 ///
 /// ```
@@ -367,6 +388,8 @@ pub struct GrammarBuilder {
     types: Vec<(Option<OwnedName>, Vec<Vec<Prod>>)>,
     castable: Vec<TypeId>,
     derives: Vec<(TypeId, TypeId)>,
+    /// The bases of anonymous complex types.
+    bases: Vec<(TypeId, TypeId)>,
     elements: Vec<(OwnedName, TypeId, bool)>,
     globals: Vec<ElementId>,
     /// Global attribute declarations.
@@ -400,6 +423,7 @@ impl GrammarBuilder {
             types: Vec::new(),
             castable: Vec::new(),
             derives: Vec::new(),
+            bases: Vec::new(),
             elements: Vec::new(),
             globals: Vec::new(),
             attributes: Vec::new(),
@@ -533,6 +557,12 @@ impl GrammarBuilder {
     pub fn derives(&mut self, sub: TypeId, t: TypeId) {
         self.castable.push(t);
         self.derives.push((sub, t));
+    }
+    /// Notes what an anonymous complex type derives from. `xsi:type`
+    /// cannot name the type, so its base is not `castable` for it.
+    #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+    pub(crate) fn set_base(&mut self, sub: TypeId, base: TypeId) {
+        self.bases.push((sub, base));
     }
     /// An element declaration.
     ///

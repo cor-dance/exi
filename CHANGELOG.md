@@ -8,8 +8,21 @@ ABI. Versions follow [Semantic Versioning]; before
 
 ## Unreleased
 
+### Added
+
+- `GrammarSet::type_content`, `type_base` and `type_simple` say what
+  elements of a type contain, what it derives from, and whether it is a
+  simple type.
+- `ValidationResult` has the type ids of elements and attributes, also
+  of those whose type has no name. `element_types` and `attribute_types`
+  still have the names.
+
 ### Fixed
 
+- `Validator` takes an enumerated `xs:QName` or `xs:NOTATION` value whose
+  prefix is not the schema's.
+- Elements may have the prefix `xml`, as in `<xml:b/>`. The tree refused
+  them.
 - `Validator` checks an element without a declaration against the type
   its `xsi:type` names. It accepted any content.
 - `json` refuses a number with more than 134 digits on one side of the

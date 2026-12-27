@@ -33,6 +33,8 @@ pub(crate) struct TypeDef {
     /// keeps them; `xsi:type` may name any type (EXI §8.5.4.4.2).
     #[cfg_attr(not(feature = "exig"), allow(dead_code))]
     pub casts: Vec<TypeId>,
+    /// The base of an anonymous complex type. `.exig` does not keep it.
+    pub base: Option<TypeId>,
 }
 
 /// The content of a type with none: EE alone (EXI 8.5.4.1.3.2).
@@ -127,6 +129,34 @@ impl Schema {
     }
     pub fn derives_from(&self, sub: TypeId, base: TypeId) -> bool {
         sub == base || self.ty(base).casts.contains(&sub)
+    }
+    /// What elements of a type contain. Only a type with simple content
+    /// starts its content with a value and nothing else: mixed content
+    /// can also end there or go on with an element.
+    pub fn content(&self, t: TypeId) -> Option<TypeContent> {
+        let def = self.types.get(t.0 as usize)?;
+        let ch = |p: &IProd| p.term == Terminal::CH;
+        Some(match def.state(def.content) {
+            [p] if ch(p) && p.ty.is_some() => TypeContent::Simple(p.ty?),
+            [p] if p.term == Terminal::EE => TypeContent::Empty,
+            prods if prods.iter().any(ch) => TypeContent::Mixed,
+            _ => TypeContent::ElementOnly,
+        })
+    }
+    /// The type `t` derives from. For a named type, that is the type
+    /// with the fewest casts of those that may be cast to it.
+    pub fn base(&self, t: TypeId) -> Option<TypeId> {
+        let def = self.types.get(t.0 as usize)?;
+        if def.name.is_none() {
+            return def.base;
+        }
+        (self.types.iter().enumerate())
+            .map(|(i, base)| (TypeId(i as u32), base))
+            .filter(|(b, base)| {
+                *b != t && base.name.is_some() && base.casts.contains(&t)
+            })
+            .min_by_key(|(_, base)| base.casts.len())
+            .map(|(b, _)| b)
     }
     pub fn ty(&self, t: TypeId) -> &TypeDef {
         &self.types[t.0 as usize]

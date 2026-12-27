@@ -1112,3 +1112,121 @@ fn validate_xsi_type_of_undeclared_elements() -> exi::Result<()> {
     }
     Ok(())
 }
+
+/// `xml` needs no declaration, on elements as on attributes.
+#[test]
+fn elements_with_the_xml_prefix() -> exi::Result<()> {
+    const XML: &str = "http://www.w3.org/XML/1998/namespace";
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let set = GrammarSet::schemaless();
+    let grammars = set.attach(&strings)?;
+    for xml in [
+        "<xml:b/>",
+        "<a><xml:b xml:lang=\"en\"><c/></xml:b></a>",
+        "<a xmlns=\"urn:a\"><xml:b><c/></xml:b></a>",
+    ] {
+        let doc = Document::parse_xml(&strings, xml.as_bytes())?;
+        assert_eq!(doc.to_xml()?, xml);
+        let exi = doc.to_exi(&grammars, Options::default())?;
+        let back = Document::parse_exi(&strings, &exi, &grammars)?;
+        assert_eq!(back.to_xml()?, xml);
+    }
+    assert!(Document::parse_xml(&strings, b"<xmlns:b/>").is_err());
+
+    // Made in code: no other prefix is right for the namespace.
+    let mut doc = Document::new(&strings);
+    let root = doc.new_element("a")?;
+    doc.set_root(root)?;
+    let name = exi::OwnedName::new(XML, "b");
+    for name in [name.clone(), name.with_prefix("p")] {
+        let b = doc.new_element(name.as_name())?;
+        doc.append_child(root, b)?;
+    }
+    assert_eq!(doc.to_xml()?, "<a><xml:b/><xml:b/></a>");
+    let copy = doc.try_clone()?;
+    assert_eq!(copy.to_xml()?, "<a><xml:b/><xml:b/></a>");
+    Ok(())
+}
+
+/// Types without a name are known by their ids.
+#[test]
+#[cfg(feature = "xsd")]
+fn validation_gives_the_ids_of_anonymous_types() -> exi::Result<()> {
+    use exi::grammar::informed::TypeContent;
+    use exi::validate::ValidationMode::Strict;
+    const XS: &str = "http://www.w3.org/2001/XMLSchema";
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+      <xs:complexType name="base"/>
+      <xs:element name="r"><xs:complexType><xs:sequence>
+        <xs:element name="n"><xs:simpleType>
+          <xs:restriction base="xs:integer"><xs:maxExclusive value="9"/>
+          </xs:restriction></xs:simpleType></xs:element>
+        <xs:element name="v"><xs:complexType><xs:simpleContent>
+          <xs:extension base="xs:date"/></xs:simpleContent>
+          </xs:complexType></xs:element>
+        <xs:element name="m"><xs:complexType mixed="true"><xs:sequence>
+          <xs:element name="q" type="xs:string"/></xs:sequence>
+          <xs:anyAttribute processContents="lax"/>
+          </xs:complexType></xs:element>
+        <xs:element name="e"><xs:complexType><xs:complexContent>
+          <xs:extension base="base"><xs:attribute name="k" use="required">
+            <xs:simpleType><xs:restriction base="xs:int"/></xs:simpleType>
+          </xs:attribute></xs:extension></xs:complexContent>
+          </xs:complexType></xs:element>
+      </xs:sequence></xs:complexType></xs:element></xs:schema>"#,
+    )?;
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let xml = b"<r><n>3</n><v>2026-01-02</v><m>a<q>b</q></m><e k='1'/></r>";
+    let doc = Document::parse_xml(&strings, xml)?;
+    let found = doc.validate(&set.attach(&strings)?, Strict)?;
+    let named = |local| set.type_id(XS, local);
+    let of = |name: &str| {
+        let id = |n| doc.name(n).is_some_and(|q| q.local_name() == name);
+        let mut ids = found.element_type_ids.iter();
+        ids.find(|(n, _)| id(*n)).map(|(_, ty)| *ty).unwrap()
+    };
+    let simple = |local| set.simple_type_id(XS, local);
+
+    let content = |name| set.type_content(of(name));
+    assert_eq!(content("r"), Some(TypeContent::ElementOnly));
+    assert_eq!(content("m"), Some(TypeContent::Mixed));
+    assert_eq!(content("e"), Some(TypeContent::Empty));
+    assert_eq!(content("v"), simple("date").map(TypeContent::Simple));
+
+    assert_eq!(set.type_base(of("r")), named("anyType"));
+    assert_eq!(set.type_base(of("v")), named("date"));
+    assert_eq!(set.type_base(of("e")), set.type_id("", "base"));
+
+    let n = set.type_simple(of("n")).unwrap();
+    assert_eq!(set.simple_name(n), None);
+    assert_eq!(set.simple_base(n), simple("integer"));
+    assert_eq!(set.type_simple(of("v")), None);
+
+    let [(_, k)] = found.attribute_type_ids[..] else { panic!() };
+    assert_eq!(set.simple_base(k), simple("int"));
+    assert!(found.attribute_types.is_empty());
+    Ok(())
+}
+
+/// The schema and the document may bind different prefixes.
+#[test]
+#[cfg(feature = "xsd")]
+fn enumerated_names_have_any_prefix() -> exi::Result<()> {
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+          xmlns:s="urn:s" targetNamespace="urn:s">
+      <xs:notation name="gif" public="image/gif"/>
+      <xs:simpleType name="kind"><xs:restriction base="xs:NOTATION">
+        <xs:enumeration value="s:gif"/></xs:restriction></xs:simpleType>
+      </xs:schema>"#,
+    )?;
+    let kind = set.simple_type_id("urn:s", "kind").unwrap();
+    for text in ["s:gif", "other:gif", " s:gif "] {
+        assert!(set.check_simple_value(kind, text).is_ok(), "{text}");
+    }
+    for text in ["s:png", "gif"] {
+        assert!(set.check_simple_value(kind, text).is_err(), "{text}");
+    }
+    Ok(())
+}

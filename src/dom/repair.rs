@@ -39,6 +39,12 @@ impl<'g> Document<'g> {
                 }
                 return Ok(());
             }
+            // `xml` is bound without a declaration (Namespaces in XML
+            // §3).
+            if uri == XML_NS {
+                (*el).ns = self.xml_ns()?;
+                return Ok(());
+            }
             // The declaration it has, if still in scope and right.
             let cur = (*el).ns;
             if !cur.is_null()

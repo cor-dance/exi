@@ -117,5 +117,6 @@ fn element_fragment(
         content: 1,
         castable: true,
         casts,
+        base: None,
     }
 }

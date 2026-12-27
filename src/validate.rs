@@ -41,7 +41,8 @@
 //! - `pattern` facets, `unique`, `key` and `keyref`;
 //! - that each element of an `xs:all` group occurs, and at most once;
 //! - the bounds of dates, times and durations;
-//! - the namespace of what `##other` matches.
+//! - the namespace of what `##other` matches;
+//! - the prefixes of enumerated `xs:QName` and `xs:NOTATION` values.
 //!
 //! The bounds of `xs:decimal` are compared as `f64`.
 
@@ -126,12 +127,18 @@ impl Open {
 /// let r = ValidationResult::default();
 /// assert!(r.element_types.is_empty());
 /// assert!(r.attribute_types.is_empty());
+/// assert!(r.element_type_ids.is_empty());
 /// ```
 #[cfg(feature = "dom")]
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ValidationResult {
     pub element_types: Vec<(crate::dom::NodeId, OwnedName)>,
     pub attribute_types: Vec<(crate::dom::NodeId, OwnedName)>,
+    /// The type of each element, also of those whose type has no name.
+    pub element_type_ids: Vec<(crate::dom::NodeId, TypeId)>,
+    /// The type of each attribute, also of those whose type has no
+    /// name.
+    pub attribute_type_ids: Vec<(crate::dom::NodeId, SimpleTypeId)>,
 }
 
 /// Whether `text` has the form of the built-in type `local`. `None` for
@@ -311,8 +318,31 @@ fn check_nested(
         OwnedValue::Binary(octets, _) => check_length(meta, octets.len())?,
         _ => check_length(meta, text.chars().count())?,
     }
-    check_enumeration(meta, |e| e == text || e == text.trim())?;
+    // The schema may bind other prefixes than the document, so the
+    // prefixes of two names may differ, but both have one or neither.
+    let named = matches!(built_in(schema, ty), Some("QName" | "NOTATION"));
+    check_enumeration(meta, |e| {
+        e == text
+            || e == text.trim()
+            || named
+                && e.split_once(':')
+                    .zip(text.trim().split_once(':'))
+                    .is_some_and(|(e, t)| e.1 == t.1)
+    })?;
     Ok(value)
+}
+
+/// The built-in type that `ty` is or restricts.
+fn built_in(schema: &Schema, ty: SimpleTypeId) -> Option<&str> {
+    let mut next = Some(ty);
+    for _ in 0..32 {
+        let id = next?;
+        match schema.simple_name(id) {
+            Some(name) if &*name.uri == XSD_NS => return Some(&name.local),
+            _ => next = schema.simple_meta(id).and_then(|m| m.base),
+        }
+    }
+    None
 }
 
 /// EXI codes durations and names as Strings, so their form is checked
@@ -355,6 +385,9 @@ pub struct Validator<'g> {
     /// Type names resolved for attributes of the most recently flushed
     /// element, in input order.
     last_attr_types: Vec<(usize, OwnedName)>,
+    /// The same, as ids.
+    last_type_id: Option<TypeId>,
+    last_attr_type_ids: Vec<(usize, SimpleTypeId)>,
 }
 
 impl<'g> Validator<'g> {
@@ -398,6 +431,8 @@ impl<'g> Validator<'g> {
             pending: None,
             last_element_type: None,
             last_attr_types: Vec::new(),
+            last_type_id: None,
+            last_attr_type_ids: Vec::new(),
         })
     }
 
@@ -530,6 +565,8 @@ impl<'g> Validator<'g> {
         };
         self.last_element_type = None;
         self.last_attr_types.clear();
+        self.last_type_id = None;
+        self.last_attr_type_ids.clear();
 
         let ns_mark = self.bindings.len();
         self.bindings.extend(tag.ns);
@@ -586,6 +623,7 @@ impl<'g> Validator<'g> {
         self.validate_attrs(tag.attrs)?;
         if let Some(Frame { open: Some(open), .. }) = self.stack.last() {
             let td = self.schema.ty(open.ty);
+            self.last_type_id = Some(open.ty);
             self.last_element_type = td.name.clone().or_else(|| {
                 let content = td.state(td.content);
                 let ch = content.iter().find(|p| p.term == Terminal::CH)?;
@@ -716,6 +754,7 @@ impl<'g> Validator<'g> {
     ) -> Result<()> {
         let Some(ty) = ty else { return Ok(()) };
         self.check_value(ty, val)?;
+        self.last_attr_type_ids.push((idx, ty));
         if let Some(name) = self.schema.simple_name(ty) {
             self.last_attr_types.push((idx, name.clone()));
         }
@@ -924,5 +963,8 @@ fn enter(
     out.element_types.extend(v.last_element_type.take().map(|ty| (node, ty)));
     out.attribute_types
         .extend(v.last_attr_types.drain(..).map(|(i, ty)| (attrs[i], ty)));
+    out.element_type_ids.extend(v.last_type_id.take().map(|ty| (node, ty)));
+    out.attribute_type_ids
+        .extend(v.last_attr_type_ids.drain(..).map(|(i, ty)| (attrs[i], ty)));
     Ok(())
 }

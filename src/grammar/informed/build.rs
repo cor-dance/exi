@@ -82,6 +82,10 @@ impl GrammarBuilder {
             castable[t.0 as usize] = true;
         }
         let casts = b.casts();
+        let mut bases = alloc::vec![None; b.types.len()];
+        for (sub, base) in &b.bases {
+            bases[sub.0 as usize] = Some(*base);
+        }
         let mut types: Vec<TypeDef> = (b.types.iter().enumerate())
             .zip(casts)
             .map(|((i, (name, states)), casts)| {
@@ -108,6 +112,7 @@ impl GrammarBuilder {
                     states,
                     castable: castable[i],
                     casts,
+                    base: bases[i],
                 }
             })
             .collect();

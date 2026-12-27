@@ -129,6 +129,13 @@ impl<'s> Compiler<'s> {
     ) -> Result<Vec<Vec<Prod>>> {
         if !decl.is("simpleType") {
             let parts = self.parts_of(decl)?;
+            if name.is_none() {
+                let base = match base_of(decl)? {
+                    Some(base) => self.named_type(&base)?,
+                    None => self.base.any_type,
+                };
+                self.b.set_base(t, base);
+            }
             return assemble(&parts, self.base.string, self.max_states);
         }
         let st = self.simple_type(decl, name)?;

@@ -396,6 +396,93 @@ impl GrammarSet {
         s.types.get(ty.0 as usize)?.name.as_ref()
     }
 
+    /// What elements of type `ty` contain.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::{GrammarSet, informed::TypeContent};
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:complexType name="para" mixed="true"/>
+    ///   <xs:complexType name="size"><xs:simpleContent>
+    ///     <xs:extension base="xs:int"><xs:attribute name="unit"/></xs:extension>
+    ///   </xs:simpleContent></xs:complexType>
+    /// </xs:schema>"#)?;
+    /// let content = |name| set.type_content(set.type_id("", name).unwrap());
+    /// assert_eq!(content("para"), Some(TypeContent::Mixed));
+    /// let int = set.simple_type_id("http://www.w3.org/2001/XMLSchema", "int");
+    /// assert_eq!(content("size"), int.map(TypeContent::Simple));
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn type_content(
+        &self,
+        ty: informed::TypeId,
+    ) -> Option<informed::TypeContent> {
+        self.schema.as_ref()?.content(ty)
+    }
+
+    /// The simple type that `ty` is, or `None` for a complex type. A
+    /// complex type with simple content is not a simple type.
+    ///
+    /// `.exig` does not say what an anonymous type derives from, so an
+    /// anonymous complex type with simple content counts as simple when
+    /// it comes from there.
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:simpleType name="code"><xs:restriction base="xs:int"/></xs:simpleType>
+    ///   <xs:complexType name="size"><xs:simpleContent>
+    ///     <xs:extension base="code"/>
+    ///   </xs:simpleContent></xs:complexType>
+    /// </xs:schema>"#)?;
+    /// let simple = |name| set.type_simple(set.type_id("", name).unwrap());
+    /// assert_eq!(simple("code"), set.simple_type_id("", "code"));
+    /// assert_eq!(simple("size"), None);
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn type_simple(
+        &self,
+        ty: informed::TypeId,
+    ) -> Option<informed::SimpleTypeId> {
+        let s = self.schema.as_ref()?;
+        let informed::TypeContent::Simple(simple) = s.content(ty)? else {
+            return None;
+        };
+        let def = s.ty(ty);
+        let same = def.name.as_ref() == s.simple_name(simple);
+        let is_simple = match def.name {
+            Some(_) => same,
+            None => def.base.is_none(),
+        };
+        is_simple.then_some(simple)
+    }
+
+    /// The type that `ty` derives from, if known. The base of a simple
+    /// type without a name is [`simple_base`](Self::simple_base).
+    ///
+    /// ```
+    /// # #[cfg(feature = "xsd")] {
+    /// use exi::grammar::GrammarSet;
+    /// let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+    ///   <xs:complexType name="a"/>
+    ///   <xs:complexType name="b"><xs:complexContent>
+    ///     <xs:extension base="a"/>
+    ///   </xs:complexContent></xs:complexType>
+    /// </xs:schema>"#)?;
+    /// let a = set.type_id("", "a").unwrap();
+    /// assert_eq!(set.type_base(set.type_id("", "b").unwrap()), Some(a));
+    /// let any = set.type_id("http://www.w3.org/2001/XMLSchema", "anyType");
+    /// assert_eq!(set.type_base(a), any);
+    /// # }
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn type_base(&self, ty: informed::TypeId) -> Option<informed::TypeId> {
+        self.schema.as_ref()?.base(ty)
+    }
+
     /// Whether the grammar set defines a named type `(uri, local)`.
     ///
     /// ```
