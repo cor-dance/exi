@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 200" width="576" height="200" role="img" aria-labelledby="exi-ng-logo-title">
+  <title id="exi-ng-logo-title">exi-ng logo</title>
+  <g id="icon-mark" transform="translate(24, 25)">
+    <!-- Outer slate bracket facets -->
+    <polygon points="0,30 54,0 54,30 0,60" fill="#1E293B"/>
+    <polygon points="0,90 54,120 54,150 0,120" fill="#1E293B"/>
+    <polygon points="108,0 162,30 162,60 108,30" fill="#1E293B"/>
+    <polygon points="108,120 162,90 162,120 108,150" fill="#1E293B"/>
+    <!-- Interlocking precision teal facets -->
+    <polygon points="0,60 54,30 54,60 27,75" fill="#0D9488"/>
+    <polygon points="54,0 81,15 54,30" fill="#0D9488"/>
+    <polygon points="108,30 162,60 162,90 81,45" fill="#0D9488"/>
+    <polygon points="54,120 108,90 108,120 54,150" fill="#0D9488"/>
+    <!-- Interlocking cool sky blue facets -->
+    <polygon points="0,60 81,105 54,120 0,90" fill="#0284C7"/>
+    <polygon points="54,30 108,0 108,30 54,60" fill="#0284C7"/>
+    <polygon points="108,90 135,75 162,90 108,120" fill="#0284C7"/>
+    <polygon points="81,135 108,120 108,150" fill="#0284C7"/>
+  </g>
+  <g id="wordmark">
+    <text x="220" y="129" font-family="'Inter', 'Liberation Sans', 'Helvetica Neue', Arial, sans-serif" font-size="112" font-weight="500" letter-spacing="-2"><tspan fill="#1E293B">exi</tspan><tspan fill="#0D9488">-ng</tspan></text>
+  </g>
+</svg>
+
