@@ -6,16 +6,12 @@ canonical	EXIficient/data/interop-canonical/datatypes/dateTime/dateTime-leap-sec
 canonical	EXIficient/data/interop-canonical/datatypes/dateTime/dateTime-utcTime-03.exi%%vi%%%%%data@interop-canonical@datatypes@dateTime@dateTime.xsd	difference: XSD 1.0 forbids leap second :60
 canonical	EXIficient/data/interop-canonical/datatypes/dateTime/dateTime-utcTime-03.exi%%viu%%%%%data@interop-canonical@datatypes@dateTime@dateTime.xsd	difference: XSD 1.0 forbids leap second :60
 canonical	EXIficient/data/interop-canonical/datatypes/enumeration/en_01.exi%%vi%%%%%data@interop-canonical@datatypes@enumeration@enumeration.xsd	gap: enumeration float/double lexical matching
-canonical	EXIficient/data/interop-canonical/datatypes/string/string-whitespace-collapse-01.exi%%vi%%%%%data@interop-canonical@datatypes@string@string.xsd	gap: whiteSpace facet not applied (see AGENTS.md)
-canonical	EXIficient/data/interop-canonical/datatypes/string/string-whitespace-replace-01.exi%%vi%%%%%data@interop-canonical@datatypes@string@string.xsd	gap: whiteSpace facet not applied (see AGENTS.md)
 canonical	EXIficient/data/interop-canonical/header/blocksize_test.exi%%vc%%%100%%	encoder-quirk: empty DEFLATE stream (EXI §9.3, see fixtures/spec-differences.tsv)
 canonical	EXIficient/data/interop-canonical/header/blocksize_test.exi%%vc%%%1000000%%	encoder-quirk: empty DEFLATE stream (EXI §9.3, see fixtures/spec-differences.tsv)
 canonical	OpenEXI/data/interop-canonical/datatypes/dateTime/dateTime-leap-seconds-01.exi%%vi%%%%%data@interop-canonical@datatypes@dateTime@dateTime.xsd	difference: XSD 1.0 forbids leap second :60
 canonical	OpenEXI/data/interop-canonical/datatypes/dateTime/dateTime-utcTime-03.exi%%vi%%%%%data@interop-canonical@datatypes@dateTime@dateTime.xsd	difference: XSD 1.0 forbids leap second :60
 canonical	OpenEXI/data/interop-canonical/datatypes/dateTime/dateTime-utcTime-03.exi%%viu%%%%%data@interop-canonical@datatypes@dateTime@dateTime.xsd	difference: XSD 1.0 forbids leap second :60
 canonical	OpenEXI/data/interop-canonical/datatypes/enumeration/en_01.exi%%vi%%%%%data@interop-canonical@datatypes@enumeration@enumeration.xsd	gap: enumeration float/double lexical matching
-canonical	OpenEXI/data/interop-canonical/datatypes/string/string-whitespace-collapse-01.exi%%vi%%%%%data@interop-canonical@datatypes@string@string.xsd	gap: whiteSpace facet not applied (see AGENTS.md)
-canonical	OpenEXI/data/interop-canonical/datatypes/string/string-whitespace-replace-01.exi%%vi%%%%%data@interop-canonical@datatypes@string@string.xsd	gap: whiteSpace facet not applied (see AGENTS.md)
 canonical	OpenEXI/data/interop-canonical/header/blocksize_test.exi%%vc%%%100%%	encoder-quirk: empty DEFLATE stream (EXI §9.3, see fixtures/spec-differences.tsv)
 canonical	OpenEXI/data/interop-canonical/header/blocksize_test.exi%%vc%%%1000000%%	encoder-quirk: empty DEFLATE stream (EXI §9.3, see fixtures/spec-differences.tsv)
 profile	data/interop-canonical/eventSelection/element_2.xml	difference: non-namespace-well-formed (undeclared prefix foo:)

@@ -80,8 +80,9 @@ left to the program that uses it:
 - **Schemas.** Encoding with a schema does not validate. A stream that is not strict
   carries content the schema does not declare. To check a document, use
   `exi::validate::Validator` or `Document::validate`. They do not check `pattern`
-  facets, `unique`, `key` or `keyref`. A schema from a peer is untrusted input: compile
-  it with limits.
+  facets, `unique`, `key` or `keyref`. Grammars loaded from `.exig` check less than
+  those compiled from the XSD: the files do not keep every facet. A schema from a peer
+  is untrusted input: compile it with limits.
 - **Text.** Strings are UTF-8. Convert other encodings first.
 - **C strings.** Strings given to the C API are UTF-8 and end at their first NUL, even
   inside a character or within a length given with them. Invalid UTF-8 is refused.
@@ -252,10 +253,15 @@ benches/compare.sh            # against xmllint, gzip, xz, zstd and EXIficient
 
 ## Status
 
-Under heavy development. The API is not frozen, there is some deep work to optimize decoding, so API changes are likely minor.
+Under active development. The Rust API and the C ABI are not frozen before 1.0: a minor
+version may change either, and [CHANGELOG.md](CHANGELOG.md) lists each change.
 
-The largest piece is runtime grammar learning (`dom::learn`, part of the `dom` feature) which will allow greatly accelerated XML
-parsing. Currently we are within 5% of the speed of libxml2 for parsing unknown schemas to DOM and slower for SAX.
+All of EXI 1.0 is implemented except datatype representation maps and user meta-data in
+the options document. Tests run against the W3C EXI test suite and files EXIficient
+wrote, and the readers of XML, EXI, `.exig`, XSD and JSON are fuzzed.
+
+XML text parses into a tree within 5% of libxml2's speed; its SAX reader is faster than
+exi's. Next is the speed of decoding, XHTML5 above all.
 
 ## License
 

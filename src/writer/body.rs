@@ -172,6 +172,15 @@ impl<'g, S: Sink> Writer<'g, S> {
                 let slot = self.st.ch_slot(code.code);
                 let (code, prepared) =
                     match engine::prepare(self.st.schema, slot, &v) {
+                        Ok(p) if self.cfg.canonical => {
+                            let p = self.white_space(slot, p);
+                            // Whitespace that its type makes empty text
+                            // is left out like empty text.
+                            if p.is_empty() {
+                                return Ok(());
+                            }
+                            (code, p)
+                        }
                         Ok(p) => (code, p),
                         // Not strict: a value its type cannot hold goes
                         // as CH [untyped value].

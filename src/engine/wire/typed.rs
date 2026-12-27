@@ -154,13 +154,18 @@ pub(super) fn prepare_typed<'a>(
                 }
                 _ => {
                     let s = text()?;
-                    let s = s.trim_matches(|c| {
-                        matches!(c, ' ' | '\t' | '\n' | '\r')
-                    });
-                    let ordinal = values
-                        .iter()
-                        .position(|x| &**x == s)
-                        .or_else(|| enum_value(schema.rep(*base), values, s));
+                    let find = |s: &str| values.iter().position(|x| &**x == s);
+                    // Without the type's `whiteSpace` (`.exig` does not
+                    // keep it), space at the ends is still not part of
+                    // the value.
+                    let ordinal = find(&s)
+                        .or_else(|| find(&schema.white_space(ty).apply(&s)))
+                        .or_else(|| {
+                            let s = s.trim_matches([' ', '\t', '\n', '\r']);
+                            find(s).or_else(|| {
+                                enum_value(schema.rep(*base), values, s)
+                            })
+                        });
                     match ordinal {
                         Some(i) => Ok(Prepared::Enum(i as u32, n)),
                         None => bad("not one of the enumerated values"),

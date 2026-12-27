@@ -9,11 +9,12 @@
 // communicating that changes are made under these same conditions.
 //
 
+use alloc::borrow::Cow;
 use alloc::string::String;
 
 use super::Writer;
 use crate::coding::Sink;
-use crate::engine;
+use crate::engine::{self, Prepared, Slot};
 use crate::{Event, Preserve, Result, Value};
 
 pub(super) struct CanonicalElement {
@@ -90,6 +91,26 @@ impl<'g, S: Sink> Writer<'g, S> {
                 Ok(())
             }
             _ => self.handle_event(ev),
+        }
+    }
+
+    /// Canonical EXI: a String in the form the `whiteSpace` facet of its
+    /// type gives it (C14N §4.5.6).
+    pub(super) fn white_space<'a>(
+        &self,
+        slot: Slot,
+        p: Prepared<'a>,
+    ) -> Prepared<'a> {
+        match (p, self.st.schema, slot) {
+            (Prepared::Str(s, set), Some(schema), Slot::Typed(ty)) => {
+                let ws = schema.white_space(ty);
+                let s = match s {
+                    Cow::Borrowed(s) => ws.apply(s),
+                    Cow::Owned(s) => ws.apply(&s).into_owned().into(),
+                };
+                Prepared::Str(s, set)
+            }
+            (p, ..) => p,
         }
     }
 

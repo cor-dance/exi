@@ -30,7 +30,7 @@
 use super::compile::Compiler;
 use super::schema::{Decl, Kind};
 use super::*;
-use crate::grammar::informed::SimpleMeta;
+use crate::grammar::informed::{SimpleMeta, WhiteSpace};
 
 impl<'s> Compiler<'s> {
     pub(super) fn info(&self, t: SimpleTypeId) -> &SInfo {
@@ -191,11 +191,32 @@ impl<'s> Compiler<'s> {
         narrow(&mut meta.max_inclusive, facet(r, "maxInclusive"), f64::lt);
         narrow(&mut meta.min_exclusive, facet(r, "minExclusive"), f64::gt);
         narrow(&mut meta.max_exclusive, facet(r, "maxExclusive"), f64::lt);
-        let values: Vec<Box<str>> = facet_values(r, "enumeration");
+        let white_space = r.child(&["whiteSpace"]).and_then(|f| {
+            Some(match f.attr("value")?.trim() {
+                "replace" => WhiteSpace::Replace,
+                "collapse" => WhiteSpace::Collapse,
+                _ => return None,
+            })
+        });
+        if let Some(w) = white_space.filter(|w| *w > meta.white_space) {
+            meta.white_space = w;
+        }
+        let values = self.enumeration(base, r);
         if !values.is_empty() {
             meta.enumerations = values;
         }
         meta
+    }
+
+    /// The enumerated values of a restriction node: values of `base`,
+    /// so in the form its `whiteSpace` gives them.
+    fn enumeration(&self, base: SimpleTypeId, r: Decl<'_>) -> Vec<Box<str>> {
+        let ws = self.b.simple_meta(base).map(|m| m.white_space);
+        let ws = ws.unwrap_or_default();
+        facet_values::<String>(r, "enumeration")
+            .iter()
+            .map(|v| ws.apply(v).into())
+            .collect()
     }
 
     /// `base` with the facets of a restriction node.
@@ -219,7 +240,7 @@ impl<'s> Compiler<'s> {
         if !patterns.is_empty() {
             info.patterns = Some(patterns);
         }
-        let values: Vec<Box<str>> = facet_values(r, "enumeration");
+        let values = self.enumeration(base, r);
         if !values.is_empty() {
             // The values are of the nearest base that is not an
             // enumeration.

@@ -36,7 +36,10 @@
 //!    are always used when they exist.
 //! 6. **Typed values** (schema-informed): a value given as text for a
 //!    typed slot is parsed into the slot's datatype; a typed value is
-//!    checked against it.
+//!    checked against it. Each event is one value: under `strict`, text
+//!    cut in two by an event rule 3 drops, such as a comment, is
+//!    refused. Leave those events out of the source instead, so that
+//!    the text is one event.
 //! 7. **Refused events**: under `strict`, an event that fits no
 //!    production — an undeclared element or attribute, a value the type
 //!    cannot hold, a missing required attribute before content —

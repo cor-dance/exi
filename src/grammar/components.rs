@@ -26,8 +26,8 @@ use alloc::vec::Vec;
 
 pub(crate) use crate::grammar::informed::simple_states;
 use crate::grammar::informed::{
-    ElementId, GrammarBuilder, IntegerRep, Prod, Representation, SimpleTypeId,
-    TypeId, local_first,
+    ElementId, GrammarBuilder, IntegerRep, Prod, Representation, SimpleMeta,
+    SimpleTypeId, TypeId, WhiteSpace, local_first,
 };
 use crate::value::{BinaryKind, DateTimeKind};
 use crate::{Error, ErrorKind, OwnedName, Result};

@@ -1690,3 +1690,37 @@ fn chains_of_definitions() {
     assert_eq!(chain(5000, &types, &last_type(5000)), limit);
     assert_eq!(chain(5000, &groups, &last_group(5000)), limit);
 }
+
+/// Facets hold for the text as `whiteSpace` leaves it, and what is
+/// valid can be written strictly.
+#[test]
+fn white_space_comes_before_other_facets() {
+    let set = compile(
+        "",
+        r#"<xs:simpleType name="Two"><xs:restriction base="xs:token">
+             <xs:length value="2"/></xs:restriction></xs:simpleType>
+           <xs:simpleType name="Raw"><xs:restriction base="xs:string">
+             <xs:length value="2"/></xs:restriction></xs:simpleType>
+           <xs:simpleType name="Words"><xs:restriction base="xs:token">
+             <xs:enumeration value=" big  dog "/><xs:enumeration value="cat"/>
+           </xs:restriction></xs:simpleType>
+           <xs:simpleType name="Spaced"><xs:restriction base="xs:string">
+             <xs:enumeration value=" a  b "/><xs:enumeration value="c"/>
+           </xs:restriction></xs:simpleType>"#,
+    )
+    .unwrap();
+    let check = |ty: &str, text: &str| {
+        let st = set.simple_type_id("", ty).unwrap();
+        set.check_simple_value(st, text).is_ok()
+    };
+    assert!(check("Two", " ab\n"));
+    assert!(!check("Two", "a  b"));
+    assert!(!check("Raw", " ab "));
+    assert!(check("Raw", " a"));
+    assert!(check("Words", "big dog"));
+    assert!(check("Words", "\nbig \t dog"));
+    assert!(!check("Words", "bigdog"));
+    assert!(check("Spaced", " a  b "));
+    assert!(!check("Spaced", "a b"));
+    assert!(!check("Spaced", " c "));
+}

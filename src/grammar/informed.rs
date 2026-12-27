@@ -112,7 +112,9 @@ use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 use check::{check_rep, check_state};
 use fragment::fragment;
 use minimize::minimize;
-pub(crate) use schema::{ElemDef, IProd, Schema, SimpleMeta, TypeDef};
+pub(crate) use schema::{
+    ElemDef, IProd, Schema, SimpleMeta, TypeDef, WhiteSpace,
+};
 
 pub(super) fn schema_err(detail: &'static str) -> Error {
     Error::new(ErrorKind::Schema, detail)

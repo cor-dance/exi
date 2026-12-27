@@ -246,6 +246,7 @@ fn check_nested(
     }
     let none = SimpleMeta::default();
     let meta = schema.simple_meta(ty).unwrap_or(&none);
+    let text = &*meta.white_space.apply(text);
     if !meta.union_members.is_empty() {
         let value = meta
             .union_members
@@ -305,8 +306,20 @@ fn check_nested(
                 return Err(invalid("numeric value out of bounds"));
             }
         }
-        // Already matched by value: `01` is the enumerated `1`.
-        OwnedValue::Enum { .. } => return Ok(value),
+        // Already matched by value: `01` is the enumerated `1`. A
+        // String has only one form.
+        OwnedValue::Enum { text: listed, .. } => {
+            let string = matches!(
+                schema.rep(ty),
+                Representation::Enumeration { base, .. }
+                    if matches!(schema.rep(*base), Representation::String { .. })
+            );
+            if string && schema.simple_meta(ty).is_some() && **listed != *text
+            {
+                return Err(invalid("value not in enumeration"));
+            }
+            return Ok(value);
+        }
         OwnedValue::DateTime(d) => {
             if d.day > 0
                 && d.month > 0

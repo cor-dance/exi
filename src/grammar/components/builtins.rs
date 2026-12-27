@@ -233,6 +233,15 @@ impl Builtins {
         };
         let t =
             b.simple_type(Some(OwnedName::new(XS, name)), info.rep.clone());
+        let white_space = match name {
+            "anySimpleType" | "string" => WhiteSpace::Preserve,
+            "normalizedString" => WhiteSpace::Replace,
+            _ => WhiteSpace::Collapse,
+        };
+        if white_space != WhiteSpace::Preserve {
+            let meta = SimpleMeta { white_space, ..SimpleMeta::default() };
+            b.set_simple_meta(t, meta);
+        }
         self.info.push(info);
         self.simple.insert(name, t);
         t

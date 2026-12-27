@@ -10,6 +10,8 @@
 //
 //! The built form, used by readers and writers.
 
+use alloc::borrow::Cow;
+
 use super::*;
 
 /// A production with its terminal resolved to fixed name numbers.
@@ -59,12 +61,46 @@ pub(crate) struct ElemDef {
     pub nillable: bool,
 }
 
-/// Validation-only metadata for a simple type (not used by the EXI wire
-/// codec).
+/// The `whiteSpace` facet (XML Schema Part 2 §4.3.6). A restriction can
+/// only move it down this list.
+#[derive(Copy, Clone, Debug, Default, PartialEq, PartialOrd)]
+pub(crate) enum WhiteSpace {
+    #[default]
+    Preserve,
+    /// Each tab, line feed and carriage return becomes a space.
+    Replace,
+    /// Then runs of spaces become one, and none stay at the ends.
+    Collapse,
+}
+
+impl WhiteSpace {
+    pub fn apply(self, s: &str) -> Cow<'_, str> {
+        const BREAKS: [char; 3] = ['\t', '\n', '\r'];
+        match self {
+            Self::Replace if s.contains(BREAKS) => {
+                s.replace(BREAKS, " ").into()
+            }
+            Self::Collapse
+                if s.contains(BREAKS)
+                    || s.starts_with(' ')
+                    || s.ends_with(' ')
+                    || s.contains("  ") =>
+            {
+                let words: Vec<&str> = crate::lexical::list_items(s).collect();
+                words.join(" ").into()
+            }
+            _ => s.into(),
+        }
+    }
+}
+
+/// Facts about a simple type that its representation does not hold.
+/// `.exig` files do not keep them.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SimpleMeta {
     pub base: Option<SimpleTypeId>,
     pub union_members: Vec<SimpleTypeId>,
+    pub white_space: WhiteSpace,
     pub length: Option<usize>,
     pub min_length: Option<usize>,
     pub max_length: Option<usize>,
@@ -114,6 +150,9 @@ impl Schema {
     }
     pub fn simple_meta(&self, t: SimpleTypeId) -> Option<&SimpleMeta> {
         self.simple_meta.get(t.0 as usize).and_then(Option::as_deref)
+    }
+    pub fn white_space(&self, t: SimpleTypeId) -> WhiteSpace {
+        self.simple_meta(t).map_or_else(Default::default, |m| m.white_space)
     }
     pub fn simple_named(
         &self,

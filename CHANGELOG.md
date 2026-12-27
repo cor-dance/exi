@@ -16,6 +16,12 @@ ABI. Versions follow [Semantic Versioning]; before
 - `ValidationResult` has the type ids of elements and attributes, also
   of those whose type has no name. `element_types` and `attribute_types`
   still have the names.
+- The `whiteSpace` facet of schema types. Canonical EXI writes text in
+  the form its type gives it, as the W3C text asks, and validation checks
+  that form: `" ab "` is an `xs:token` of length 2, and no longer matches
+  the `xs:string` enumeration `ab`. `GrammarSet::check_simple_value`
+  returns the text in that form. Other streams keep text as given.
+  Grammars loaded from `.exig` files do not have the facet.
 
 ### Fixed
 
@@ -23,6 +29,8 @@ ABI. Versions follow [Semantic Versioning]; before
   prefix is not the schema's.
 - Elements may have the prefix `xml`, as in `<xml:b/>`. The tree refused
   them.
+- An enumeration can hold values with space at the ends or runs of
+  spaces.
 - `Validator` checks an element without a declaration against the type
   its `xsi:type` names. It accepted any content.
 - `json` refuses a number with more than 134 digits on one side of the
@@ -204,9 +212,8 @@ command-line tool.
 
 - Datatype representation maps and user meta-data in the options
   document (`ErrorKind::Unsupported`).
-- The `whiteSpace` facet of schema types is not applied.
 - Validation does not check `pattern` facets, nor `unique`, `key` and
-  `keyref`. `.exig` files do not keep length and range facets, unions or
-  substitution groups, so grammars loaded from them check less than
+  `keyref`. `.exig` files do not keep length, range and `whiteSpace` facets,
+  unions or substitution groups, so grammars loaded from them check less than
   those compiled from the XSD.
 - XML 1.1.

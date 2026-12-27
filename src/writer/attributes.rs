@@ -79,7 +79,13 @@ impl<S: Sink> Writer<'_, S> {
                 engine::prepare(self.st.schema, slot, &owned.as_value())?
                     .into_owned()
             }
-            _ => engine::prepare(self.st.schema, slot, v)?,
+            _ => {
+                let p = engine::prepare(self.st.schema, slot, v)?;
+                match self.cfg.canonical {
+                    true => self.white_space(slot, p),
+                    false => p,
+                }
+            }
         };
         let ty = match &prepared {
             Prepared::QName(uri, local, _) => self.st.xsi_type(uri, local),

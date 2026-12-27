@@ -258,14 +258,14 @@ Findings so far (synthetic XMPP data):
 
 - `datatypeRepresentationMap` and user meta-data in the options document return
   `ErrorKind::Unsupported`.
-- The `whiteSpace` facet of schema types is not applied (noted in `src/canonical.rs`).
 - The generator for `schemas/xhtml5-1.xsd` (`gen_xhtml5.py`) lives outside the repo.
   Add it, or record how the schema is maintained.
 - Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). It is continuous
   debugging, not a condition for a release: restart the runs when the code changes.
-  `profile` has no target yet.
 - Validation does not check `pattern` facets or identity constraints. `.exig` files do
-  not keep length and range facets, unions or substitution groups.
+  not keep length, range and `whiteSpace` facets, unions or substitution groups. So
+  Canonical EXI can differ between a schema's XSD and its `.exig` (Arc to decide whether
+  `.exig` should carry `whiteSpace`).
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
   35 fail and 76 are skipped (datatype representation maps).
   `tests/w3c-known.tsv` lists each failure with its reason; all are differences

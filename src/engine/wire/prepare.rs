@@ -51,6 +51,16 @@ pub(crate) enum Prepared<'a> {
 }
 
 impl Prepared<'_> {
+    /// Whether the text form is empty.
+    pub(crate) fn is_empty(&self) -> bool {
+        match self {
+            Self::Str(s, _) => s.is_empty(),
+            Self::List(items) => items.is_empty(),
+            Self::Binary(octets) => octets.is_empty(),
+            _ => false,
+        }
+    }
+
     pub(crate) fn into_owned(self) -> Prepared<'static> {
         match self {
             Self::Str(s, cs) => Prepared::Str(Cow::Owned(s.into_owned()), cs),

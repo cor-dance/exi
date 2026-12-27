@@ -354,3 +354,96 @@ fn empty_values_are_empty_text() {
         }
     }
 }
+
+/// C14N §4.5.6: text takes the form the `whiteSpace` facet of its type
+/// gives it. Other streams, and lexical values, keep it as given.
+#[cfg(feature = "xsd")]
+#[test]
+fn white_space_facet() {
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:simpleType name="Tight"><xs:restriction base="xs:string">
+          <xs:whiteSpace value="collapse"/></xs:restriction></xs:simpleType>
+        <xs:simpleType name="Still"><xs:restriction base="Tight">
+          <xs:maxLength value="9"/></xs:restriction></xs:simpleType>
+        <xs:element name="string" type="xs:string"/>
+        <xs:element name="line" type="xs:normalizedString"/>
+        <xs:element name="token" type="xs:token"/>
+        <xs:element name="uri" type="xs:anyURI"/>
+        <xs:element name="still" type="Still"/>
+        <xs:element name="union"><xs:simpleType>
+          <xs:union memberTypes="xs:int xs:token"/></xs:simpleType></xs:element>
+        <xs:element name="attr"><xs:complexType>
+          <xs:attribute name="a" type="xs:token"/></xs:complexType></xs:element>
+        </xs:schema>"#,
+    )
+    .unwrap();
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let g = set.attach(&strings).unwrap();
+    let given = " a\t\n b ";
+    for strict in [false, true] {
+        let opts = Options::builder()
+            .coding(Coding::ByteAligned)
+            .strict(strict)
+            .build()
+            .unwrap();
+        let text = |evs: Vec<OwnedEvent>| {
+            evs.into_iter().find_map(|e| match e {
+                OwnedEvent::Characters(v) | OwnedEvent::Attribute(_, v) => {
+                    Some(v.as_value().as_str().unwrap().to_string())
+                }
+                _ => None,
+            })
+        };
+        let doc = |name: &str, text: &str| {
+            let n = OwnedName::new("", name);
+            let v = exi::OwnedValue::Str(text.into());
+            vec![
+                OwnedEvent::StartElement(n.clone()),
+                match name {
+                    "attr" => {
+                        OwnedEvent::Attribute(OwnedName::new("", "a"), v)
+                    }
+                    _ => OwnedEvent::Characters(v),
+                },
+                OwnedEvent::EndElement(n),
+                OwnedEvent::EndDocument,
+            ]
+        };
+        for (name, form) in [
+            ("string", given),
+            ("line", " a   b "),
+            ("token", "a b"),
+            ("uri", "a b"),
+            ("still", "a b"),
+            ("union", given),
+            ("attr", "a b"),
+        ] {
+            let doc = doc(name, given);
+            let exi = canonical(&g, &opts, &doc);
+            assert_eq!(text(decode(&g, &exi)).unwrap(), form, "{name}");
+            assert_eq!(canonical(&g, &opts, &decode(&g, &exi)), exi);
+            let mut w =
+                Writer::new(Vec::new(), WriterConfig::new(opts.clone(), &g))
+                    .unwrap();
+            for e in &doc {
+                w.event(&e.as_event()).unwrap();
+            }
+            let plain = decode(&g, &w.into_sink());
+            assert_eq!(text(plain).unwrap(), given, "{name}");
+        }
+        // Text that becomes empty is empty text.
+        let blank = canonical(&g, &opts, &doc("token", " \n "));
+        assert_eq!(blank, canonical(&g, &opts, &doc("token", "")));
+    }
+    let lexical = Options::builder()
+        .coding(Coding::ByteAligned)
+        .preserve(Preserve::LEXICAL_VALUES)
+        .build()
+        .unwrap();
+    let evs = events_of_xml(&g, b"<token> a  b </token>", false);
+    let kept = decode(&g, &canonical(&g, &lexical, &evs));
+    assert!(kept.contains(&OwnedEvent::Characters(
+        exi::OwnedValue::Str(" a  b ".into())
+    )));
+}
