@@ -218,6 +218,54 @@ pub fn read_int_big<D: Decoder>(
     Ok(())
 }
 
+/// Reads a Decimal, as text for `Value::BigDecimal` when it does not
+/// fit [`Decimal`].
+pub(crate) fn read_decimal_or_big<D: Decoder>(
+    d: &mut D,
+    ch: Channel,
+    max_octets: u32,
+) -> Result<core::result::Result<Decimal, String>> {
+    let negative = read_bool(d, ch)?;
+    let integral = read_uint_or_big(d, ch, max_octets)?;
+    let reversed = read_uint_or_big(d, ch, max_octets)?;
+    if let (Ok(i), Ok(r)) = (&integral, &reversed) {
+        if let Some((fraction, fraction_digits)) = unreverse(*r as u64) {
+            let integral = *i as u64;
+            return Ok(Ok(Decimal {
+                negative,
+                integral,
+                fraction,
+                fraction_digits,
+            }));
+        }
+    }
+    let digits = |part| match part {
+        Ok(i) => alloc::format!("{i}"),
+        Err(digits) => digits,
+    };
+    let sign = if negative { "-" } else { "" };
+    let fraction: String = digits(reversed).chars().rev().collect();
+    let text = alloc::format!("{sign}{}.{fraction}", digits(integral));
+    // `Decimal` holds a little more than `i64` parts.
+    Ok(crate::lexical::parse_decimal(&text).map_err(|_| text))
+}
+
+/// Writes the text of a `Value::BigDecimal`.
+pub(crate) fn write_big_decimal<E: Encoder>(
+    e: &mut E,
+    ch: Channel,
+    text: &str,
+) -> Result<()> {
+    let digits = text.trim_start_matches('-');
+    let (integral, fraction) = digits
+        .split_once('.')
+        .ok_or_else(|| err(ErrorKind::Internal, "big decimal has no point"))?;
+    let reversed: String = fraction.chars().rev().collect();
+    write_bool(e, ch, digits.len() < text.len())?;
+    write_uint_digits(e, ch, integral)?;
+    write_uint_digits(e, ch, &reversed)
+}
+
 /// Decimal digits of a number given as base-128 groups, least
 /// significant first.
 fn groups_to_decimal(groups: &[u8], out: &mut String) {

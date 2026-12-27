@@ -171,6 +171,19 @@ pub fn parse_decimal(s: &str) -> Result<Decimal, LexicalError> {
     ))
 }
 
+/// A decimal of any size as text for
+/// [`Value::BigDecimal`](crate::Value::BigDecimal): `-12.5`, with
+/// digits on both sides of the point and no other zeros.
+pub(crate) fn big_decimal(s: &str) -> Parsed<String> {
+    let (neg, body) = sign(trim(s));
+    let (int, frac) = point(body)?;
+    let sign = if neg { "-" } else { "" };
+    let int = int.trim_start_matches('0');
+    let frac = frac.trim_end_matches('0');
+    // A side with no digits left is written as 0.
+    Ok(alloc::format!("{sign}{int:0>1}.{frac:0>1}"))
+}
+
 /// `xs:float` and `xs:double`: `INF`, `-INF`, `NaN`, or a decimal with
 /// an optional exponent. The value is exact, so `Range` means that EXI
 /// cannot hold it: the mantissa without trailing zeros does not fit

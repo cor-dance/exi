@@ -52,7 +52,8 @@ pub fn write_decimal<E: Encoder>(
 /// # Errors
 ///
 /// As [`read_uint`]; `ErrorKind::Unsupported` when a part exceeds `u64`
-/// or the fraction has more than 19 digits (big decimals come later).
+/// or the fraction has more than 19 digits. A [`Reader`](crate::Reader)
+/// gives those as [`Value::BigDecimal`](crate::Value::BigDecimal).
 ///
 /// ```
 /// use exi::coding::{Channel::Structure as S, byte_aligned::ByteDecoder, datatypes::read_decimal};

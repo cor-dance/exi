@@ -66,6 +66,7 @@ fn emit_typed<E: Encoder>(e: &mut E, ch: Channel, v: &Prepared) -> Result<()> {
         }
         Prepared::Bounded(i, min, max) => write_bounded(e, ch, *i, *min, *max),
         Prepared::Decimal(d) => write_decimal(e, ch, d),
+        Prepared::BigDecimal(s) => write_big_decimal(e, ch, s),
         Prepared::Float(f) => write_float(e, ch, *f),
         Prepared::Binary(b) => write_binary(e, ch, b),
         Prepared::DateTime(d) => write_datetime(e, ch, d),

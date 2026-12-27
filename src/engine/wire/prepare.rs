@@ -41,6 +41,8 @@ pub(crate) enum Prepared<'a> {
     },
     Bounded(i64, i64, i64),
     Decimal(crate::Decimal),
+    /// Text from [`lexical::big_decimal`](crate::lexical::big_decimal).
+    BigDecimal(String),
     Float(crate::Float),
     Binary(Vec<u8>),
     DateTime(crate::DateTime),
@@ -60,6 +62,7 @@ impl Prepared<'_> {
             Self::BigInt { sign, digits } => Prepared::BigInt { sign, digits },
             Self::Bounded(i, lo, hi) => Prepared::Bounded(i, lo, hi),
             Self::Decimal(d) => Prepared::Decimal(d),
+            Self::BigDecimal(s) => Prepared::BigDecimal(s),
             Self::Float(f) => Prepared::Float(f),
             Self::Binary(b) => Prepared::Binary(b),
             Self::DateTime(d) => Prepared::DateTime(d),
@@ -110,6 +113,7 @@ impl Prepared<'_> {
             }
             Self::Bounded(i, _, _) => OwnedValue::Int(i),
             Self::Decimal(d) => OwnedValue::Decimal(d),
+            Self::BigDecimal(s) => OwnedValue::BigDecimal(s.into()),
             Self::Float(f) => OwnedValue::Float(f),
             Self::Binary(b) => {
                 let kind = match rep {

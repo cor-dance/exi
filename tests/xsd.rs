@@ -1610,3 +1610,42 @@ fn wide_states_stop_at_a_limit() {
     assert!(!fits(&set, &format!("<r>{}</r>", "<b/>".repeat(13))));
     assert!(!fits(&set, "<r><b/><b/></r>"));
 }
+
+/// `xs:decimal` has no largest value. One that does not fit `Decimal`
+/// is a `BigDecimal`.
+#[cfg(feature = "bit-packed")]
+#[test]
+fn decimals_of_any_size() -> exi::Result<()> {
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="d" type="xs:decimal"/></xs:schema>"#,
+    )?;
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let g = set.attach(&strings)?;
+    for coding in [Coding::BitPacked, Coding::ByteAligned] {
+        let options = Options::builder().coding(coding).strict(true).build()?;
+        for (text, read) in [
+            ("+018446744073709551616.50", "18446744073709551616.5"),
+            ("18446744073709551615.5", "18446744073709551615.5"),
+            ("-0.012345678901234567890", "-0.01234567890123456789"),
+            ("-.00000000000000000000100", "-0.000000000000000000001"),
+            ("-0.00000000000000000000000", "0.0"),
+        ] {
+            let config = WriterConfig::new(options.clone(), &g);
+            let mut w = Writer::new(Vec::new(), config)?;
+            w.start_element("d")?;
+            w.text(text)?;
+            w.end_element()?;
+            w.end_document()?;
+            let mut events = Vec::<OwnedEvent>::new();
+            let config = ReaderConfig::new(&g);
+            Reader::<64>::new(config)?.decode_all(&w.into_sink(), &mut events)?;
+            let OwnedEvent::Characters(v) = &events[2] else {
+                panic!("{:?}", events[2])
+            };
+            let mut buffer = [0; 64];
+            assert_eq!(v.as_value().write_lexical(&mut buffer)?, read);
+        }
+    }
+    Ok(())
+}

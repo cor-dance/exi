@@ -19,12 +19,17 @@ The C ABI is still 0.14.
   refuse documents that 0.4 accepted.
 - `Document::validate` takes trees of any depth. A very deep one could
   overflow the stack.
+- `xs:decimal` values of any size are read and written, as
+  `Value::BigDecimal`. A part beyond 64 bits, or more than 19 fraction
+  digits, was refused.
 
 ### Added
 
 - `json` (feature `json`): W3C EXI for JSON, with `json::to_exi`,
   `json::from_exi` and `JsonWriter`. `exi encode` and `exi decode` take
-  `--json`.
+  `--json`. Numbers keep every digit. Those with more than an EXI Float
+  holds are written as Integer or Decimal, which EXIficient for JSON
+  1.0.4 does not read.
 - `ExiProfile` (feature `profile`): the W3C EXI Profile. It limits the
   built-in grammars and productions a stream learns, and turns local
   value partitions off, so a device can bound its memory. EXI 1.0

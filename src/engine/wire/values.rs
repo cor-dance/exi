@@ -156,9 +156,10 @@ fn decode_typed<D: Decoder>(
         Representation::Integer(IntegerRep::Bounded { min, max }) => {
             OwnedValue::Int(read_bounded(d, ch, *min, *max)?)
         }
-        Representation::Decimal => {
-            OwnedValue::Decimal(read_decimal(d, ch, oct)?)
-        }
+        Representation::Decimal => match read_decimal_or_big(d, ch, oct)? {
+            Ok(v) => OwnedValue::Decimal(v),
+            Err(s) => OwnedValue::BigDecimal(s.into()),
+        },
         Representation::Float => OwnedValue::Float(read_float(d, ch, oct)?),
         Representation::Binary(kind) => {
             let n =

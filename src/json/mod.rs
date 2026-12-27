@@ -17,9 +17,21 @@
 //! | object | `SE(j:map)` (`SE(j:<key>)` value `EE`)* `EE` |
 //! | array | `SE(j:array)` value* `EE` |
 //! | string | `SE(j:string) CH(s) EE` (decoder also accepts `j:other/base64Binary`, `dateTime`, `time`, `date`) |
-//! | number | `SE(j:number) CH(n) EE` (decoder also accepts `j:other/integer`, `decimal`) |
+//! | number | `SE(j:number) CH(n) EE`, an EXI Float; or `j:other/integer`, `decimal` for more digits than a Float holds |
 //! | `true` / `false` | `SE(j:boolean) CH(b) EE` |
 //! | `null` | `SE(j:null) EE` |
+//!
+//! Numbers keep every digit. Their form can change: `1.50` reads back
+//! as `1.5` and `1E5` as `100000`.
+//!
+//! ```
+//! # #[cfg(feature = "bit-packed")] {
+//! use exi::json::{from_exi, to_exi};
+//! let json = "[9007199254740993,12345678901234567890,3.14159265358979323846]";
+//! assert_eq!(from_exi(&to_exi(json)?)?, json);
+//! # }
+//! # Ok::<(), exi::Error>(())
+//! ```
 //!
 //! Key names that are empty, match one of the 7 reserved global element
 //! names (`map`, `array`, `string`, `number`, `boolean`, `null`,

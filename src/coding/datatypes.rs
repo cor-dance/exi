@@ -58,7 +58,8 @@
 //! `Limits::max_integer_octets` octets, and more octets than a value
 //! needs (`80 00` is 0). Readers must handle every value below 2^31;
 //! libexi handles every value of 64 bits, and larger Integers as
-//! decimal digits (`read_uint_big`, `read_int_big`). Writers always
+//! decimal digits (`read_uint_big`, `read_int_big`). Larger Decimals
+//! are read and written as `Value::BigDecimal`. Writers always
 //! write the fewest octets.
 
 mod big;
@@ -75,10 +76,11 @@ use crate::value::{DateTime, DateTimeKind, Decimal, Float};
 use crate::{Error, ErrorKind, Result};
 use alloc::vec::Vec;
 
-pub use big::{read_int_big, read_uint_big, write_uint_digits};
 pub(crate) use big::{
-    read_int_or_big, read_uint_or_big, write_integer_digits,
+    read_decimal_or_big, read_int_or_big, read_uint_or_big, write_big_decimal,
+    write_integer_digits,
 };
+pub use big::{read_int_big, read_uint_big, write_uint_digits};
 pub use datetime::{read_datetime, write_datetime};
 pub use integer::{
     read_bounded, read_int, read_uint, write_bounded, write_int, write_uint,

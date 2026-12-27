@@ -105,6 +105,34 @@ which one. `exi learn` (feature `dom`) writes the learned XSD documents and thei
 `.exig`; it replaced `exi infer`, and `exi::dom::learn::Learner` replaced the `infer`
 feature. Learning reads document trees, so there is no longer a streaming learner.
 
+## JSON
+
+exi stores JSON as W3C [EXI for JSON](https://www.w3.org/TR/exi-for-json/) (feature
+`json`):
+
+```sh
+target/release/exi encode --json -c compression --level 9 data.json -o data.exi
+target/release/exi decode data.exi
+```
+
+It is usually smaller than gzip. These are the 215 valid JSON files of the
+[EXI 2 test suite](https://github.com/exi-ng/exi2-testsuite), each encoded on its own.
+exi was smaller for 184 of them:
+
+| | Size |
+|---|---|
+| JSON without whitespace | 67.9 MB |
+| `gzip -9` of that | 13.8 MB |
+| `exi encode --json -c compression --level 9` | 11.0 MB |
+
+Values, key order and repeated keys are kept. So is every digit of a number: 64-bit ids
+and long decimals do not turn into rounded floating point. Only the form of a number can
+change: `1.50` comes back as `1.5`. A number with an exponent and more than 19 digits is
+refused. Whitespace between values is not kept.
+
+In Rust, `exi::json::to_exi` and `from_exi` convert whole texts, and `JsonWriter` takes
+events. They need no `std`.
+
 ## Python
 
 The CPython bindings, `exi.sax` and `exi.dom`, live in

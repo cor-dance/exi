@@ -484,3 +484,42 @@ fn byte_aligned_round_trips() {
         assert_eq!(canonical(&out), canonical(input), "round-trip {input}");
     }
 }
+
+/// Numbers come back with every digit, whichever EXI type holds them.
+#[test]
+fn numbers_are_exact() {
+    let round = |json: &str| from_exi_with(&canonical(json), Some(byte_opts())).unwrap();
+    let digits = "9".repeat(130);
+    for number in [
+        "0",
+        "-1",
+        "0.1",
+        "-0.000001",
+        "0.30000000000000004",
+        "9007199254740993",
+        "9223372036854775807",
+        "9223372036854775808",
+        "-9223372036854775809",
+        "100000000000000000000",
+        "3.141592653589793238",
+        "3.14159265358979323846264338327950288",
+        "-0.00000000000000000000000000012345678901234567890123",
+        "123456789012345678901234567890.5",
+        "1e21",
+        "-1.5e-7",
+        "1e400",
+        &digits,
+        &format!("-{digits}.{digits}"),
+    ] {
+        assert_eq!(round(number), number);
+    }
+    for (number, written) in [
+        ("-0", "0"),
+        ("1.50", "1.5"),
+        ("1E5", "100000"),
+        ("0.00000015", "1.5e-7"),
+        ("12e+20", "1.2e21"),
+    ] {
+        assert_eq!(round(number), written);
+    }
+}

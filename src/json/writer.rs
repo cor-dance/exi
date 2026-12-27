@@ -20,7 +20,7 @@ use super::parse::is_number;
 use super::{NS, unescape_key};
 use crate::coding::Sink;
 use crate::engine::lexical_string;
-use crate::{Error, ErrorKind, Event, EventSink, Result, Value};
+use crate::{Error, ErrorKind, Event, EventSink, Float, Result, Value};
 
 /// What an open element is.
 #[derive(Copy, Clone)]
@@ -201,13 +201,11 @@ impl<S: Sink> JsonWriter<S> {
         self.sink.write(out.as_bytes())
     }
 
-    /// Writes `v`, whose text is `text`. A Float in the range of `f64`
-    /// is written without an exponent (`123`, not `123E0`).
+    /// Writes `v`, whose text is `text`.
     fn number(&mut self, v: &Value<'_>, text: &str) -> Result<()> {
-        if matches!(v, Value::Float(_)) {
-            if let Some(d) = text.parse().ok().filter(|d: &f64| d.is_finite())
-            {
-                return self.sink.write(format!("{d}").as_bytes());
+        if let Value::Float(f) = v {
+            if f.is_finite() {
+                return self.sink.write(float_text(*f).as_bytes());
             }
         }
         // Text can hold anything (`Preserve.lexicalValues`).
@@ -218,6 +216,32 @@ impl<S: Sink> JsonWriter<S> {
             ));
         }
         self.sink.write(text.as_bytes())
+    }
+}
+
+/// Every digit of a finite `f`. As in JavaScript, only a number with
+/// more than 21 digits before the point, or 6 zeros after it, has an
+/// exponent.
+fn float_text(f: Float) -> String {
+    if f.mantissa == 0 {
+        return "0".into();
+    }
+    let sign = if f.mantissa < 0 { "-" } else { "" };
+    let digits = format!("{}", f.mantissa.unsigned_abs());
+    let exponent = i32::from(f.exponent);
+    // How many digits are before the decimal point.
+    let point = digits.len() as i32 + exponent;
+    if exponent >= 0 && point <= 21 {
+        format!("{sign}{digits}{:0<1$}", "", exponent as usize)
+    } else if exponent < 0 && point > 0 {
+        let (whole, fraction) = digits.split_at(point as usize);
+        format!("{sign}{whole}.{fraction}")
+    } else if exponent < 0 && point > -6 {
+        format!("{sign}0.{:0<1$}{digits}", "", -point as usize)
+    } else {
+        let (first, rest) = digits.split_at(1);
+        let dot = if rest.is_empty() { "" } else { "." };
+        format!("{sign}{first}{dot}{rest}e{}", point - 1)
     }
 }
 

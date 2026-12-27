@@ -82,10 +82,15 @@ pub(super) fn prepare_typed<'a>(
             Value::Int(i) => {
                 Ok(Prepared::Decimal(crate::Decimal::from_scaled(*i, 0)))
             }
-            _ => lexical::parse_decimal(&text()?)
-                .ok()
-                .map(Prepared::Decimal)
-                .map_or_else(|| bad("not a decimal"), Ok),
+            _ => {
+                let s = text()?;
+                if let Ok(d) = lexical::parse_decimal(&s) {
+                    return Ok(Prepared::Decimal(d));
+                }
+                lexical::big_decimal(&s)
+                    .map(Prepared::BigDecimal)
+                    .or_else(|_| bad("not a decimal"))
+            }
         },
         Representation::Float => match v {
             Value::Float(f) => Ok(Prepared::Float(*f)),

@@ -13,6 +13,7 @@ use alloc::borrow::Cow;
 use alloc::string::String;
 
 use super::{NS, escape_key};
+use crate::lexical::parse_float;
 use crate::{Error, ErrorKind, Event, EventSink, Name, Result, Value};
 
 const MAX_DEPTH: usize = 256;
@@ -47,6 +48,17 @@ pub fn encode_json<S: EventSink>(json: &str, sink: &mut S) -> Result<()> {
 pub(super) fn is_number(s: &str) -> bool {
     let mut p = Parser { s, i: 0, depth: 0 };
     p.number().is_ok() && p.i == s.len()
+}
+
+/// The type in `j:other` (§3.4) for a number with more digits than the
+/// 64-bit mantissa of an EXI Float holds. One with an exponent has
+/// none: Integer and Decimal write every digit.
+fn exact_type(number: &str) -> Option<&'static str> {
+    // 18 digits always fit.
+    let long = number.len() > 18
+        && !number.contains(['e', 'E'])
+        && parse_float(number).is_err();
+    long.then(|| if number.contains('.') { "decimal" } else { "integer" })
 }
 
 fn element<S: EventSink>(
@@ -113,7 +125,13 @@ impl<'a> Parser<'a> {
                 element(sink, "null", |_| Ok(()))
             }
             Some(b'-' | b'0'..=b'9') => {
-                leaf(sink, "number", Value::Str(self.number()?))
+                let text = self.number()?;
+                match exact_type(text) {
+                    None => leaf(sink, "number", Value::Str(text)),
+                    Some(ty) => element(sink, "other", |sink| {
+                        leaf(sink, ty, Value::Str(text))
+                    }),
+                }
             }
             Some(_) => Err(err("expected JSON value")),
             None => Err(err("unexpected end of JSON")),
