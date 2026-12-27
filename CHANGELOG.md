@@ -6,6 +6,13 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
+## Unreleased
+
+### Fixed
+
+- `Validator` checks an element without a declaration against the type
+  its `xsi:type` names. It accepted any content.
+
 ## 0.5.0 (2026-12-26)
 
 The C ABI is still 0.14.

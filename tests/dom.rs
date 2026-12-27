@@ -924,3 +924,46 @@ fn deep_trees_validate() -> exi::Result<()> {
     assert!(doc.validate(&grammars, ValidationMode::Strict).is_err());
     Ok(())
 }
+
+/// An element without a declaration is of the type its `xsi:type`
+/// names, when the schema has it (XSD 1.0 Part 1, cvc-assess-elt).
+#[cfg(feature = "xsd")]
+#[test]
+fn validate_xsi_type_of_undeclared_elements() -> exi::Result<()> {
+    use exi::validate::ValidationMode::{Lax, Strict};
+
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="r"><xs:complexType><xs:sequence>
+            <xs:any processContents="lax"/>
+          </xs:sequence></xs:complexType></xs:element>
+          <xs:complexType name="T"><xs:sequence>
+            <xs:element name="a" type="xs:int"/>
+          </xs:sequence></xs:complexType>
+          <xs:simpleType name="Small"><xs:restriction base="xs:int">
+            <xs:maxInclusive value="99"/>
+          </xs:restriction></xs:simpleType>
+        </xs:schema>"#,
+    )?;
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let g = set.attach(&strings)?;
+    for (element, valid) in [
+        ("<q xsi:type='Small'>99</q>", true),
+        ("<q xsi:type='Small'>100</q>", false),
+        ("<q xsi:type='T'><a>1</a></q>", true),
+        ("<q xsi:type='T'><a>1</a>text</q>", false),
+        ("<q xsi:type='T'/>", false),
+        ("<q><p xsi:type='Small'>100</p></q>", false),
+        ("<q xsi:type='Small' xsi:nil='false'>9</q>", true),
+        ("<q xsi:type='Unknown'>100</q>", true),
+        ("<q xsi:type='no:prefix'>100</q>", true),
+    ] {
+        let xsi = "xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'";
+        let xml = format!("<r {xsi}>{element}</r>");
+        let doc = Document::parse_xml(&strings, xml.as_bytes())?;
+        for mode in [Strict, Lax] {
+            assert_eq!(doc.validate(&g, mode).is_ok(), valid, "{element}");
+        }
+    }
+    Ok(())
+}

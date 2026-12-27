@@ -554,6 +554,27 @@ impl<'g> Validator<'g> {
         Ok(())
     }
 
+    /// The schema's type that an `xsi:type` names.
+    fn named_type(&self, val: &OwnedValue) -> Result<TypeId> {
+        let name = match val {
+            OwnedValue::QName(q) => q.clone(),
+            _ => {
+                let text = engine::lexical_string(&val.as_value())?;
+                let bindings = self
+                    .bindings
+                    .iter()
+                    .rev()
+                    .map(|(p, u)| (p.as_str(), u.as_str()));
+                engine::parse_qname(&text, bindings)
+                    .ok_or_else(|| invalid("invalid xsi:type QName"))?
+                    .to_owned()
+            }
+        };
+        self.schema
+            .type_named(&name.uri, &name.local)
+            .ok_or_else(|| invalid("unknown xsi:type"))
+    }
+
     fn validate_attrs(
         &mut self,
         attrs: Vec<(OwnedName, OwnedValue)>,
@@ -571,6 +592,17 @@ impl<'g> Validator<'g> {
             }
         }
 
+        // Without a declaration, an `xsi:type` the schema has gives the
+        // type (XSD 1.0 Part 1, cvc-assess-elt). `xsi:nil` is about
+        // declarations.
+        if let Some(Frame { open: None, .. }) = self.stack.last() {
+            let named = xsi_type.and_then(|val| self.named_type(val).ok());
+            if let (Some(ty), Some(frame)) = (named, self.stack.last_mut()) {
+                frame.open = Some(Open::new(ty, false));
+                xsi_nil = None;
+            }
+        }
+
         let Some(Frame { open: Some(open), .. }) = self.stack.last() else {
             for (idx, name, val) in normal {
                 let ty = self
@@ -585,23 +617,7 @@ impl<'g> Validator<'g> {
         let mut empty = false;
 
         if let Some(val) = xsi_type {
-            let name = match val {
-                OwnedValue::QName(q) => q.clone(),
-                _ => {
-                    let text = engine::lexical_string(&val.as_value())?;
-                    let bindings = self
-                        .bindings
-                        .iter()
-                        .rev()
-                        .map(|(p, u)| (p.as_str(), u.as_str()));
-                    engine::parse_qname(&text, bindings)
-                        .ok_or_else(|| invalid("invalid xsi:type QName"))?
-                        .to_owned()
-                }
-            };
-            let new = schema
-                .type_named(&name.uri, &name.local)
-                .ok_or_else(|| invalid("unknown xsi:type"))?;
+            let new = self.named_type(val)?;
             if !schema.derives_from(new, ty) {
                 return Err(invalid(
                     "xsi:type does not derive from declared type",
