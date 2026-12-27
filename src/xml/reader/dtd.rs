@@ -196,7 +196,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 let name = c.name().ok_or_else(bad)?.to_string();
                 c.ws();
                 let ent = if let Some(v) = c.quoted() {
-                    Entity::Internal(expand_char_refs(v)?)
+                    Entity::Internal(expand_char_refs(v, self.dtd.xml11)?)
                 } else {
                     if c.eat("SYSTEM") {
                         c.ws();

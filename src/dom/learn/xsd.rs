@@ -184,7 +184,12 @@ impl Decls {
             );
         }
         out.push_str("</xs:schema>\n");
-        out
+        if out.chars().all(crate::chars::is_char) {
+            return out;
+        }
+        // Only XML 1.1 has the control characters among the values.
+        let out = out.replacen("\"1.0\"", "\"1.1\"", 1);
+        crate::xml::escape_1_1(out.into(), true).into_owned()
     }
 }
 

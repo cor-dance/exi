@@ -34,7 +34,7 @@
 //! | JSON in and out, as EXI for JSON (`json`) | |
 //! | The EXI Profile's memory limits (`profile`) | |
 //! | String tables shared across sessions | |
-//! | XML 1.0 text reader and writer (`xml`) | |
+//! | XML 1.0 and 1.1 text reader and writer (`xml`) | |
 //! | The C ABI (`capi`), with the DOM in C (`include/exi_dom.h`, `include/exi_libxml_compat.h`) | |
 //! | The `exi` command-line tool | |
 //!

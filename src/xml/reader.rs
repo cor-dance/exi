@@ -12,7 +12,7 @@
 //!
 //! | Area | Rule |
 //! |---|---|
-//! | Version | XML 1.0. `version="1.1"` is `ErrorKind::Unsupported`; any other version is `ErrorKind::Xml` |
+//! | Version | XML 1.0, and XML 1.1 when the declaration says `version="1.1"` (below). Any other version is `ErrorKind::Xml` |
 //! | Encoding | UTF-8, with or without the byte order mark `EF BB BF`; UTF-16 with a byte order mark (`FF FE` little-endian, `FE FF` big-endian). Input without a byte order mark is UTF-8 unless declared otherwise. A declared encoding must match (`UTF-8` or `UTF-16`, any letter case), otherwise `ErrorKind::Xml`. Without a byte order mark, a declared `ISO-8859-1` (or `latin1`) or `windows-1252` (or `cp1252`) is read as such; a byte windows-1252 leaves undefined is `ErrorKind::Xml`. Any other declared encoding is `ErrorKind::Unsupported`: decode the input first and set [`XmlConfig::ignore_declared_encoding`] |
 //! | Line ends | CR LF and a lone CR become LF before anything else is parsed |
 //! | Characters | only XML `Char`: `#x9`, `#xA`, `#xD`, `#x20–#xD7FF`, `#xE000–#xFFFD`, `#x10000–#x10FFFF`; anything else, including in UTF-8 that is malformed, is `ErrorKind::Xml` |
@@ -24,6 +24,21 @@
 //! | Comments | `--` inside a comment is an error, so is a comment ending `--->` |
 //! | PIs | a target `xml` in any letter case is an error, except the XML declaration at the very start |
 //! | Structure | one root element; comments, PIs and whitespace before and after it; a DOCTYPE only before it. Text other than whitespace outside the root is an error |
+//!
+//! # XML 1.1
+//!
+//! A document that declares `version="1.1"` follows these rules in
+//! place of those above:
+//!
+//! | Area | Rule |
+//! |---|---|
+//! | Line ends | NEL (`#x85`), CR NEL and LINE SEPARATOR (`#x2028`) also become LF (XML 1.1 §2.11) |
+//! | Characters | every character but `#x0`, `#xFFFE` and `#xFFFF`. The control characters `#x1–#x1F` and `#x7F–#x9F` have to be character references, except tab, LF, CR and NEL (XML 1.1 §2.2) |
+//! | Namespaces | `xmlns:p=""` removes the binding of `p` (Namespaces in XML 1.1 §5) |
+//!
+//! Events do not say which version the text had. EXI streams and trees
+//! hold all of these characters; XML text holds them only when written
+//! as 1.1 ([`XmlWriterConfig::xml_1_1`](crate::xml::XmlWriterConfig::xml_1_1)).
 //!
 //! # The DOCTYPE and entities
 //!
@@ -95,7 +110,8 @@ use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::chars::{
-    is_char, is_name, is_name_char, is_name_start, is_ncname, is_space,
+    is_char, is_char_1_1, is_name, is_name_char, is_name_start, is_ncname,
+    is_restricted_char, is_space,
 };
 use crate::error::Position;
 use crate::event::{Doctype, Event, EventMeta, NsDecl};
@@ -118,7 +134,7 @@ mod tags;
 
 use super::{lookup_ns, xml_err};
 pub(crate) use super::{XML_NS, XMLNS_NS};
-use cursor::single_byte_decl;
+use cursor::sniff_decl;
 pub(crate) use cursor::{Cur, split_qname, xml_decl};
 pub(crate) use references::{normalize_attribute, reference_char};
 use references::{expand_char_refs, normalize_into};
@@ -439,7 +455,8 @@ impl Default for XmlConfig {
 /// assert_eq!(err(b"<a><!-- a -- b --></a>"), ErrorKind::Xml);
 /// assert_eq!(err(b"<a><!-- x ---></a>"), ErrorKind::Xml);
 /// assert_eq!(err(b"<a><?XmL x?></a>"), ErrorKind::Xml);
-/// assert_eq!(err(b"<?xml version=\"1.1\"?><a/>"), ErrorKind::Unsupported);
+/// assert_eq!(count(b"<?xml version=\"1.1\"?><a>&#1;</a>")?, 5);         // only in XML 1.1
+/// assert_eq!(err(b"<?xml version=\"1.1\"?><a>\x01</a>"), ErrorKind::Xml); // not as itself
 /// assert_eq!(err(b"<?xml version=\"2.0\"?><a/>"), ErrorKind::Xml);
 /// assert_eq!(count(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a>\xE9</a>")?, 5);   // é
 /// assert_eq!(err(b"<?xml version=\"1.0\" encoding=\"KOI8-R\"?><a/>"), ErrorKind::Unsupported);
@@ -559,9 +576,10 @@ pub struct XmlReader<'g, const N: usize = 4096> {
     cfg: XmlConfig,
     tables: SessionTables<'g>,
     enc: Enc,
-    /// No `>` has been read, so the end of an XML declaration that names
-    /// the encoding may still come.
-    in_decl: bool,
+    /// No `>` has been read, so the end of an XML declaration that
+    /// names the version and encoding may still come. False when the
+    /// encoding is known already.
+    in_decl: Option<bool>,
     /// Decoded characters, line ends normalized, from `cur` on not yet
     /// parsed.
     text: Cow<'g, str>,
@@ -647,7 +665,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             cfg,
             tables,
             enc: Enc::Unknown,
-            in_decl: false,
+            in_decl: None,
             text: Cow::Owned(String::new()),
             cur: 0,
             line: 1,
@@ -722,9 +740,11 @@ impl<'g, const N: usize> XmlReader<'g, N> {
     ) -> Self {
         let mut r = Self::new(cfg, grammars);
         let bytes = xml.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(xml);
+        let (xml11, encoding) = sniff_decl(bytes);
         let text = (bytes.len() <= r.token_cap()
             && !bytes.contains(&b'\r')
-            && (r.cfg.ignore_encoding || single_byte_decl(bytes).is_none()))
+            && !xml11
+            && (r.cfg.ignore_encoding || encoding.is_none()))
             .then(|| scan::xml_utf8(bytes))
             .flatten();
         match text {
@@ -929,6 +949,9 @@ struct Dtd {
     pes: BTreeMap<String, Entity>,
     attlists: BTreeMap<String, Vec<AttDef>>,
     has_external: bool,
+    /// The document is XML 1.1. Kept here since the rules for
+    /// references need both.
+    xml11: bool,
     unread_pe: bool,
 }
 

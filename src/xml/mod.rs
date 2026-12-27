@@ -29,6 +29,8 @@ pub use reader::{EntityPolicy, StartTag, XmlConfig, XmlReader};
 pub use writer::{DynXmlWriter, PrefixPolicy, XmlWriter, XmlWriterConfig};
 
 pub(crate) use crate::name::{XML_NS, XMLNS_NS};
+#[cfg(feature = "dom")]
+pub(crate) use writer::escape_1_1;
 use crate::{Error, ErrorKind};
 
 fn xml_err(detail: &'static str) -> Error {

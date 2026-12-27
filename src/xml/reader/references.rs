@@ -12,7 +12,7 @@
 use super::*;
 
 /// Replaces character references in an entity value.
-pub(super) fn expand_char_refs(s: &str) -> Result<String> {
+pub(super) fn expand_char_refs(s: &str, xml11: bool) -> Result<String> {
     let mut out = String::with_capacity(s.len());
     let mut rest = s;
     while let Some(i) = rest.find("&#") {
@@ -20,7 +20,7 @@ pub(super) fn expand_char_refs(s: &str) -> Result<String> {
         let end = rest[i..]
             .find(';')
             .ok_or_else(|| xml_err("an unterminated character reference"))?;
-        out.push(char_ref(&rest[i + 2..i + end])?);
+        out.push(char_ref(&rest[i + 2..i + end], xml11)?);
         rest = &rest[i + end + 1..];
     }
     out.push_str(rest);
@@ -28,7 +28,7 @@ pub(super) fn expand_char_refs(s: &str) -> Result<String> {
 }
 
 /// The character of a reference body: `123` or `x7B`.
-fn char_ref(body: &str) -> Result<char> {
+fn char_ref(body: &str, xml11: bool) -> Result<char> {
     let v = match body.strip_prefix('x') {
         Some(h)
             if !h.is_empty() && h.bytes().all(|b| b.is_ascii_hexdigit()) =>
@@ -42,14 +42,15 @@ fn char_ref(body: &str) -> Result<char> {
         }
         _ => None,
     };
+    let is_char = if xml11 { is_char_1_1 } else { is_char };
     v.and_then(char::from_u32).filter(|c| is_char(*c)).ok_or_else(|| {
         xml_err("a character reference to something that is not a Char")
     })
 }
 
-pub(crate) fn reference_char(name: &str) -> Result<Option<char>> {
+pub(crate) fn reference_char(name: &str, xml11: bool) -> Result<Option<char>> {
     if let Some(num) = name.strip_prefix('#') {
-        return char_ref(num).map(Some);
+        return char_ref(num, xml11).map(Some);
     }
     Ok(Some(match name {
         "lt" => '<',
@@ -127,7 +128,7 @@ pub(super) fn normalize_into(
                     .find(';')
                     .ok_or_else(|| xml_err("an unterminated reference"))?;
                 let body = &rest[1..end];
-                if let Some(c) = reference_char(body)? {
+                if let Some(c) = reference_char(body, dtd.xml11)? {
                     out.push(c);
                 } else {
                     match dtd.entity(body) {
@@ -196,7 +197,8 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             return Ok(P::Need);
         };
         let body = &s[1..end];
-        if let Some(c) = reference_char(body).map_err(|e| e.at(pos))? {
+        let c = reference_char(body, self.dtd.xml11);
+        if let Some(c) = c.map_err(|e| e.at(pos))? {
             self.brackets = 0;
             self.add_chars(parser::CharData::Reference(c))?;
             self.adv(end + 1);

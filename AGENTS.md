@@ -74,7 +74,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/tables/` | Per-stream string tables: `session.rs` the tables of one stream, `rules.rs` the options for value partitions, `initial.rs` the entries a stream starts with, `names.rs`, `values.rs`, `partitions.rs` what they share, `cache.rs` names lately looked up |
 | `src/lexical.rs` | Parsers for the lexical forms of typed values (public) |
 | `src/chars.rs` | XML character classes, names and escaping (public) |
-| `src/xml/` | XML 1.0 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
+| `src/xml/` | XML 1.0 and 1.1 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD compiler (feature `xsd`) |
 | `src/validate.rs` | Validation of events and trees against schema grammars, without encoding |
 | `src/json/` | W3C EXI for JSON (feature `json`): `grammar.rs` the schema's grammars, `parse.rs` JSON text to events, `writer.rs` events to JSON text |

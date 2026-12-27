@@ -259,7 +259,7 @@ const LEFT: &[&str] = &[
     "<!DOCTYPE a><a/>",
     "<!DOCTYPE a [<!ENTITY e 'x'>]><a>&e;</a>",
     "<a>&nbsp;</a>",
-    "<?xml version=\"1.1\"?><a/>",
+    "<?xml version=\"1.1\"?><a>x\u{85}y&#1;<b xmlns:p=''/></a>",
     "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><a/>",
     "<\u{e9}/>",
     "<a \u{e9}='1'/>",

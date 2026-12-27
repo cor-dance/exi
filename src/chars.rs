@@ -10,7 +10,8 @@
 //
 //! The character classes of XML 1.0 (fifth edition) and Namespaces in
 //! XML 1.0, and escaping for text and attribute values. They need no
-//! feature, so code without the XML reader can check names too.
+//! feature, so code without the XML reader can check names too. XML 1.1
+//! has the same names and more characters.
 
 use alloc::borrow::Cow;
 use alloc::string::String;
@@ -24,6 +25,29 @@ use alloc::string::String;
 /// ```
 pub fn is_char(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\r' | '\u{20}'..='\u{D7FF}' | '\u{E000}'..='\u{FFFD}' | '\u{10000}'..='\u{10FFFF}')
+}
+
+/// `Char` of XML 1.1: every character but U+0000, U+FFFE and U+FFFF.
+///
+/// ```
+/// use exi::chars::is_char_1_1;
+/// assert!(is_char_1_1('\u{1}') && !is_char_1_1('\u{0}'));
+/// ```
+pub fn is_char_1_1(c: char) -> bool {
+    !matches!(c, '\0' | '\u{FFFE}' | '\u{FFFF}')
+}
+
+/// `RestrictedChar` of XML 1.1: the control characters a document can
+/// hold only as character references. Tab, LF, CR and NEL (U+0085) are
+/// not among them.
+///
+/// ```
+/// use exi::chars::is_restricted_char;
+/// assert!(is_restricted_char('\u{1}') && is_restricted_char('\u{7F}'));
+/// assert!(!is_restricted_char('\n') && !is_restricted_char('\u{85}'));
+/// ```
+pub fn is_restricted_char(c: char) -> bool {
+    c.is_control() && !matches!(c, '\0' | '\t' | '\n' | '\r' | '\u{85}')
 }
 
 /// `NameStartChar`.

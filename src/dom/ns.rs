@@ -15,7 +15,9 @@ use super::*;
 impl<'g> Document<'g> {
     /// Declares `prefix` (`None` for the default namespace) for `uri`
     /// on an element (`xmlNewNs`). Declaring a prefix the element
-    /// already declares for another URI is `ErrorKind::Arg`.
+    /// already declares for another URI is `ErrorKind::Arg`. A prefix
+    /// declared for `""` is bound to nothing in the element, which only
+    /// XML 1.1 can write.
     ///
     /// ```
     /// use exi::dom::Document;
@@ -59,9 +61,6 @@ impl<'g> Document<'g> {
             return Err(arg(
                 "the xml and xmlns prefixes and namespaces are reserved",
             ));
-        }
-        if prefix.is_some() && uri.is_empty() {
-            return Err(arg("a prefix cannot be declared for no namespace"));
         }
         // SAFETY: walking a live element's declarations.
         unsafe {
@@ -169,6 +168,7 @@ impl<'g> Document<'g> {
             while !e.is_null() && (*e).r#type == EXI_ELEMENT_NODE {
                 let ns = list((*e).nsDef).find(|&ns| {
                     str_at((*ns).href) == uri
+                        && (!uri.is_empty() || (*ns).prefix.is_null())
                         && !(prefixed && (*ns).prefix.is_null())
                         && self.find_ns(el, ns_prefix(ns)) == Some(ns)
                 });
@@ -249,7 +249,7 @@ impl<'g> Document<'g> {
     }
 
     /// The namespaces declared on an element: `(prefix, uri)`, `None`
-    /// for the default.
+    /// for the default. The URI `""` takes a binding away.
     ///
     /// ```
     /// use exi::dom::Document;

@@ -15,9 +15,9 @@
 //!
 //! | Item | Written as |
 //! |---|---|
-//! | Declaration | `<?xml version="1.0" encoding="UTF-8"?>` when configured |
+//! | Declaration | `<?xml version="1.0" encoding="UTF-8"?>` when configured; always for XML 1.1 ([`XmlWriterConfig::xml_1_1`]) |
 //! | Start tag | `<name`, namespace declarations, attributes, then `>`; an element with no content is `<name/>` |
-//! | Text | `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;`, CR as `&#13;`; typed values in their canonical lexical form ([`Value::write_lexical`](crate::Value::write_lexical)) |
+//! | Text | `&` as `&amp;`, `<` as `&lt;`, `>` as `&gt;`, CR as `&#13;`; in XML 1.1 also control characters, NEL and U+2028 as character references; typed values in their canonical lexical form ([`Value::write_lexical`](crate::Value::write_lexical)) |
 //! | Attribute value | in `"`; `&`, `<`, `"` escaped as `&amp;`, `&lt;`, `&quot;`; tab, LF and CR as `&#9;`, `&#10;`, `&#13;`, so the value survives attribute normalization |
 //! | Comment | `<!--text-->` |
 //! | PI | `<?target data?>`, or `<?target?>` when the data is empty |
@@ -25,7 +25,8 @@
 //! | Entity reference | `&name;` |
 //!
 //! Errors (`ErrorKind::Xml`): text, attribute values, comments, PI
-//! data or a DOCTYPE holding a character outside XML `Char`; a comment
+//! data or a DOCTYPE holding a character outside XML `Char`, or in XML
+//! 1.1 markup holding a control character; a comment
 //! containing `--` or ending with `-`; PI data containing `?>`; a PI
 //! target `xml` in any case; element and attribute names that are not
 //! QNames; entity and DOCTYPE names that are not Names; a public id
@@ -46,13 +47,15 @@
 //! | `Generate` (default) | NS events are ignored. An element in a namespace is written with no prefix, declaring `xmlns="uri"` where the default namespace changes; an element in no namespace inside a default namespace gets `xmlns=""`. An attribute in a namespace uses a prefix already bound to its URI, else a new one declared on its element: the name's own prefix when it is free there, else `ns1`, `ns2`, … (the lowest number not in scope). The XML namespace always uses `xml` and is never declared |
 //! | `FromEvents` | Prefixes and declarations as the events give them (streams with `Preserve.prefixes`). A name whose prefix is not declared in scope is written as `Generate` would |
 
+use alloc::borrow::Cow;
 use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
 use crate::chars::{
-    escape_attribute, escape_text, is_char, is_name, is_ncname, is_pubid_char,
+    escape_attribute, escape_text, is_char, is_char_1_1, is_name, is_ncname,
+    is_pubid_char, is_restricted_char,
 };
 use crate::coding::Sink;
 use crate::engine::lexical_string;
@@ -75,6 +78,25 @@ fn check_chars(s: &str) -> Result<()> {
     } else {
         Err(xml_err("a character outside XML Char"))
     }
+}
+
+/// For XML 1.1, `escaped` with its control characters and the line ends
+/// XML 1.0 does not have as character references too.
+pub(crate) fn escape_1_1(escaped: Cow<'_, str>, xml11: bool) -> Cow<'_, str> {
+    let special =
+        |c| is_restricted_char(c) || matches!(c, '\u{85}' | '\u{2028}');
+    if !xml11 || !escaped.contains(special) {
+        return escaped;
+    }
+    let mut out = String::new();
+    for c in escaped.chars() {
+        if special(c) {
+            out.push_str(&format!("&#{};", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    Cow::Owned(out)
 }
 
 fn check_qname(n: Name<'_>) -> Result<()> {
@@ -115,6 +137,7 @@ pub struct XmlWriterConfig {
     declaration: bool,
     prefixes: PrefixPolicy,
     fragment: bool,
+    xml11: bool,
 }
 
 impl XmlWriterConfig {
@@ -133,6 +156,7 @@ impl XmlWriterConfig {
             declaration: false,
             prefixes: PrefixPolicy::Generate,
             fragment: false,
+            xml11: false,
         }
     }
     /// Write the XML declaration first (default off).
@@ -182,6 +206,35 @@ impl XmlWriterConfig {
     /// ```
     pub fn fragment(self, on: bool) -> Self {
         XmlWriterConfig { fragment: on, ..self }
+    }
+    /// Write XML 1.1 (default off: XML 1.0). It can hold control
+    /// characters, as character references, and take a prefix's binding
+    /// away. XML 1.0 can do neither: such a character is an error, and
+    /// the prefix stays bound. The XML declaration is always written,
+    /// since text without one is XML 1.0.
+    ///
+    /// ```
+    /// use exi::{EventSink, ErrorKind, xml::{PrefixPolicy, XmlWriter, XmlWriterConfig}};
+    /// let write = |xml11| -> exi::Result<String> {
+    ///     let cfg = XmlWriterConfig::new().prefixes(PrefixPolicy::FromEvents).xml_1_1(xml11);
+    ///     let mut w = XmlWriter::new(Vec::new(), cfg);
+    ///     w.start_element("a")?;
+    ///     w.namespace("p", "urn:p")?;
+    ///     w.start_element("b")?;
+    ///     w.namespace("p", "")?;
+    ///     w.end_element()?;
+    ///     if xml11 { w.text("\u{1}\u{85}")?; }
+    ///     w.end_element()?;
+    ///     Ok(String::from_utf8(w.into_sink()).unwrap())
+    /// };
+    /// assert_eq!(write(false)?, r#"<a xmlns:p="urn:p"><b/></a>"#);
+    /// assert_eq!(write(true)?, concat!(
+    ///     r#"<?xml version="1.1" encoding="UTF-8"?>"#,
+    ///     r#"<a xmlns:p="urn:p"><b xmlns:p=""/>&#1;&#133;</a>"#));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn xml_1_1(self, on: bool) -> Self {
+        XmlWriterConfig { xml11: on, ..self }
     }
 }
 
@@ -396,7 +449,11 @@ impl<S: Sink> EventSink for XmlWriter<S> {
             }
             Event::Namespace(ns) => {
                 if self.cfg.prefixes == PrefixPolicy::FromEvents {
-                    if let Some(t) = &mut self.open {
+                    // XML 1.0 cannot take a prefix's binding away.
+                    let written = self.cfg.xml11
+                        || ns.prefix.is_empty()
+                        || !ns.uri.is_empty();
+                    if let Some(t) = self.open.as_mut().filter(|_| written) {
                         t.ns.push((ns.prefix.into(), ns.uri.into()));
                     }
                 }
@@ -411,7 +468,7 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                     }
                     _ => {
                         let text = lexical_string(&v)?;
-                        check_chars(&text)?;
+                        self.check_text(&text)?;
                         AttrValue::Text(text)
                     }
                 };
@@ -442,17 +499,17 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                         &owned
                     }
                 };
-                check_chars(text)?;
+                self.check_text(text)?;
                 self.close_tag(false)?;
                 if self.stack.is_empty() && !self.cfg.fragment {
                     return Err(state(
                         "character data outside the document element",
                     ));
                 }
-                self.put(&escape_text(text))
+                self.put(&escape_1_1(escape_text(text), self.cfg.xml11))
             }
             Event::Comment(c) => {
-                check_chars(c)?;
+                self.check_literal(c)?;
                 if c.contains("--") || c.ends_with('-') {
                     return Err(xml_err(
                         "a comment holding -- or ending with -",
@@ -462,7 +519,7 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                 self.put(&format!("<!--{c}-->"))
             }
             Event::ProcessingInstruction { target, data } => {
-                check_chars(data)?;
+                self.check_literal(data)?;
                 if !is_ncname(target)
                     || target.eq_ignore_ascii_case("xml")
                     || data.contains("?>")
@@ -491,8 +548,8 @@ impl<S: Sink> EventSink for XmlWriter<S> {
                         "a DOCTYPE name, public id or system id that cannot be written",
                     ));
                 }
-                check_chars(d.system_id)?;
-                check_chars(d.text)?;
+                self.check_literal(d.system_id)?;
+                self.check_literal(d.text)?;
                 let q = if d.system_id.contains('"') { '\'' } else { '"' };
                 let mut out = format!("<!DOCTYPE {}", d.name);
                 if !d.public_id.is_empty() {
@@ -536,10 +593,28 @@ impl<S: Sink> XmlWriter<S> {
         self.sink.write(s.as_bytes())
     }
 
+    /// Checks text that can hold character references.
+    fn check_text(&self, s: &str) -> Result<()> {
+        if self.cfg.xml11 && s.chars().all(is_char_1_1) {
+            return Ok(());
+        }
+        check_chars(s)
+    }
+
+    /// Checks markup, which is written as it is.
+    fn check_literal(&self, s: &str) -> Result<()> {
+        if self.cfg.xml11 && s.contains(is_restricted_char) {
+            return Err(xml_err("a control character in markup"));
+        }
+        check_chars(s)
+    }
+
     fn begin(&mut self) -> Result<()> {
         if !self.begun {
             self.begun = true;
-            if self.cfg.declaration {
+            if self.cfg.xml11 {
+                self.put("<?xml version=\"1.1\" encoding=\"UTF-8\"?>")?;
+            } else if self.cfg.declaration {
                 self.put("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")?;
             }
         }

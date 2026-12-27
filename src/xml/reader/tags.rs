@@ -11,6 +11,15 @@
 
 use super::*;
 
+/// The URI a name's prefix is bound to. XML 1.1 can take a binding
+/// away.
+#[inline]
+fn bound_uri<'a>(ns: &'a [(String, String)], prefix: &str) -> Result<&'a str> {
+    lookup_ns(ns, prefix)
+        .filter(|uri| prefix.is_empty() || !uri.is_empty())
+        .ok_or_else(|| xml_err("an undeclared prefix"))
+}
+
 #[inline]
 fn lookup_uri_id(
     tables: &mut SessionTables<'_>,
@@ -232,7 +241,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 )
                 .at(pos));
             }
-            if !p.is_empty() && v.is_empty() {
+            if !p.is_empty() && v.is_empty() && !self.dtd.xml11 {
                 return Err(xml_err(
                     "a prefix cannot be bound to the empty URI",
                 )
@@ -262,8 +271,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             self.ev_buf.push_str(eprefix_str);
             (s, self.ev_buf.len())
         };
-        let uri = lookup_ns(&self.ns, eprefix_str)
-            .ok_or_else(|| xml_err("an undeclared prefix").at(pos))?;
+        let uri = bound_uri(&self.ns, eprefix_str).map_err(|e| e.at(pos))?;
         let u = lookup_uri_id(&mut self.tables, &mut self.last_uri, uri)
             .map_err(|e| e.at(pos))?;
         let id = lookup_name_id(
@@ -290,8 +298,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 let ps = self.ev_buf.len();
                 self.ev_buf.push_str(p);
                 let p_span = (ps, self.ev_buf.len());
-                let uri = lookup_ns(&self.ns, p)
-                    .ok_or_else(|| xml_err("an undeclared prefix").at(pos))?;
+                let uri = bound_uri(&self.ns, p).map_err(|e| e.at(pos))?;
                 let au =
                     lookup_uri_id(&mut self.tables, &mut self.last_uri, uri)
                         .map_err(|e| e.at(pos))?;

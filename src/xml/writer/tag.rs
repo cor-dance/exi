@@ -29,7 +29,8 @@ impl<S: Sink> XmlWriter<S> {
         let mut ename = None;
         if from_events {
             let p = tag.name.prefix.as_deref().unwrap_or("");
-            if self.lookup(p) == Some(uri) {
+            if self.lookup(p) == Some(uri) && (p.is_empty() || !uri.is_empty())
+            {
                 ename = Some(if p.is_empty() {
                     tag.name.local.to_string()
                 } else {
@@ -76,7 +77,7 @@ impl<S: Sink> XmlWriter<S> {
                 out.push_str(p);
                 out.push_str("=\"");
             }
-            out.push_str(&escape_attribute(u));
+            out.push_str(&escape_1_1(escape_attribute(u), self.cfg.xml11));
             out.push('"');
         }
         for ((name, value), (prefix, val_prefix)) in
@@ -92,7 +93,10 @@ impl<S: Sink> XmlWriter<S> {
             out.push_str(&name.local);
             out.push_str("=\"");
             match value {
-                AttrValue::Text(text) => out.push_str(&escape_attribute(text)),
+                AttrValue::Text(text) => out.push_str(&escape_1_1(
+                    escape_attribute(text),
+                    self.cfg.xml11,
+                )),
                 AttrValue::QName(q) => {
                     if let Some(i) = val_prefix {
                         out.push_str(&self.bindings[i].0);

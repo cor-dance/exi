@@ -188,6 +188,7 @@ fn events_match_the_streaming_reader() {
         "<!DOCTYPE a [<!ENTITY e 'v'>]><a>&e;</a>",
         "\u{feff}<a/>",
         "<a>\r\n</a>",
+        "<?xml version='1.1'?><a>x\u{85}y&#1;</a>",
     ];
     for (i, c) in cases.iter().enumerate() {
         same(&alloc::format!("case {i}"), c.as_bytes());

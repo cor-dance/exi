@@ -23,7 +23,7 @@
 //! | Here | Left to `XmlReader` |
 //! |---|---|
 //! | UTF-8, with or without a byte order mark | every other encoding |
-//! | `<?xml version="1.0"` with `encoding="UTF-8"` and `standalone` | other versions and declarations |
+//! | `<?xml version="1.0"` with `encoding="UTF-8"` and `standalone` | XML 1.1, and other declarations |
 //! | elements, attributes, text, CDATA, comments, PIs | a DOCTYPE (entities, attribute defaults) |
 //! | the five predefined entities and character references | any other entity reference |
 //! | ASCII names | names with other characters |
@@ -311,7 +311,11 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
             && self.cur.s[5..].starts_with(is_space)
         {
             self.cur.i = 5;
-            reader::xml_decl(self.cur.until("?>")?, Some(Enc::Utf8)).ok()?;
+            let decl = self.cur.until("?>")?;
+            let (xml11, _) = reader::xml_decl(decl, Some(Enc::Utf8)).ok()?;
+            if xml11 {
+                return None;
+            }
         }
         loop {
             if self.stack.is_empty() {
@@ -550,7 +554,7 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
                     }
                     self.cur.i += 1;
                     let body = self.cur.until(";")?;
-                    let c = reader::reference_char(body).ok()??;
+                    let c = reader::reference_char(body, false).ok()??;
                     self.text.push_str(self.run);
                     self.run = "";
                     self.text.push(c);

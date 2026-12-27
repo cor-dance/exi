@@ -100,19 +100,29 @@ impl<'g, const N: usize> XmlReader<'g, N> {
     /// reaches it).
     pub(super) fn decode_input(&mut self) {
         #[inline]
-        fn push_char(text: &mut String, pending_cr: &mut bool, c: char) {
+        fn push_char(
+            text: &mut String,
+            pending_cr: &mut bool,
+            xml11: bool,
+            c: char,
+        ) {
             if *pending_cr {
                 *pending_cr = false;
                 text.push('\n');
-                if c == '\n' {
+                if c == '\n' || (xml11 && c == '\u{85}') {
                     return;
                 }
             }
-            if c == '\r' {
-                *pending_cr = true;
-            } else {
-                text.push(c);
+            match c {
+                '\r' => *pending_cr = true,
+                '\u{85}' | '\u{2028}' if xml11 => text.push('\n'),
+                _ => text.push(c),
             }
+        }
+        /// Whether `c` can stand in the document as itself.
+        #[inline]
+        fn literal(c: char, xml11: bool) -> bool {
+            is_char(c) && !(xml11 && is_restricted_char(c))
         }
         if self.decode_err.is_some() {
             return;
@@ -155,35 +165,40 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 i = 2;
             } else {
                 self.enc = Enc::Utf8;
-                self.in_decl = p[0] == b'<' && !self.cfg.ignore_encoding;
             }
+            // A byte order mark says the encoding already.
+            self.in_decl = Some(i == 0 && !self.cfg.ignore_encoding);
         }
         let text = self.text.to_mut();
         text.reserve(total - i);
-        // Only ASCII comes before the encoding a declaration names, so
-        // decode up to the first `>` and then look at it.
-        let mut decl_end = (i..total)
-            .find(|&j| self.in_decl && byte_at(j) == b'>')
-            .map(|j| j + 1);
         loop {
-            if decl_end == Some(i) {
-                decl_end = None;
-                self.in_decl = false;
-                if let Some(enc) = single_byte_decl(text.as_bytes()) {
-                    self.enc = enc;
+            // Only ASCII comes before the version and encoding a
+            // declaration names, so decode up to the first `>` and then
+            // look at it.
+            if let Some(names_encoding) = self.in_decl {
+                if text.ends_with('>') {
+                    self.in_decl = None;
+                    let (xml11, encoding) = sniff_decl(text.as_bytes());
+                    self.dtd.xml11 = xml11;
+                    if let Some(enc) = encoding.filter(|_| names_encoding) {
+                        self.enc = enc;
+                    }
                 }
             }
+            let xml11 = self.dtd.xml11;
             if i == total {
                 break;
             }
-            let stop = decl_end.unwrap_or(total);
             if !self.enc.utf16() && !self.pending_cr {
-                let slice = if i < a.len() {
-                    &a[i..stop.min(a.len())]
-                } else {
-                    &b[i - a.len()..stop - a.len()]
-                };
-                let run = scan_ascii_xml_run(slice);
+                let slice =
+                    if i < a.len() { &a[i..] } else { &b[i - a.len()..] };
+                let mut run = scan_ascii_xml_run(slice);
+                if self.in_decl.is_some() {
+                    let end = slice[..run].iter().position(|&b| b == b'>');
+                    run = end.map_or(run, |end| end + 1);
+                } else if xml11 {
+                    run = scan::find_any(&slice[..run], [0x7F]);
+                }
                 if run > 0 {
                     // SAFETY: every byte in `slice[..run]` is 7-bit ASCII.
                     text.push_str(unsafe {
@@ -200,13 +215,13 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                         Enc::Windows1252 => windows_1252(b),
                         _ => Some(char::from(b)),
                     };
-                    let Some(c) = c.filter(|&c| is_char(c)) else {
+                    let Some(c) = c.filter(|&c| literal(c, xml11)) else {
                         self.decode_err = Some(xml_err(
                             "a byte that is no character in the declared encoding",
                         ));
                         break;
                     };
-                    push_char(text, &mut self.pending_cr, c);
+                    push_char(text, &mut self.pending_cr, xml11, c);
                     i += 1;
                 }
                 Enc::Utf8 | Enc::Unknown => {
@@ -246,12 +261,12 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                             }
                         }
                     };
-                    if !is_char(c) {
+                    if !literal(c, xml11) {
                         self.decode_err =
                             Some(xml_err("a character outside XML Char"));
                         break;
                     }
-                    push_char(text, &mut self.pending_cr, c);
+                    push_char(text, &mut self.pending_cr, xml11, c);
                     i += n;
                 }
                 Enc::Utf16Le | Enc::Utf16Be => {
@@ -303,12 +318,12 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                             }
                         }
                     };
-                    if !is_char(c) {
+                    if !literal(c, xml11) {
                         self.decode_err =
                             Some(xml_err("a character outside XML Char"));
                         break;
                     }
-                    push_char(text, &mut self.pending_cr, c);
+                    push_char(text, &mut self.pending_cr, xml11, c);
                     i += n;
                 }
             }
@@ -386,7 +401,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 let xml = self.rest;
                 let bytes =
                     xml.strip_prefix(&[0xef, 0xbb, 0xbf]).unwrap_or(xml);
-                if bytes.contains(&b'\r') || single_byte_decl(bytes).is_some()
+                if bytes.contains(&b'\r') || sniff_decl(bytes) != (false, None)
                 {
                     return None;
                 }

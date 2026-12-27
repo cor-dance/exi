@@ -238,22 +238,27 @@ fn encoding_named(name: &str) -> Option<Enc> {
     found.map(|(_, e)| *e)
 }
 
-/// The single-byte encoding named by the XML declaration `xml` starts
-/// with. Its bytes are ASCII up to there.
-pub(super) fn single_byte_decl(xml: &[u8]) -> Option<Enc> {
-    let decl = xml.strip_prefix(b"<?xml")?;
-    let end = decl.iter().position(|&b| b == b'>')?;
-    let decl = core::str::from_utf8(&decl[..end]).ok()?;
-    let mut c = Cur { s: decl, i: 0 };
-    decl_attr(&mut c, "version").ok()??;
-    let enc = encoding_named(decl_attr(&mut c, "encoding").ok()??)?;
-    matches!(enc, Enc::Latin1 | Enc::Windows1252).then_some(enc)
+/// What decoding needs from the XML declaration `xml` starts with:
+/// whether the version is 1.1, and the encoding when it is a
+/// single-byte one. The bytes of a declaration are ASCII.
+pub(super) fn sniff_decl(xml: &[u8]) -> (bool, Option<Enc>) {
+    let decl = xml.strip_prefix(b"<?xml").and_then(|decl| {
+        let end = decl.iter().position(|&b| b == b'>')?;
+        core::str::from_utf8(&decl[..end]).ok()
+    });
+    let mut c = Cur { s: decl.unwrap_or(""), i: 0 };
+    let version = decl_attr(&mut c, "version").ok().flatten();
+    let encoding = decl_attr(&mut c, "encoding").ok().flatten();
+    let encoding = encoding
+        .and_then(encoding_named)
+        .filter(|e| matches!(e, Enc::Latin1 | Enc::Windows1252));
+    (version == Some("1.1"), encoding)
 }
 
 /// Checks the inside of an XML declaration, and that the encoding it
-/// names is `enc`, unless that is `None`. Returns whether the document
-/// is standalone.
-pub(crate) fn xml_decl(data: &str, enc: Option<Enc>) -> Result<bool> {
+/// names is `enc`, unless that is `None`. Returns whether the version
+/// is 1.1, and whether the document is standalone.
+pub(crate) fn xml_decl(data: &str, enc: Option<Enc>) -> Result<(bool, bool)> {
     let mut c = Cur { s: data, i: 0 };
     let version = decl_attr(&mut c, "version")?
         .ok_or_else(|| xml_err("an XML declaration without a version"))?;
@@ -263,12 +268,9 @@ pub(crate) fn xml_decl(data: &str, enc: Option<Enc>) -> Result<bool> {
     if !c.done() {
         return Err(xml_err("a malformed XML declaration"));
     }
-    match version {
-        "1.0" => {}
-        "1.1" => {
-            return Err(Error::new(ErrorKind::Unsupported, "XML 1.1"));
-        }
-        _ => return Err(xml_err("an XML version other than 1.0")),
+    let xml11 = version == "1.1";
+    if !xml11 && version != "1.0" {
+        return Err(xml_err("an XML version other than 1.0 and 1.1"));
     }
     if let (Some(name), Some(enc)) = (encoding, enc) {
         let declared = encoding_named(name).ok_or_else(|| {
@@ -284,8 +286,8 @@ pub(crate) fn xml_decl(data: &str, enc: Option<Enc>) -> Result<bool> {
         }
     }
     match standalone {
-        None | Some("no") => Ok(false),
-        Some("yes") => Ok(true),
+        None | Some("no") => Ok((xml11, false)),
+        Some("yes") => Ok((xml11, true)),
         Some(_) => Err(xml_err("standalone must be yes or no")),
     }
 }

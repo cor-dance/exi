@@ -23,6 +23,11 @@ ABI. Versions follow [Semantic Versioning]; before
   returns the text in that form. Other streams keep text as given.
   `.exig` files keep the facet, and `GrammarBuilder::white_space` sets
   it.
+- XML 1.1. The reader takes documents that declare it (they were
+  `ErrorKind::Unsupported`), and `XmlWriterConfig::xml_1_1` writes it.
+  Trees can take a prefix's binding away: `declare_ns` with a prefix and
+  `""` was an error. `chars::is_char_1_1` and `chars::is_restricted_char`
+  are its character classes.
 
 ### Changed
 
@@ -224,4 +229,3 @@ command-line tool.
   `keyref`. `.exig` files do not keep length and range facets, unions or
   substitution groups, so grammars loaded from them check less than
   those compiled from the XSD.
-- XML 1.1.

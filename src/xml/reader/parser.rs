@@ -376,7 +376,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             if target == "xml" && self.at_start && self.phase == XPhase::Prolog
             {
                 let enc = (!self.cfg.ignore_encoding).then_some(self.enc);
-                self.standalone =
+                (_, self.standalone) =
                     xml_decl(data, enc).map_err(|e| e.at(pos))?;
                 self.at_start = false;
                 self.adv(end + 2);
