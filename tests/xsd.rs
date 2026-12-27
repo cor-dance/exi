@@ -1649,3 +1649,44 @@ fn decimals_of_any_size() -> exi::Result<()> {
     }
     Ok(())
 }
+
+/// References take no room in a schema, so a long chain of them is
+/// limited apart from the nesting of its elements.
+#[test]
+fn chains_of_definitions() {
+    let chain = |n: usize, link: &dyn Fn(usize) -> String, last: &str| {
+        let body: String = (0..n).map(link).collect();
+        GrammarSet::from_xsd(&schema("", &(body + last)))
+            .map(|_| ())
+            .map_err(|e| e.kind())
+    };
+    let types = |i: usize| {
+        format!(
+            r#"<xs:complexType name="t{i}"><xs:complexContent>
+               <xs:extension base="t{}"/></xs:complexContent>
+               </xs:complexType>"#,
+            i + 1
+        )
+    };
+    let groups = |i: usize| {
+        format!(
+            r#"<xs:group name="g{i}"><xs:sequence><xs:choice>
+               <xs:sequence><xs:group ref="g{}"/></xs:sequence>
+               </xs:choice></xs:sequence></xs:group>"#,
+            i + 1
+        )
+    };
+    let last_type = |n| format!(r#"<xs:complexType name="t{n}"/>"#);
+    let last_group = |n| {
+        format!(
+            r#"<xs:group name="g{n}"><xs:sequence/></xs:group>
+               <xs:complexType name="t"><xs:group ref="g0"/>
+               </xs:complexType>"#
+        )
+    };
+    assert_eq!(chain(120, &types, &last_type(120)), Ok(()));
+    assert_eq!(chain(30, &groups, &last_group(30)), Ok(()));
+    let limit = Err(ErrorKind::Limit);
+    assert_eq!(chain(5000, &types, &last_type(5000)), limit);
+    assert_eq!(chain(5000, &groups, &last_group(5000)), limit);
+}

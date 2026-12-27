@@ -75,7 +75,7 @@ impl<'s> Compiler<'s> {
                         x.local.as_str(),
                         "element" | "any" | "group" | "sequence" | "choice"
                     ) {
-                        items.push(self.particle(x)?);
+                        items.push(self.deeper(|this| this.particle(x))?);
                     }
                 }
                 match kind {

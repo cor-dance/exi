@@ -96,7 +96,8 @@
 //!
 //! Content models with large `maxOccurs` values are unrolled, so a
 //! schema can make large grammars. [`XsdCompiler::max_states`] caps the
-//! states of one content model (`ErrorKind::Limit`). Not supported
+//! states of one content model (`ErrorKind::Limit`). Definitions may
+//! hold or derive from others up to 128 deep. Not supported
 //! (`ErrorKind::Unsupported`): `xs:redefine`, `xs:override` and other
 //! XSD 1.1 constructs.
 //!

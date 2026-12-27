@@ -202,11 +202,19 @@ impl<'s> Compiler<'s> {
         p.mixed = mixed || (ext && own.is_none() && p.mixed);
         p.content = match (p.content, own) {
             (Content::Model(b), Some(own)) if ext => {
-                Content::Model(Particle {
-                    term: Term::Seq(alloc::vec![b, own]),
-                    min: 1,
-                    max: Some(1),
-                })
+                // One sequence, however long the chain of extensions.
+                let term = match b {
+                    Particle {
+                        term: Term::Seq(mut items),
+                        min: 1,
+                        max: Some(1),
+                    } => {
+                        items.push(own);
+                        Term::Seq(items)
+                    }
+                    b => Term::Seq(alloc::vec![b, own]),
+                };
+                Content::Model(Particle { term, min: 1, max: Some(1) })
             }
             (inherited, None) if ext => inherited,
             (_, own) => own.map_or(Content::Empty, Content::Model),

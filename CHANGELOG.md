@@ -37,6 +37,8 @@ ABI. Versions follow [Semantic Versioning]; before
   many derived types, build faster.
 - An HTML page with thousands of nested elements overflowed the stack.
   So did the digest of a schema with a very long chain of types.
+- The XSD compiler overflowed the stack on a long chain of groups or
+  derived types. It fails with `ErrorKind::Limit` past 128.
 - `Decimal::from_scaled` takes any number of fraction digits. It
   panicked with 20 or more.
 

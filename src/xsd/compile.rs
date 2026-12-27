@@ -31,6 +31,10 @@
 use super::schema::{Decl, Doc, Index, Kind};
 use super::*;
 
+/// How deep definitions may hold or derive from others. A reference
+/// takes no room in the schema, so `max_depth` does not limit these.
+const MAX_DEPTH: usize = 128;
+
 pub(super) struct Compiler<'s> {
     pub(super) index: &'s Index<'s>,
     pub(super) b: GrammarBuilder,
@@ -45,6 +49,8 @@ pub(super) struct Compiler<'s> {
     pub(super) pending: Vec<(Decl<'s>, Option<Name>, TypeId)>,
     /// Definitions being read.
     visiting: BTreeSet<usize>,
+    /// Definitions and model groups open now.
+    depth: usize,
 }
 
 impl<'s> Compiler<'s> {
@@ -61,6 +67,7 @@ impl<'s> Compiler<'s> {
             elements: BTreeMap::new(),
             pending: Vec::new(),
             visiting: BTreeSet::new(),
+            depth: 0,
         }
     }
 
@@ -142,8 +149,25 @@ impl<'s> Compiler<'s> {
         if !self.visiting.insert(decl.key()) {
             return Err(schema_err(cyclic));
         }
-        let res = f(self);
+        let res = self.deeper(f);
         self.visiting.remove(&decl.key());
+        res
+    }
+
+    /// Runs `f` one level down, or fails with `ErrorKind::Limit`.
+    pub(super) fn deeper<T>(
+        &mut self,
+        f: impl FnOnce(&mut Self) -> Result<T>,
+    ) -> Result<T> {
+        if self.depth == MAX_DEPTH {
+            return Err(Error::new(
+                ErrorKind::Limit,
+                "schema definitions nested too deep",
+            ));
+        }
+        self.depth += 1;
+        let res = f(self);
+        self.depth -= 1;
         res
     }
 }
