@@ -53,17 +53,18 @@ impl Decimal {
     /// ```
     /// use exi::Decimal;
     /// assert_eq!(Decimal::from_scaled(-305, 2), Decimal::new(true, 3, 5, 2));
+    /// assert_eq!(Decimal::from_scaled(7, 20), Decimal::new(false, 0, 7, 20));
     /// ```
     pub const fn from_scaled(value: i64, fraction_digits: u8) -> Self {
         let negative = value < 0;
         let magnitude = value.unsigned_abs();
-        let scale = 10u64.pow(fraction_digits as u32);
-        Decimal {
-            negative,
-            integral: magnitude / scale,
-            fraction: magnitude % scale,
-            fraction_digits,
-        }
+        // 10^20 is beyond every u64, so nothing is left of the point.
+        let (integral, fraction) =
+            match 10u64.checked_pow(fraction_digits as u32) {
+                Some(scale) => (magnitude / scale, magnitude % scale),
+                None => (0, magnitude),
+            };
+        Decimal { negative, integral, fraction, fraction_digits }
     }
 }
 

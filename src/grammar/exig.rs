@@ -320,6 +320,77 @@ mod tests {
         assert_eq!(set.digest().unwrap(), again.digest().unwrap());
     }
 
+    /// The production count is known before a type is expanded.
+    #[test]
+    fn productions_are_counted() {
+        let ty = SimpleTypeId(0);
+        let at = |i: u32, required| {
+            (OwnedName::new("", &alloc::format!("a{i}")), ty, required)
+        };
+        let mut s = Shape {
+            attrs: (0..5).map(|i| at(i, i == 2)).collect(),
+            wild: vec![None],
+            content: simple_states(ty),
+        };
+        for wild in [true, false] {
+            for required in [true, false] {
+                s.attrs[2].2 = required;
+                let made: usize =
+                    expand(&s).unwrap().iter().map(Vec::len).sum();
+                // No state leads back to the first content state when
+                // the wildcard's state stands in for it.
+                assert_eq!(s.productions(), made + usize::from(wild));
+            }
+            if wild {
+                s.wild.clear();
+            }
+        }
+    }
+
+    /// A short file can ask for very much: attribute states grow as the
+    /// square of the optional attributes, casts as the square of a
+    /// chain of types.
+    #[test]
+    fn expansion_is_limited() {
+        let grammar = exig_grammars().unwrap();
+        let bytes = include_bytes!("../../fixtures/input/complex.exig");
+        let read = |edit: &dyn Fn(&mut Doc)| {
+            let mut doc = read_doc(&grammar, bytes, Limits::new()).unwrap();
+            edit(&mut doc);
+            doc.to_model().and_then(|m| m.build()).map_err(|e| e.kind())
+        };
+        let many = read(&|d| {
+            let locals = (0..6000).map(|i| alloc::format!("a{i}")).collect();
+            d.strings.push(("urn:many".into(), locals));
+            let uri = Names::new(&d.strings).unwrap().uri("urn:many").unwrap();
+            let first = d.pool.len() as u32;
+            d.pool.extend((0..6000).map(|local| AttrUse {
+                uri,
+                local,
+                ty: 0,
+                required: false,
+            }));
+            d.types[0].attrs = Some((false, (first..first + 6000).collect()));
+        });
+        assert_eq!(many.err(), Some(ErrorKind::Limit));
+        let chain = |n: u32| {
+            read(&|d| {
+                let built = builtins().unwrap().types.len() as u32;
+                let first =
+                    d.types.len() as u32 + u32::from(d.builtin_types) * built;
+                let name = d.types.iter().find_map(|t| t.name);
+                for i in 0..n {
+                    let mut ty = d.types[0].clone();
+                    ty.name = name;
+                    ty.base = (i > 0).then(|| first + i - 1);
+                    d.types.push(ty);
+                }
+            })
+        };
+        assert!(chain(500).is_ok());
+        assert_eq!(chain(1500).err(), Some(ErrorKind::Limit));
+    }
+
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {
         let grammar = exig_grammars().unwrap();
         let bytes = include_bytes!("../../fixtures/input/complex.exig");

@@ -553,7 +553,6 @@ impl GrammarBuilder {
         self.elements.push((name, ty, nillable));
         ElementId(self.elements.len() as u32 - 1)
     }
-    /// Makes a declaration global: a possible document root.
     /// A type whose states come later, from [`set_states`](Self::set_states): for types
     /// that contain themselves, and for compilers that number types
     /// before building them. `build` fails with `ErrorKind::Schema` if
@@ -643,6 +642,7 @@ impl GrammarBuilder {
         self.extra_uris.push(uri.into());
     }
 
+    /// Makes a declaration global: a possible document root.
     ///
     /// ```
     /// use exi::{OwnedName, grammar::GrammarSet};

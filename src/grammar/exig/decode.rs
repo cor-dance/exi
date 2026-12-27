@@ -78,8 +78,9 @@ impl Doc {
                 DContent::Scalar(ty) => simple_states(SimpleTypeId(*ty)),
                 DContent::States(ss) => self.states(ss, &names, &mut total)?,
             };
-            let states = expand(&Shape { attrs, wild, content })?;
-            count(&mut total, states.iter().map(Vec::len).sum())?;
+            let shape = Shape { attrs, wild, content };
+            count(&mut total, shape.productions())?;
+            let states = expand(&shape)?;
             m.types.push(TypeModel {
                 name: t.name.map(|(u, l)| names.get(u, l)).transpose()?,
                 castable: t.castable,
@@ -181,7 +182,7 @@ impl Doc {
 
 /// Adds `n` productions to `total`, or fails with `ErrorKind::Limit`.
 pub(super) fn count(total: &mut usize, n: usize) -> Result<()> {
-    *total += n;
+    *total = total.saturating_add(n);
     if *total > MAX_PRODUCTIONS {
         return Err(Error::new(
             ErrorKind::Limit,

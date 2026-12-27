@@ -35,6 +35,26 @@ impl Shape {
     pub(super) fn explicit(states: &[Vec<Prod>]) -> Shape {
         Shape { attrs: Vec::new(), wild: Vec::new(), content: states.to_vec() }
     }
+
+    /// The most productions [`expand`] makes: it grows as the square
+    /// of the optional attributes.
+    pub(super) fn productions(&self) -> usize {
+        let first = self.content.first().map_or(0, Vec::len);
+        let mut total: usize = self.content.iter().map(Vec::len).sum();
+        // The attributes a state takes, then the content after them.
+        let (mut run, mut after) = (0, first);
+        if !self.wild.is_empty() {
+            total += self.wild.len() + first;
+        }
+        for (_, _, required) in self.attrs.iter().rev() {
+            if *required {
+                (run, after) = (0, 0);
+            }
+            run += 1;
+            total = total.saturating_add(run + self.wild.len() + after);
+        }
+        total
+    }
 }
 
 /// The states of a shape, numbered breadth-first from state 0 (the

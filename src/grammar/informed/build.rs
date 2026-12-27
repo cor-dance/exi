@@ -77,8 +77,14 @@ impl GrammarBuilder {
                 nillable: *nil,
             })
             .collect();
+        let mut castable = alloc::vec![false; b.types.len()];
+        for t in &b.castable {
+            castable[t.0 as usize] = true;
+        }
+        let casts = b.casts();
         let mut types: Vec<TypeDef> = (b.types.iter().enumerate())
-            .map(|(i, (name, states))| {
+            .zip(casts)
+            .map(|((i, (name, states)), casts)| {
                 let states: Vec<Vec<IProd>> = minimize(states)
                     .iter()
                     .map(|st| {
@@ -96,13 +102,12 @@ impl GrammarBuilder {
                     })
                 };
                 let content = states.iter().position(|st| !has_at(st));
-                let t = TypeId(i as u32);
                 TypeDef {
                     name: name.clone(),
                     content: content.unwrap_or(states.len()) as u32,
                     states,
-                    castable: b.castable.contains(&t),
-                    casts: b.casts(t),
+                    castable: castable[i],
+                    casts,
                 }
             })
             .collect();
@@ -181,25 +186,33 @@ impl GrammarBuilder {
         ib.build()
     }
 
-    /// The named types `t` may be cast to: those reachable through
-    /// `derives`, starting from `t` itself.
-    pub(super) fn casts(&self, t: TypeId) -> Vec<TypeId> {
-        let mut casts = Vec::new();
-        let mut todo = alloc::vec![t];
-        while let Some(x) = todo.pop() {
-            if casts.contains(&x) {
-                continue;
-            }
-            casts.push(x);
-            todo.extend(
-                self.derives
-                    .iter()
-                    .filter(|(_, base)| *base == x)
-                    .map(|(sub, _)| *sub),
-            );
+    /// The named types each type may be cast to: those reachable
+    /// through `derives`, starting from the type itself.
+    fn casts(&self) -> Vec<Vec<TypeId>> {
+        let n = self.types.len();
+        let mut derived = alloc::vec![Vec::new(); n];
+        for (sub, base) in &self.derives {
+            derived[base.0 as usize].push(*sub);
         }
-        casts.retain(|c| self.types[c.0 as usize].0.is_some());
-        casts
+        // The last type whose casts took each type in.
+        let mut seen = alloc::vec![u32::MAX; n];
+        (0..n as u32)
+            .map(|t| {
+                let mut casts = Vec::new();
+                let mut todo = alloc::vec![TypeId(t)];
+                while let Some(x) = todo.pop() {
+                    let i = x.0 as usize;
+                    if core::mem::replace(&mut seen[i], t) == t {
+                        continue;
+                    }
+                    if self.types[i].0.is_some() {
+                        casts.push(x);
+                    }
+                    todo.extend_from_slice(&derived[i]);
+                }
+                casts
+            })
+            .collect()
     }
 }
 

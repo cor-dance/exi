@@ -228,10 +228,15 @@ pub(super) fn bases(
     Ok(base)
 }
 
+/// Most casts the types of an `.exig` may have together: a chain of
+/// derived types has as many as the square of its length.
+const MAX_CASTS: usize = 1 << 20;
+
 /// The descendants of every type under `base`, ascending.
 pub(super) fn descendants(base: &[Option<u32>]) -> Result<Vec<Vec<u32>>> {
     let n = base.len();
     let mut out = alloc::vec![Vec::new(); n];
+    let mut total = 0;
     for i in 0..n {
         // Up the chain from i; a chain longer than n is a cycle.
         let mut a = base[i];
@@ -246,6 +251,13 @@ pub(super) fn descendants(base: &[Option<u32>]) -> Result<Vec<Vec<u32>>> {
             out[b].push(i as u32);
             a = base[b];
             steps += 1;
+            total += 1;
+            if total > MAX_CASTS {
+                return Err(Error::new(
+                    ErrorKind::Limit,
+                    "an .exig with too many xsi:type casts",
+                ));
+            }
         }
     }
     for d in &mut out {

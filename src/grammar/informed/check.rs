@@ -11,6 +11,8 @@
 //! Rules for simple types and states.
 
 use super::*;
+use hashbrown::HashSet;
+use rustc_hash::FxBuildHasher;
 
 pub(super) fn check_rep(
     rep: &Representation,
@@ -98,20 +100,18 @@ pub(super) fn check_state(
             ));
         }
     }
-    for (i, p) in state.iter().enumerate() {
-        for q in &state[..i] {
-            let dup = match (q, p) {
-                (Prod::Se { element: a, .. }, Prod::Se { element: c, .. }) => {
-                    b.elements[a.0 as usize].0 == b.elements[c.0 as usize].0
-                }
-                (Prod::SeUri { uri: a, .. }, Prod::SeUri { uri: c, .. }) => {
-                    a == c
-                }
-                _ => false,
-            };
-            if dup {
-                return Err(schema_err("a terminal given twice"));
+    let mut names = HashSet::with_hasher(FxBuildHasher);
+    let mut uris = HashSet::with_hasher(FxBuildHasher);
+    for p in state {
+        let new = match p {
+            Prod::Se { element, .. } => {
+                names.insert(&b.elements[element.0 as usize].0)
             }
+            Prod::SeUri { uri, .. } => uris.insert(uri),
+            _ => true,
+        };
+        if !new {
+            return Err(schema_err("a terminal given twice"));
         }
     }
     Ok(())

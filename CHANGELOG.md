@@ -31,6 +31,12 @@ ABI. Versions follow [Semantic Versioning]; before
   typed values.
 - `exiHasNsProp`, `exiGetNsProp` and `exiNameLookup` find nothing for a
   namespace that is not UTF-8. They looked in no namespace.
+- A small `.exig` file with thousands of optional attributes or a long
+  chain of derived types could take gigabytes or hours. Reading it fails
+  with `ErrorKind::Limit`. Grammars with many elements in one state, or
+  many derived types, build faster.
+- `Decimal::from_scaled` takes any number of fraction digits. It
+  panicked with 20 or more.
 
 ## 0.5.0 (2026-12-26)
 
