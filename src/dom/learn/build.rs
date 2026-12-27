@@ -75,7 +75,7 @@ impl Learner {
                     }
                 }
                 let name = OwnedName::new(&d.ns, &t.name);
-                let st = b.simple_type(Some(name.clone()), info.rep);
+                let st = add_simple(&mut b, Some(name.clone()), &info);
                 let ty = b.reserve_type(Some(name));
                 b.set_states(ty, simple_states(st));
                 b.derives(ty, base.types[t.base]);

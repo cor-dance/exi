@@ -21,7 +21,15 @@ ABI. Versions follow [Semantic Versioning]; before
   that form: `" ab "` is an `xs:token` of length 2, and no longer matches
   the `xs:string` enumeration `ab`. `GrammarSet::check_simple_value`
   returns the text in that form. Other streams keep text as given.
-  Grammars loaded from `.exig` files do not have the facet.
+  `.exig` files keep the facet, and `GrammarBuilder::white_space` sets
+  it.
+
+### Changed
+
+- The `.exig` format: `string` and `enumeration` can have `whiteSpace`.
+  Files with such types, other than the built-in ones, have to be made
+  again from the XSD, and their digests change. Other files stay the
+  same.
 
 ### Fixed
 
@@ -213,7 +221,7 @@ command-line tool.
 - Datatype representation maps and user meta-data in the options
   document (`ErrorKind::Unsupported`).
 - Validation does not check `pattern` facets, nor `unique`, `key` and
-  `keyref`. `.exig` files do not keep length, range and `whiteSpace` facets,
-  unions or substitution groups, so grammars loaded from them check less than
+  `keyref`. `.exig` files do not keep length and range facets, unions or
+  substitution groups, so grammars loaded from them check less than
   those compiled from the XSD.
 - XML 1.1.

@@ -198,7 +198,7 @@ fn uri_of(u: &Node) -> Result<(String, Vec<String>)> {
     Ok((text(uri)?, u.each(node_text)?))
 }
 
-fn simple_of(s: &Node) -> Result<Representation> {
+fn simple_of(s: &Node) -> Result<(Representation, WhiteSpace)> {
     let bad = || {
         schema_err("a simple type whose facets do not fit its representation")
     };
@@ -206,7 +206,13 @@ fn simple_of(s: &Node) -> Result<Representation> {
         Some(OwnedValue::Int(i)) => Ok(*i),
         _ => Err(bad()),
     };
-    Ok(match s.name.as_str() {
+    let facet = match s.get("whiteSpace").map(text).transpose()?.as_deref() {
+        None => WhiteSpace::Preserve,
+        Some("replace") => WhiteSpace::Replace,
+        Some("collapse") => WhiteSpace::Collapse,
+        Some(_) => return Err(bad()),
+    };
+    let rep = match s.name.as_str() {
         "string" => Representation::String {
             charset: s
                 .kid("charset")
@@ -230,7 +236,8 @@ fn simple_of(s: &Node) -> Result<Representation> {
             let plain = PLAIN.iter().find(|(n, _)| *n == name);
             plain.ok_or_else(bad)?.1.clone()
         }
-    })
+    };
+    Ok((rep, facet))
 }
 
 pub(super) fn type_of(t: &Node) -> Result<DType> {

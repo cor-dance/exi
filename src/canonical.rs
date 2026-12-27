@@ -23,13 +23,10 @@
 //! A canonical stream is ordinary EXI: readers need nothing.
 //!
 //! Text takes the form the `whiteSpace` facet of its type gives it
-//! (§4.3.2.1 and §4.5.6), except in three cases:
+//! (§4.3.2.1 and §4.5.6), except in two cases:
 //!
 //! - With `Preserve.lexicalValues` the text is written as given.
 //! - So is a value of a union: the facet is not defined for a union.
-//! - `.exig` files do not keep facets, so with grammars loaded from one
-//!   a type such as `xs:token` is written as given. Use the XSD where
-//!   that matters.
 //!
 //! # Where EXIficient differs
 //!

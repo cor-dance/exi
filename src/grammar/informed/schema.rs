@@ -61,20 +61,8 @@ pub(crate) struct ElemDef {
     pub nillable: bool,
 }
 
-/// The `whiteSpace` facet (XML Schema Part 2 §4.3.6). A restriction can
-/// only move it down this list.
-#[derive(Copy, Clone, Debug, Default, PartialEq, PartialOrd)]
-pub(crate) enum WhiteSpace {
-    #[default]
-    Preserve,
-    /// Each tab, line feed and carriage return becomes a space.
-    Replace,
-    /// Then runs of spaces become one, and none stay at the ends.
-    Collapse,
-}
-
 impl WhiteSpace {
-    pub fn apply(self, s: &str) -> Cow<'_, str> {
+    pub(crate) fn apply(self, s: &str) -> Cow<'_, str> {
         const BREAKS: [char; 3] = ['\t', '\n', '\r'];
         match self {
             Self::Replace if s.contains(BREAKS) => {
@@ -94,13 +82,12 @@ impl WhiteSpace {
     }
 }
 
-/// Facts about a simple type that its representation does not hold.
-/// `.exig` files do not keep them.
+/// Validation-only metadata for a simple type (not used by the EXI wire
+/// codec).
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SimpleMeta {
     pub base: Option<SimpleTypeId>,
     pub union_members: Vec<SimpleTypeId>,
-    pub white_space: WhiteSpace,
     pub length: Option<usize>,
     pub min_length: Option<usize>,
     pub max_length: Option<usize>,
@@ -116,6 +103,9 @@ pub(crate) struct SimpleMeta {
 #[derive(Clone, Debug)]
 pub(crate) struct Schema {
     pub simple: Vec<Representation>,
+    /// What [`white_space`](Self::white_space) gives for the types the
+    /// builder takes it for; `Preserve` for the others.
+    pub white_space: Vec<WhiteSpace>,
     pub simple_names: Vec<Option<OwnedName>>,
     pub simple_meta: Vec<Option<Box<SimpleMeta>>>,
     pub types: Vec<TypeDef>,
@@ -141,6 +131,21 @@ pub(crate) struct Schema {
     pub substitutions: Vec<(ElementId, ElementId)>,
 }
 
+/// Whether values are Strings, or enumerated Strings: the types whose
+/// `whiteSpace` their representation does not say.
+pub(super) fn is_text<'a>(
+    rep: &Representation,
+    of: impl Fn(SimpleTypeId) -> &'a Representation,
+) -> bool {
+    match rep {
+        Representation::String { .. } => true,
+        Representation::Enumeration { base, .. } => {
+            matches!(of(*base), Representation::String { .. })
+        }
+        _ => false,
+    }
+}
+
 impl Schema {
     pub fn rep(&self, t: SimpleTypeId) -> &Representation {
         &self.simple[t.0 as usize]
@@ -151,8 +156,13 @@ impl Schema {
     pub fn simple_meta(&self, t: SimpleTypeId) -> Option<&SimpleMeta> {
         self.simple_meta.get(t.0 as usize).and_then(Option::as_deref)
     }
+    /// The `whiteSpace` facet of a simple type. All but strings and
+    /// their enumerations collapse (XML Schema Part 2 §4.3.6).
     pub fn white_space(&self, t: SimpleTypeId) -> WhiteSpace {
-        self.simple_meta(t).map_or_else(Default::default, |m| m.white_space)
+        match is_text(self.rep(t), |t| self.rep(t)) {
+            true => self.white_space[t.0 as usize],
+            false => WhiteSpace::Collapse,
+        }
     }
     pub fn simple_named(
         &self,

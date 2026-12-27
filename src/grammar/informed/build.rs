@@ -44,6 +44,13 @@ impl GrammarBuilder {
         for (_, rep) in &b.simple {
             check_rep(rep, &b.simple)?;
         }
+        for ((_, rep), facet) in b.simple.iter().zip(&b.white_space) {
+            if *facet != WhiteSpace::Preserve
+                && !is_text(rep, |t| &b.simple[t.0 as usize].1)
+            {
+                return Err(schema_err("whiteSpace on a type of no strings"));
+            }
+        }
         for (_, states) in &b.types {
             if states.is_empty() {
                 return Err(schema_err("a type grammar with no state 0"));
@@ -149,6 +156,7 @@ impl GrammarBuilder {
             b.simple.into_iter().unzip();
         let schema = Schema {
             simple,
+            white_space: b.white_space,
             simple_names,
             simple_meta: b.simple_meta,
             types,

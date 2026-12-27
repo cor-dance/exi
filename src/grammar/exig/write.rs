@@ -74,16 +74,24 @@ pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
     }
     w.end_element()?;
     el(&mut w, "simpleTypes")?;
-    for r in &d.simple {
+    for (r, facet) in &d.simple {
         el(&mut w, rep_name(r))?;
+        // Attributes in event-code order: `base` comes first.
+        if let Representation::Enumeration { base, .. } = r {
+            int(&mut w, "base", base.0)?;
+        }
+        match facet {
+            WhiteSpace::Preserve => {}
+            WhiteSpace::Replace => w.attribute("whiteSpace", "replace")?,
+            WhiteSpace::Collapse => w.attribute("whiteSpace", "collapse")?,
+        }
         match r {
             Representation::Integer(IntegerRep::Bounded { min, max }) => {
                 w.attribute("maxInclusive", OwnedValue::Int(*max).as_value())?;
                 w.attribute("minInclusive", OwnedValue::Int(*min).as_value())?;
             }
             Representation::List(i) => int(&mut w, "itemType", i.0)?,
-            Representation::Enumeration { base, values } => {
-                int(&mut w, "base", base.0)?;
+            Representation::Enumeration { values, .. } => {
                 for v in values.iter() {
                     leaf(&mut w, "value", OwnedValue::Str(v.clone()))?;
                 }

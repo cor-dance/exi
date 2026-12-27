@@ -151,6 +151,7 @@
             <!-- A restricted character set (EXI §7.1.10.1): its characters, sorted. -->
             <xs:element name="charset" type="xs:string" minOccurs="0"/>
           </xs:sequence>
+          <xs:attribute name="whiteSpace" type="g:WhiteSpace"/>
         </xs:complexType>
       </xs:element>
       <xs:element name="boolean" type="g:Empty"/>
@@ -180,17 +181,28 @@
           <xs:attribute name="itemType" type="xs:unsignedInt" use="required"/>
         </xs:complexType>
       </xs:element>
-      <!-- Values in ordinal order; base is the simple type the values are of. -->
+      <!-- Values in ordinal order; base is the simple type the values are of. Only an
+           enumeration of strings has whiteSpace. -->
       <xs:element name="enumeration">
         <xs:complexType>
           <xs:sequence>
             <xs:element name="value" type="xs:string" minOccurs="0" maxOccurs="unbounded"/>
           </xs:sequence>
           <xs:attribute name="base" type="xs:unsignedInt" use="required"/>
+          <xs:attribute name="whiteSpace" type="g:WhiteSpace"/>
         </xs:complexType>
       </xs:element>
     </xs:choice>
   </xs:complexType>
+
+  <!-- The whiteSpace facet, left out for preserve. The other representations always
+       collapse. -->
+  <xs:simpleType name="WhiteSpace">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="replace"/>
+      <xs:enumeration value="collapse"/>
+    </xs:restriction>
+  </xs:simpleType>
 
   <xs:complexType name="Empty"/>
 

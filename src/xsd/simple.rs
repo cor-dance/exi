@@ -42,7 +42,7 @@ impl<'s> Compiler<'s> {
         name: Option<OwnedName>,
         info: SInfo,
     ) -> SimpleTypeId {
-        let id = self.b.simple_type(name, info.rep.clone());
+        let id = components::add_simple(&mut self.b, name, &info);
         self.base.info.push(info);
         id
     }
@@ -191,16 +191,6 @@ impl<'s> Compiler<'s> {
         narrow(&mut meta.max_inclusive, facet(r, "maxInclusive"), f64::lt);
         narrow(&mut meta.min_exclusive, facet(r, "minExclusive"), f64::gt);
         narrow(&mut meta.max_exclusive, facet(r, "maxExclusive"), f64::lt);
-        let white_space = r.child(&["whiteSpace"]).and_then(|f| {
-            Some(match f.attr("value")?.trim() {
-                "replace" => WhiteSpace::Replace,
-                "collapse" => WhiteSpace::Collapse,
-                _ => return None,
-            })
-        });
-        if let Some(w) = white_space.filter(|w| *w > meta.white_space) {
-            meta.white_space = w;
-        }
         let values = self.enumeration(base, r);
         if !values.is_empty() {
             meta.enumerations = values;
@@ -211,8 +201,7 @@ impl<'s> Compiler<'s> {
     /// The enumerated values of a restriction node: values of `base`,
     /// so in the form its `whiteSpace` gives them.
     fn enumeration(&self, base: SimpleTypeId, r: Decl<'_>) -> Vec<Box<str>> {
-        let ws = self.b.simple_meta(base).map(|m| m.white_space);
-        let ws = ws.unwrap_or_default();
+        let ws = self.info(base).white_space;
         facet_values::<String>(r, "enumeration")
             .iter()
             .map(|v| ws.apply(v).into())
@@ -236,6 +225,14 @@ impl<'s> Compiler<'s> {
             info.min = info.min.max(min);
             info.max = [info.max, max].into_iter().flatten().min();
         }
+        let facet = r.child(&["whiteSpace"]);
+        let facet = facet.as_ref().and_then(|f| f.attr("value"));
+        let white_space = match facet.map(str::trim) {
+            Some("replace") => WhiteSpace::Replace,
+            Some("collapse") => WhiteSpace::Collapse,
+            _ => WhiteSpace::Preserve,
+        };
+        info.white_space = info.white_space.max(white_space);
         let patterns: Vec<String> = facet_values(r, "pattern");
         if !patterns.is_empty() {
             info.patterns = Some(patterns);

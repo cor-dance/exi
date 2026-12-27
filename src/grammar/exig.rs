@@ -89,7 +89,7 @@ use alloc::vec::Vec;
 
 use crate::grammar::informed::{
     ElementId, IProd, IntegerRep, Prod, Representation, Schema, SimpleTypeId,
-    TypeId, local_first, schema_err, simple_states,
+    TypeId, WhiteSpace, local_first, schema_err, simple_states,
 };
 use crate::grammar::{GrammarSet, Terminal};
 use crate::header::Header;
@@ -412,6 +412,45 @@ mod tests {
         }
         b.global(first.unwrap());
         b.build().unwrap().digest().unwrap();
+    }
+
+    /// The facet stays with strings and their enumerations, in the file
+    /// and in the Rust made from it, and is refused elsewhere.
+    #[test]
+    fn white_space_is_kept() {
+        let set = GrammarSet::from_xsd(
+            br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:simpleType name="Line">
+            <xs:restriction base="xs:normalizedString">
+              <xs:maxLength value="9"/></xs:restriction></xs:simpleType>
+          <xs:simpleType name="Word"><xs:restriction base="xs:token">
+            <xs:enumeration value="a b"/></xs:restriction></xs:simpleType>
+          <xs:simpleType name="Text"><xs:restriction base="xs:string">
+            <xs:maxLength value="9"/></xs:restriction></xs:simpleType>
+          <xs:simpleType name="Few"><xs:restriction base="xs:int">
+            <xs:enumeration value="1"/></xs:restriction></xs:simpleType>
+          <xs:element name="line" type="Line"/>
+          <xs:element name="word" type="Word"/>
+          <xs:element name="text" type="Text"/>
+          <xs:element name="few" type="Few"/>
+        </xs:schema>"#,
+        )
+        .unwrap();
+        let file = set.to_exig().unwrap();
+        let grammar = exig_grammars().unwrap();
+        let mut doc = read_doc(&grammar, &file, Limits::new()).unwrap();
+        // In the order of the elements: few, line, text, word.
+        let facets: Vec<_> = doc.simple.iter().map(|s| s.1).collect();
+        use WhiteSpace::*;
+        assert_eq!(facets, [Preserve, Replace, Preserve, Collapse]);
+        let back = GrammarSet::from_exig(&file).unwrap();
+        assert_eq!(back.to_exig().unwrap(), file);
+        assert!(back.to_rust().unwrap().contains(", WhiteSpace::Replace);"));
+
+        doc.simple[0].1 = Collapse;
+        let wire = write_doc(&grammar, &doc).unwrap();
+        let error = GrammarSet::from_exig(&wire).unwrap_err();
+        assert_eq!(error.kind(), ErrorKind::Schema);
     }
 
     fn rejects_reference(edit: impl FnOnce(&mut Doc), detail: &str) {

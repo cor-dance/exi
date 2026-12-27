@@ -95,7 +95,7 @@
 //! The `whiteSpace` facet does not change a grammar. The set keeps it
 //! for validation and Canonical EXI (`WriterConfig::canonical`), which
 //! writes text in the form the facet gives it; other streams keep text
-//! as given. `.exig` files do not hold the facet.
+//! as given.
 //!
 //! # Limits
 //!

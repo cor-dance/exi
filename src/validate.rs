@@ -246,7 +246,7 @@ fn check_nested(
     }
     let none = SimpleMeta::default();
     let meta = schema.simple_meta(ty).unwrap_or(&none);
-    let text = &*meta.white_space.apply(text);
+    let text = &*schema.white_space(ty).apply(text);
     if !meta.union_members.is_empty() {
         let value = meta
             .union_members
@@ -314,8 +314,7 @@ fn check_nested(
                 Representation::Enumeration { base, .. }
                     if matches!(schema.rep(*base), Representation::String { .. })
             );
-            if string && schema.simple_meta(ty).is_some() && **listed != *text
-            {
+            if string && **listed != *text {
                 return Err(invalid("value not in enumeration"));
             }
             return Ok(value);

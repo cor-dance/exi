@@ -159,7 +159,7 @@ use super::{Document, NodeId, NodeKind};
 use crate::grammar::GrammarSet;
 use crate::grammar::components::{
     AttrUse, Builtins, Content, MAX_STATES, Particle, Parts, Prim, Term,
-    assemble, rep_for, simple_states,
+    add_simple, assemble, rep_for, simple_states,
 };
 use crate::grammar::informed::{
     ElementId, Representation, SimpleTypeId, TypeId,

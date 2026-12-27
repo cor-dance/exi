@@ -112,12 +112,31 @@ use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 use check::{check_rep, check_state};
 use fragment::fragment;
 use minimize::minimize;
-pub(crate) use schema::{
-    ElemDef, IProd, Schema, SimpleMeta, TypeDef, WhiteSpace,
-};
+use schema::is_text;
+pub(crate) use schema::{ElemDef, IProd, Schema, SimpleMeta, TypeDef};
 
 pub(super) fn schema_err(detail: &'static str) -> Error {
     Error::new(ErrorKind::Schema, detail)
+}
+
+/// The `whiteSpace` facet (XML Schema Part 2 §4.3.6): what happens to
+/// white space in a value before it is checked, and in Canonical EXI
+/// before it is written. A restriction can only move it down this list.
+///
+/// ```
+/// use exi::grammar::informed::WhiteSpace;
+/// assert_eq!(WhiteSpace::default(), WhiteSpace::Preserve);
+/// assert!(WhiteSpace::Replace < WhiteSpace::Collapse);
+/// ```
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum WhiteSpace {
+    /// Nothing changes.
+    #[default]
+    Preserve,
+    /// Each tab, line feed and carriage return becomes a space.
+    Replace,
+    /// Then runs of spaces become one, and none stay at the ends.
+    Collapse,
 }
 
 /// Index of a simple type in its grammar set.
@@ -386,6 +405,7 @@ pub(crate) fn simple_states(ty: SimpleTypeId) -> Vec<Vec<Prod>> {
 /// ```
 pub struct GrammarBuilder {
     simple: Vec<(Option<OwnedName>, Representation)>,
+    white_space: Vec<WhiteSpace>,
     simple_meta: Vec<Option<Box<SimpleMeta>>>,
     types: Vec<(Option<OwnedName>, Vec<Vec<Prod>>)>,
     castable: Vec<TypeId>,
@@ -421,6 +441,7 @@ impl GrammarBuilder {
     pub(crate) fn new() -> Self {
         GrammarBuilder {
             simple: Vec::new(),
+            white_space: Vec::new(),
             simple_meta: Vec::new(),
             types: Vec::new(),
             castable: Vec::new(),
@@ -456,8 +477,33 @@ impl GrammarBuilder {
         rep: Representation,
     ) -> SimpleTypeId {
         self.simple.push((name, rep));
+        self.white_space.push(WhiteSpace::Preserve);
         self.simple_meta.push(None);
         SimpleTypeId(self.simple.len() as u32 - 1)
+    }
+    /// Sets the `whiteSpace` facet of a String, or of an enumeration of
+    /// Strings. The default is [`WhiteSpace::Preserve`]. Every other
+    /// type collapses white space, so `build` rejects the facet there.
+    ///
+    /// ```
+    /// use exi::grammar::informed::{Representation, WhiteSpace};
+    /// use exi::{ErrorKind, OwnedValue, grammar::GrammarSet};
+    /// let mut b = GrammarSet::builder();
+    /// let token = b.simple_type(None, Representation::String { charset: None });
+    /// b.white_space(token, WhiteSpace::Collapse);
+    /// let set = b.build()?;
+    /// assert_eq!(set.check_simple_value(token, " a  b ")?, OwnedValue::Str("a b".into()));
+    ///
+    /// let mut b = GrammarSet::builder();
+    /// let n = b.simple_type(None, Representation::Decimal);
+    /// b.white_space(n, WhiteSpace::Collapse);
+    /// assert_eq!(b.build().unwrap_err().kind(), ErrorKind::Schema);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn white_space(&mut self, ty: SimpleTypeId, facet: WhiteSpace) {
+        if let Some(slot) = self.white_space.get_mut(ty.0 as usize) {
+            *slot = facet;
+        }
     }
     #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
     pub(crate) fn set_simple_meta(

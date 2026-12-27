@@ -26,13 +26,13 @@ use alloc::vec::Vec;
 
 pub(crate) use crate::grammar::informed::simple_states;
 use crate::grammar::informed::{
-    ElementId, GrammarBuilder, IntegerRep, Prod, Representation, SimpleMeta,
-    SimpleTypeId, TypeId, WhiteSpace, local_first,
+    ElementId, GrammarBuilder, IntegerRep, Prod, Representation, SimpleTypeId,
+    TypeId, WhiteSpace, local_first,
 };
 use crate::value::{BinaryKind, DateTimeKind};
 use crate::{Error, ErrorKind, OwnedName, Result};
 
-pub(crate) use builtins::{Builtins, Prim, rep_for};
+pub(crate) use builtins::{Builtins, Prim, add_simple, rep_for};
 #[cfg(feature = "xsd")]
 pub(crate) use builtins::{SInfo, plain_string};
 use content::content_states;

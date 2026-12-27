@@ -241,6 +241,12 @@ representation (EXI §7.1, §7.2):
 - `enumeration` with `base`, the simple type its values are of, holding a `<value>`
   for each value in ordinal order.
 
+A `string`, and an `enumeration` whose base is a `string`, can have `whiteSpace`: the
+schema's facet, `replace` or `collapse`. Without it, white space is preserved. Every other
+type collapses white space, so the attribute is not allowed there. Grammars need no
+`whiteSpace` to code a stream, but Canonical EXI does (Canonical EXI §4.5.6), so both
+sides have to know it.
+
 ### `<elementSets>`
 
 Lists of element numbers that `<seSet>` refers to. Each `<set>` is a space-separated
@@ -392,7 +398,7 @@ A reader checks a file before using its grammars. A file fails when:
 
 - a number refers to something that doesn't exist;
 - productions are not in event-code order, or repeat;
-- a facet doesn't fit its representation;
+- a facet doesn't fit its representation, such as `whiteSpace` on a number;
 - a type uses an attribute use twice, or uses `set="0"` without an `<attributeSet>`;
 - an anonymous type has a `base`, or the bases form a cycle;
 - a type has no content state;

@@ -116,6 +116,7 @@ pub(crate) struct SInfo {
     pub(crate) patterns: Option<Vec<String>>,
     /// For an enumeration: the type its values are of.
     pub(crate) enum_base: Option<SimpleTypeId>,
+    pub(crate) white_space: WhiteSpace,
     pub(crate) rep: Representation,
 }
 
@@ -127,8 +128,23 @@ pub(crate) fn plain_string() -> SInfo {
         max: None,
         patterns: None,
         enum_base: None,
+        white_space: WhiteSpace::Preserve,
         rep: Representation::String { charset: None },
     }
+}
+
+/// Adds the simple type `info` describes.
+pub(crate) fn add_simple(
+    b: &mut GrammarBuilder,
+    name: Option<OwnedName>,
+    info: &SInfo,
+) -> SimpleTypeId {
+    let t = b.simple_type(name, info.rep.clone());
+    // The other representations say how they treat white space.
+    if matches!(info.prim, Prim::String | Prim::QName) {
+        b.white_space(t, info.white_space);
+    }
+    t
 }
 
 /// The representation of an atomic or union type from its facts
@@ -231,17 +247,12 @@ impl Builtins {
             Some(item) => Representation::List(self.simple_type(b, item)),
             None => rep_for(&info),
         };
-        let t =
-            b.simple_type(Some(OwnedName::new(XS, name)), info.rep.clone());
-        let white_space = match name {
+        info.white_space = match name {
             "anySimpleType" | "string" => WhiteSpace::Preserve,
             "normalizedString" => WhiteSpace::Replace,
             _ => WhiteSpace::Collapse,
         };
-        if white_space != WhiteSpace::Preserve {
-            let meta = SimpleMeta { white_space, ..SimpleMeta::default() };
-            b.set_simple_meta(t, meta);
-        }
+        let t = add_simple(b, Some(OwnedName::new(XS, name)), &info);
         self.info.push(info);
         self.simple.insert(name, t);
         t

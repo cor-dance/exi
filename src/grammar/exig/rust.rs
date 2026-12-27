@@ -26,7 +26,7 @@ pub(super) fn rust_of(model: &Model) -> Result<String> {
 ",
         "    #[allow(unused_imports)]
 ",
-        "    use ::exi::grammar::informed::{IntegerRep, Prod, Representation};
+        "    use ::exi::grammar::informed::{IntegerRep, Prod, Representation, WhiteSpace};
 ",
         "    fn n(uri: &str, local: &str) -> ::exi::OwnedName {
 ",
@@ -50,7 +50,7 @@ pub(super) fn rust_of(model: &Model) -> Result<String> {
                 return Err(schema_err("cyclic simple type references"));
             }
             pending.push(i);
-            match &model.simple[i] {
+            match &model.simple[i].0 {
                 Representation::List(dep)
                 | Representation::Enumeration { base: dep, .. } => {
                     i = dep.0 as usize;
@@ -59,10 +59,17 @@ pub(super) fn rust_of(model: &Model) -> Result<String> {
             }
         }
         while let Some(i) = pending.pop() {
-            let rep = render_rep(&model.simple[i], simple, "::exi");
+            let (rep, facet) = &model.simple[i];
+            let rep = render_rep(rep, simple, "::exi");
             let id = simple(i as u32);
             let _ =
                 writeln!(out, "    let {id} = b.simple_type(None, {rep});");
+            if *facet != WhiteSpace::Preserve {
+                let _ = writeln!(
+                    out,
+                    "    b.white_space({id}, WhiteSpace::{facet:?});"
+                );
+            }
             built[i] = true;
         }
     }
@@ -219,7 +226,7 @@ pub(crate) fn render_tables(m: &Model) -> String {
         "//! Do not edit.\n\n",
         "use alloc::vec;\n\n",
         "use super::exig::{Model, TypeModel};\n",
-        "use super::informed::{ElementId, IntegerRep, Prod, Representation, SimpleTypeId};\n",
+        "use super::informed::{ElementId, IntegerRep, Prod, Representation, SimpleTypeId, WhiteSpace};\n",
         "use crate::OwnedName;\n\n",
         "fn n(uri: &str, local: &str) -> OwnedName {\n    OwnedName::new(uri, local)\n}\n\n",
         "#[allow(unused_imports)]\n",
@@ -237,9 +244,9 @@ pub(crate) fn render_tables(m: &Model) -> String {
     }
     let _ = writeln!(o, "        ],");
     let _ = writeln!(o, "        simple: vec![");
-    for r in &m.simple {
+    for (r, facet) in &m.simple {
         let s = render_rep(r, |i| format!("SimpleTypeId({i})"), "crate");
-        let _ = writeln!(o, "            {s},");
+        let _ = writeln!(o, "            ({s}, WhiteSpace::{facet:?}),");
     }
     let _ = writeln!(o, "        ],");
     let _ = writeln!(o, "        types: vec![");

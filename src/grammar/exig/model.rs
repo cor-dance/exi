@@ -29,7 +29,7 @@ pub(crate) struct Model {
     /// Initial string table entries beyond the fixed ones: URI and its
     /// local names.
     pub strings: Vec<(String, Vec<String>)>,
-    pub simple: Vec<Representation>,
+    pub simple: Vec<(Representation, WhiteSpace)>,
     pub types: Vec<TypeModel>,
     pub elements: Vec<(OwnedName, u32, bool)>,
     pub globals: Vec<u32>,
@@ -52,7 +52,7 @@ impl Model {
         let strings = added_strings(entries)?;
         let mut m = Model { strings, ..Model::default() };
         for &old in &w.simple.order {
-            m.simple.push(match &s.simple[old] {
+            let rep = match &s.simple[old] {
                 Representation::List(i) => {
                     Representation::List(w.simple_id(*i))
                 }
@@ -63,7 +63,8 @@ impl Model {
                     }
                 }
                 r => r.clone(),
-            });
+            };
+            m.simple.push((rep, s.white_space[old]));
         }
         for &old in &w.types.order {
             let td = &s.types[old];
@@ -98,8 +99,9 @@ impl Model {
     /// The grammar set: the builder checks everything.
     pub(crate) fn build(&self) -> Result<GrammarSet> {
         let mut b = GrammarSet::builder();
-        for r in &self.simple {
-            b.simple_type(None, r.clone());
+        for (rep, facet) in &self.simple {
+            let t = b.simple_type(None, rep.clone());
+            b.white_space(t, *facet);
         }
         for t in &self.types {
             b.reserve_type(t.name.clone());

@@ -378,6 +378,15 @@ fn white_space_facet() {
         </xs:schema>"#,
     )
     .unwrap();
+    white_space_forms(&set);
+    #[cfg(feature = "exig")]
+    white_space_forms(
+        &GrammarSet::from_exig(&set.to_exig().unwrap()).unwrap(),
+    );
+}
+
+#[cfg(feature = "xsd")]
+fn white_space_forms(set: &GrammarSet) {
     let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
     let g = set.attach(&strings).unwrap();
     let given = " a\t\n b ";

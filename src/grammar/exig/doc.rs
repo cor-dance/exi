@@ -87,7 +87,7 @@ pub(super) struct Doc {
     pub(super) builtin_types: bool,
     pub(super) all_global: bool,
     pub(super) strings: Vec<(String, Vec<String>)>,
-    pub(super) simple: Vec<Representation>,
+    pub(super) simple: Vec<(Representation, WhiteSpace)>,
     pub(super) sets: Vec<Vec<u32>>,
     pub(super) pool: Vec<AttrUse>,
     pub(super) shared: Option<Vec<u32>>,
@@ -164,7 +164,7 @@ impl Names {
 /// The built-in types: the reference table every `builtinTypes`
 /// document shares, taken from the EXIG schema's own grammars.
 pub(super) struct Builtins {
-    pub(super) simple: Vec<Representation>,
+    pub(super) simple: Vec<(Representation, WhiteSpace)>,
     /// The types without casts.
     pub(super) types: Vec<TypeModel>,
     /// Their casts among themselves.

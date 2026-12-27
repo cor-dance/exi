@@ -155,9 +155,8 @@ pub(super) fn prepare_typed<'a>(
                 _ => {
                     let s = text()?;
                     let find = |s: &str| values.iter().position(|x| &**x == s);
-                    // Without the type's `whiteSpace` (`.exig` does not
-                    // keep it), space at the ends is still not part of
-                    // the value.
+                    // Space at the ends never keeps a value from being
+                    // written, also where its type preserves it.
                     let ordinal = find(&s)
                         .or_else(|| find(&schema.white_space(ty).apply(&s)))
                         .or_else(|| {
