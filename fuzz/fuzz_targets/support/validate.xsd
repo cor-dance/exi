@@ -1,0 +1,71 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="r">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:choice minOccurs="0" maxOccurs="unbounded">
+          <xs:element name="small" type="Small" nillable="true"/>
+          <xs:element name="either" type="Either"/>
+          <xs:element name="colors" type="Colors"/>
+          <xs:element name="duration" type="xs:duration"/>
+          <xs:element name="decimal" type="xs:decimal"/>
+          <xs:element name="date" type="xs:date"/>
+          <xs:element name="hex" type="xs:hexBinary"/>
+          <xs:element name="price" type="Price"/>
+          <xs:element name="base" type="Base"/>
+          <xs:element name="mixed" type="Mixed"/>
+          <xs:element ref="head"/>
+          <xs:element ref="r"/>
+        </xs:choice>
+        <xs:any namespace="##other" processContents="lax" minOccurs="0"/>
+      </xs:sequence>
+      <xs:attribute name="n" type="Small"/>
+      <xs:attribute name="need" type="Color"/>
+      <xs:anyAttribute namespace="##other" processContents="lax"/>
+    </xs:complexType>
+  </xs:element>
+  <xs:element name="head" type="Base"/>
+  <xs:element name="member" type="Derived" substitutionGroup="head"/>
+  <xs:simpleType name="Small">
+    <xs:restriction base="xs:integer">
+      <xs:minInclusive value="-5"/><xs:maxExclusive value="100"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Color">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="red"/><xs:enumeration value="green"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Colors">
+    <xs:restriction>
+      <xs:simpleType><xs:list itemType="Color"/></xs:simpleType>
+      <xs:minLength value="1"/><xs:maxLength value="3"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Either">
+    <xs:union memberTypes="Small Color xs:boolean"/>
+  </xs:simpleType>
+  <xs:complexType name="Price">
+    <xs:simpleContent>
+      <xs:extension base="xs:float">
+        <xs:attribute name="unit" type="Color" use="required"/>
+      </xs:extension>
+    </xs:simpleContent>
+  </xs:complexType>
+  <xs:complexType name="Base">
+    <xs:sequence><xs:element name="a" type="xs:int"/></xs:sequence>
+  </xs:complexType>
+  <xs:complexType name="Derived">
+    <xs:complexContent>
+      <xs:extension base="Base">
+        <xs:sequence>
+          <xs:element name="b" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+  <xs:complexType name="Mixed" mixed="true">
+    <xs:sequence>
+      <xs:element name="a" type="xs:int" minOccurs="0" maxOccurs="3"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>

@@ -13,13 +13,13 @@
 #[cfg(feature = "bit-packed")]
 use exi::json::to_exi;
 use exi::json::{
-    NS, SCHEMA_ID, escape_key, from_exi, from_exi_with, grammars, to_exi_with,
-    unescape_key,
+    JsonWriter, NS, SCHEMA_ID, escape_key, from_exi, from_exi_with, grammars,
+    to_exi_with, unescape_key,
 };
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::{
-    Coding, ErrorKind, Event, EventSink, Header, Name, Options, SchemaId,
-    Value, Writer, WriterConfig,
+    Coding, ErrorKind, Event, EventSink, Float, Header, Name, Options,
+    SchemaId, Value, Writer, WriterConfig,
 };
 
 fn byte_opts() -> Options {
@@ -521,5 +521,18 @@ fn numbers_are_exact() {
         ("12e+20", "1.2e21"),
     ] {
         assert_eq!(round(number), written);
+    }
+    // Other encoders can leave zeros at the end of a mantissa.
+    for (mantissa, exponent, written) in [
+        (4160, 25, "4.16e28"),
+        (-150, -1, "-15"),
+        (100, -4, "0.01"),
+        (100, 20, "1e22"),
+    ] {
+        let mut w = JsonWriter::new(Vec::new());
+        w.start_element((NS, "number")).unwrap();
+        w.text(Float { mantissa, exponent }).unwrap();
+        w.end_element().unwrap();
+        assert_eq!(w.into_sink(), written.as_bytes());
     }
 }

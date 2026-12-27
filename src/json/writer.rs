@@ -227,8 +227,9 @@ fn float_text(f: Float) -> String {
         return "0".into();
     }
     let sign = if f.mantissa < 0 { "-" } else { "" };
-    let digits = format!("{}", f.mantissa.unsigned_abs());
-    let exponent = i32::from(f.exponent);
+    let all = format!("{}", f.mantissa.unsigned_abs());
+    let digits = all.trim_end_matches('0');
+    let exponent = i32::from(f.exponent) + (all.len() - digits.len()) as i32;
     // How many digits are before the decimal point.
     let point = digits.len() as i32 + exponent;
     if exponent >= 0 && point <= 21 {

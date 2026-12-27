@@ -263,7 +263,7 @@ Findings so far (synthetic XMPP data):
   Add it, or record how the schema is maintained.
 - Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). It is continuous
   debugging, not a condition for a release: restart the runs when the code changes.
-  `validate`, `json` and `profile` have no target yet.
+  `profile` has no target yet.
 - Validation does not check `pattern` facets or identity constraints. `.exig` files do
   not keep length and range facets, unions or substitution groups.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.
