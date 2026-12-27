@@ -6,9 +6,10 @@ compiler. Equal grammars are meant to give byte-equal files, so the file's SHA-2
 the grammars. [Known gaps](#known-gaps) lists where that fails today.
 
 EXI 1.0 leaves it to the two sides to agree on a schema, and on what `schemaId` means.
-`.exig` gives them a file to exchange and a name for it. It is libexi's first step
-towards EXI 2, and it does not have to wait for it: the file is EXI 1.0, and its
-grammars code EXI 1.0 streams.
+`.exig` gives them a file to exchange and a name for it: whoever has an EXI file and its
+`.exig` can read it. EXI 1.0 has no other way to share a grammar, so this format stays
+important for EXI 1.0. The file is itself EXI 1.0. EXI 2 is to have a version of its own
+(see [EXI 2](#exi-2)).
 
 Status: draft 1. The format can still change, and digests change with it. The namespace
 `urn:exig:draft-1` is a placeholder until one is assigned.
@@ -465,9 +466,13 @@ Fixing either of these changes the files and digests of the schemas it affects.
   all 46 types written out, because the new type sorts among them. An element of type
   `xs:dayTimeDuration` makes a 659-byte file where `xs:duration` makes 37.
 
-## Open for EXI 2
+## EXI 2
 
-None of this is decided.
+EXI 1.0 needs the `.exig` as a separate file. An EXI 2 file is to refer to its grammars
+or to hold them itself, in a second version of this format, so that no separate file has
+to travel with it.
+
+Still open:
 
 - **Naming.** The header's `schemaId` would become `grammar`, holding the digest.
 - **Dictionaries.** Whether a file should carry compression dictionaries.
