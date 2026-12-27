@@ -57,6 +57,14 @@ cases!(depth; depth_200(200), depth_1000(1000), depth_5000(5000));
 cases!(xml_limit;
     single_attribute(b"<a x='1'/>", Limits::new().max_attributes(1), true),
     excess_attribute(b"<a x='1' y='2'/>", Limits::new().max_attributes(1), false),
+    single_declaration(b"<a xmlns:p='u'/>", Limits::new().max_attributes(1), true),
+    excess_declaration(b"<a xmlns='u' y='2'/>", Limits::new().max_attributes(1), false),
+    default_attribute(b"<!DOCTYPE a [<!ATTLIST a x CDATA 'y'>]><a/>", Limits::new().max_attributes(1).max_expanded_bytes(0), true),
+    excess_default(b"<!DOCTYPE a [<!ATTLIST a x CDATA 'y'>]><a z=''/>", Limits::new().max_attributes(1), false),
+    excess_attlist(b"<!DOCTYPE a [<!ATTLIST a x CDATA 'y' z CDATA 'y'>]><a/>", Limits::new().max_attributes(1), false),
+    // <a/> is 4 bytes: 64 are free.
+    long_default(b"<!DOCTYPE a [<!ATTLIST a x CDATA '0123456789012345678901234567890123456789012345678901234567890123456789'>]><a/>", Limits::new().max_expanded_bytes(7), true),
+    longer_default(b"<!DOCTYPE a [<!ATTLIST a x CDATA '0123456789012345678901234567890123456789012345678901234567890123456789'>]><a/>", Limits::new().max_expanded_bytes(6), false),
     unicode_value_at_limit("<a>é😀</a>".as_bytes(), Limits::new().max_value_chars(2), true),
     unicode_value_over_limit("<a>é😀x</a>".as_bytes(), Limits::new().max_value_chars(2), false),
     cdata_over_limit(b"<a><![CDATA[abc]]>de</a>", Limits::new().max_value_chars(4), false),

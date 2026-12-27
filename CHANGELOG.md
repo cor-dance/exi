@@ -39,6 +39,10 @@ ABI. Versions follow [Semantic Versioning]; before
   So did the digest of a schema with a very long chain of types.
 - The XSD compiler overflowed the stack on a long chain of groups or
   derived types. It fails with `ErrorKind::Limit` past 128.
+- `XmlReader` counts namespace declarations toward `max_attributes`, as
+  documented, and attribute defaults much longer than their tag toward
+  `max_expanded_bytes`. A DTD with thousands of declarations no longer
+  takes seconds to read.
 - `Decimal::from_scaled` takes any number of fraction digits. It
   panicked with 20 or more.
 

@@ -43,6 +43,9 @@
 //!   balanced: an element started in it ends in it.
 //! - **Attribute defaults** declared in the internal subset are added
 //!   to elements that lack the attribute, after the attributes given.
+//!   Those of an element count toward `max_expanded_bytes` past 16
+//!   times the length of its tag, and an element may declare at most
+//!   `Limits::max_attributes`.
 //! - **Parameter entities** are expanded only between declarations. A
 //!   reference to a parameter entity the reader cannot read (an
 //!   external one) means later declarations may depend on what it
@@ -87,6 +90,7 @@
 
 use alloc::borrow::Cow;
 use alloc::boxed::Box;
+use alloc::collections::BTreeMap;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
@@ -921,22 +925,19 @@ struct AttDef {
 
 #[derive(Default)]
 struct Dtd {
-    entities: Vec<(String, Entity)>,
-    pes: Vec<(String, Entity)>,
-    attlists: Vec<(String, Vec<AttDef>)>,
+    entities: BTreeMap<String, Entity>,
+    pes: BTreeMap<String, Entity>,
+    attlists: BTreeMap<String, Vec<AttDef>>,
     has_external: bool,
     unread_pe: bool,
 }
 
 impl Dtd {
     fn entity(&self, name: &str) -> Option<&Entity> {
-        self.entities.iter().find(|(n, _)| n == name).map(|(_, e)| e)
+        self.entities.get(name)
     }
     fn attdefs(&self, element: &str) -> &[AttDef] {
-        self.attlists
-            .iter()
-            .find(|(n, _)| n == element)
-            .map_or(&[], |(_, v)| v)
+        self.attlists.get(element).map_or(&[], Vec::as_slice)
     }
 }
 

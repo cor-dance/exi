@@ -154,13 +154,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 if !c.eat(";") {
                     return Err(bad());
                 }
-                match self
-                    .dtd
-                    .pes
-                    .iter()
-                    .find(|(n, _)| *n == name)
-                    .map(|(_, e)| e.clone())
-                {
+                match self.dtd.pes.get(&name).cloned() {
                     Some(Entity::Internal(t)) => {
                         if depth + 1 > self.cfg.limits.get_max_entity_depth() {
                             return Err(limit(
@@ -235,9 +229,7 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                     } else {
                         &mut self.dtd.entities
                     };
-                    if !list.iter().any(|(n, _)| *n == name) {
-                        list.push((name, ent));
-                    }
+                    list.entry(name).or_insert(ent);
                 }
             } else if c.eat("<!ATTLIST") {
                 if !c.ws() {
@@ -276,20 +268,19 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 }
                 let ignore = self.dtd.unread_pe && !self.standalone;
                 if !ignore {
-                    match self
-                        .dtd
-                        .attlists
-                        .iter_mut()
-                        .find(|(n, _)| *n == element)
-                    {
-                        Some((_, list)) => {
-                            for d in defs {
-                                if !list.iter().any(|x| x.name == d.name) {
-                                    list.push(d);
-                                }
-                            }
+                    let list = self.dtd.attlists.entry(element).or_default();
+                    for d in defs {
+                        if list.iter().any(|x| x.name == d.name) {
+                            continue;
                         }
-                        None => self.dtd.attlists.push((element, defs)),
+                        if list.len()
+                            >= self.cfg.limits.get_max_attributes() as usize
+                        {
+                            return Err(limit(
+                                "more declared attributes than max_attributes",
+                            ));
+                        }
+                        list.push(d);
                     }
                 }
             } else if c.eat("<!ELEMENT") || c.eat("<!NOTATION") {

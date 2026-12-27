@@ -433,15 +433,14 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
     fn start_tag(&mut self) -> Option<()> {
         let tag_at = self.cur.i - 1;
         self.attrs.clear();
-        let ((a, b), empty) = self.cur.start_tag(&mut self.attrs).ok()?;
+        let limits = self.opts.limits;
+        let max = limits.get_max_attributes();
+        let ((a, b), empty) = self.cur.start_tag(&mut self.attrs, max).ok()?;
         let s = self.cur.s;
         let q = &s[a..b];
         let name = self.name(q)?;
         let n = self.attrs.len();
-        let limits = &self.opts.limits;
-        if n > limits.get_max_attributes() as usize
-            || self.stack.len() as u32 + 1 > limits.get_max_depth()
-        {
+        if self.stack.len() as u32 + 1 > limits.get_max_depth() {
             return None;
         }
         let el = self.t.element(self.parent(), &name, tag_at)?;

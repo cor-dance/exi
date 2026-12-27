@@ -98,7 +98,10 @@ impl<'g, const N: usize> XmlReader<'g, N> {
         };
         let mut cursor = Cur { s: input, i: start + 1 };
         self.raw_attrs.clear();
-        let (mut qname, empty) = match cursor.start_tag(&mut self.raw_attrs) {
+        let limits = self.cfg.limits;
+        let max = limits.get_max_attributes();
+        let tag = cursor.start_tag(&mut self.raw_attrs, max);
+        let (mut qname, empty) = match tag {
             Ok(tag) => tag,
             Err(error) => {
                 return match self.tag_end().map_err(|e| e.at(pos))? {
@@ -108,7 +111,6 @@ impl<'g, const N: usize> XmlReader<'g, N> {
             }
         };
         let len = cursor.i - start;
-        let limits = self.cfg.limits;
         if self.stack.len() as u32 + 1 > limits.get_max_depth() {
             return Err(limit("elements nested deeper than max_depth").at(pos));
         }
@@ -125,10 +127,10 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 *n = (n.0 - start, n.1 - start);
                 *v = (v.0 - start, v.1 - start);
             }
+            let given = self.raw_attrs.len();
             for d in defs {
                 let Some(value) = &d.default else { continue };
-                if self
-                    .raw_attrs
+                if self.raw_attrs[..given]
                     .iter()
                     .any(|a| self.tag_buf[a.name.0..a.name.1] == d.name)
                 {
@@ -144,6 +146,20 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                     clean: false,
                     declaration: d.name == "xmlns" || d.name.starts_with("xmlns:"),
                 });
+            }
+            if self.raw_attrs.len() > max as usize {
+                return Err(
+                    limit("more attributes than max_attributes").at(pos)
+                );
+            }
+            // Defaults some times the size of their tag are no harm.
+            let added = self.tag_buf.len() - len;
+            self.expanded += added.saturating_sub(16 * len) as u64;
+            if self.expanded > limits.get_max_expanded_bytes() {
+                return Err(limit(
+                    "attribute defaults beyond max_expanded_bytes",
+                )
+                .at(pos));
             }
             self.tag_buf.as_str()
         };
@@ -230,10 +246,6 @@ impl<'g, const N: usize> XmlReader<'g, N> {
                 (ps, self.ev_buf.len())
             };
             self.ns_decls.push((p_span, u_span));
-        }
-        let count = self.raw_attrs.len() - self.ns_decls.len();
-        if count as u32 > limits.get_max_attributes() {
-            return Err(limit("more attributes than max_attributes").at(pos));
         }
         for &(ps, us) in &self.ns_decls {
             let p = &self.ev_buf[ps.0..ps.1];

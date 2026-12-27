@@ -89,12 +89,14 @@ impl<'a> Cur<'a> {
         let (a, b) = self.name_span()?;
         Some(&self.s[a..b])
     }
-    /// Reads a complete start tag from decoded input. Attribute spans stay
-    /// valid until the tag's events have been delivered.
+    /// Reads a complete start tag with at most `max` attributes and
+    /// declarations from decoded input. Attribute spans stay valid
+    /// until the tag's events have been delivered.
     #[inline]
     pub(crate) fn start_tag(
         &mut self,
         attrs: &mut Vec<AttrSpan>,
+        max: u32,
     ) -> Result<(Span, bool)> {
         let name = self
             .name_span()
@@ -111,6 +113,9 @@ impl<'a> Cur<'a> {
                 return Err(xml_err(
                     "attributes must be separated by white space",
                 ));
+            }
+            if attrs.len() >= max as usize {
+                return Err(limit("more attributes than max_attributes"));
             }
             let attr = self
                 .name_span()
