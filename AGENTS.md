@@ -189,7 +189,7 @@ follows. EXIficient is the reference we test against, not a second standard.
   `fixtures/spec-differences.tsv`, and the bug is reported to EXIficient, with a pull
   request where we can.
 - Where the text is unclear, libexi makes a choice, documents it in the code, and adds
-  it to `SPEC-ISSUES.md` for a later edition of EXI (the third edition, with `.exig`).
+  it to `SPEC-ISSUES.md` for a later edition of EXI.
 - Arc files issues and pull requests outside this repo. Draft them; do not send them.
 
 EXIficient departures (in `fixtures/spec-differences.tsv`):
@@ -310,9 +310,10 @@ Open questions:
   location; whether to carry datatype representation maps; whether `.exig` files should
   carry compression dictionaries, which is still being discussed. Order is settled: the
   canonical order `EXIG.md` describes. The XML form `exi exig` prints serves as the text
-  form. `.exig` is EXI 1.2 work (a third edition: the wire format does not change, so
-  not 2.0). Arc's proposal: the header's `schemaId` becomes `grammar`, holding the
-  `.exig` digest. A file cannot name itself, so `.exig` has no `schemaId` attribute.
+  form. `.exig` is part of the move to EXI 2: libexi maintains the EXI 1.0 wire format and
+  will mainly support EXI 2's, which is not designed yet. Arc's proposal: the header's
+  `schemaId` becomes `grammar`, holding the `.exig` digest. A file cannot name itself, so
+  `.exig` has no `schemaId` attribute.
 - HTML profile: permanent profile identifiers in place of `urn:libexi:`; typed
   attributes in profile version 2 (`width`, `tabindex`); registering the `schema`
   parameter of `application/exi`.

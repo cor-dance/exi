@@ -1,14 +1,20 @@
 # EXIG: EXI grammars as EXI
 
-Status: draft 1, unversioned. Nothing outside this repository has used it, and it can
-still change. The namespace `urn:exig:draft-1` is a placeholder until one is assigned.
-
 An `.exig` file holds the schema-informed grammars EXI derives from a schema (EXI 1.0
 §8.5). A receiver needs only an EXI decoder and the EXIG schema to read it, and no XSD
-compiler. Equal grammars give byte-equal files, so the file's SHA-256 names the grammars.
+compiler. Equal grammars are meant to give byte-equal files, so the file's SHA-256 names
+the grammars. [Known gaps](#known-gaps) lists where that fails today.
+
+EXI 1.0 leaves it to the two sides to agree on a schema, and on what `schemaId` means.
+`.exig` gives them a file to exchange and a name for it. It is libexi's first step
+towards EXI 2, and it does not have to wait for it: the file is EXI 1.0, and its
+grammars code EXI 1.0 streams.
+
+Status: draft 1. The format can still change, and digests change with it. The namespace
+`urn:exig:draft-1` is a placeholder until one is assigned.
 
 The schema is [`schemas/exig-1.xsd`](schemas/exig-1.xsd). The implementation is
-[`src/grammar/exig.rs`](src/grammar/exig.rs).
+[`src/grammar/exig.rs`](src/grammar/exig.rs) and the modules under it.
 
 ## The file
 
@@ -20,62 +26,23 @@ An `.exig` file is an EXIG document encoded as EXI 1.0:
 - the options in the header, and no cookie;
 - no schemaId and no preserve options.
 
-A reader rejects a file whose header has no options or is not strict.
+This is the canonical form, the one a writer makes. A reader needs only a header with
+options, and a strict stream: it also takes a file with a cookie, a `schemaId` or another
+alignment.
 
 The digest is `sha256:` followed by the 64 lowercase hex digits of the SHA-256 of the
-file. It can be used as an EXI `schemaId`. A file does not carry a name of its own: its
+canonical form. For a file in any other form, read it and write it again first. The
+digest can be used as an EXI `schemaId`. A file does not carry a name of its own: its
 name is this digest, which the file cannot contain.
 
 The `exi` tool works with these files:
 
 ```sh
 exi compile schema.xsd -o schema.exig   # XSD to .exig
+exi learn data.xml -o schema.exig       # a schema learned from examples
 exi exig schema.exig                    # .exig as XML text
 exi digest schema.exig                  # the sha256: name
 ```
-
-## Build a fixed grammar into firmware
-
-A firmware crate can put `.exig` support on its host build dependency and leave it
-off its target dependency. Use Cargo resolver 2 or later. Edition 2024 uses resolver
-3 by default for a standalone crate.
-
-```toml
-[dependencies]
-exi = { path = "../exi", default-features = false, features = ["bit-packed"] }
-
-[build-dependencies]
-exi = { path = "../exi", default-features = false, features = ["std", "exig"] }
-```
-
-Omit `bit-packed` when the firmware uses only byte-aligned bodies. In the firmware
-crate's `build.rs`:
-
-```rust
-fn main() {
-    let input = "sensor.exig";
-    println!("cargo:rerun-if-changed={input}");
-    let bytes = std::fs::read(input).expect("read sensor.exig");
-    let source = exi::grammar::exig::compile_to_rust(&bytes)
-        .expect("compile sensor.exig");
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
-    std::fs::write(out.join("sensor_grammar.rs"), source)
-        .expect("write generated grammar");
-}
-```
-
-In the firmware crate:
-
-```rust
-fn sensor_grammar() -> exi::Result<exi::grammar::GrammarSet> {
-    include!(concat!(env!("OUT_DIR"), "/sensor_grammar.rs"))
-}
-```
-
-Call `sensor_grammar()` once, then attach the result to the firmware's string pool
-and reuse the attachment. The target constructs the regular owned grammar tables
-and still needs an allocator. The generated Rust does not embed the `.exig` file
-or require the `.exig` decoder or SHA-256 at runtime.
 
 ## An example
 
@@ -195,17 +162,27 @@ own grammars (`src/grammar/exig_tables.rs`).
 
 A writer sets `builtinTypes` whenever the grammars start with exactly these types.
 
+The five types XSD 1.1 adds (`anyAtomicType`, `dateTimeStamp`, `dayTimeDuration`,
+`yearMonthDuration` and `error`) are not among the 46. Grammars have them only when the
+schema names them, and the file then lists them. See [Known gaps](#known-gaps).
+
 ### Order
 
-Everything is in one canonical order, so equal grammars give equal documents.
+Everything is in one canonical order.
 
 **Types:**
 1. the built-in types;
 2. then the other named types, sorted by URI then local name;
 3. then anonymous types, in the order a depth-first walk first reaches them.
 
-The walk visits the global elements sorted by local name then URI, then the named types,
-then the types of the global attributes.
+The walk visits, in this order:
+
+1. the built-in types;
+2. the global elements, sorted by local name then URI;
+3. the other named types;
+4. the elements nothing above reaches, such as one with `maxOccurs="0"`, which fragment
+   grammars still list (EXI §8.5.2);
+5. the types of the global attributes.
 
 **Elements and simple types:** in the order the same walk first reaches them.
 
@@ -230,16 +207,16 @@ The simple types after the built-in ones. Each is one element naming its EXI dat
 representation (EXI §7.1, §7.2):
 
 - `string`, with an optional `<charset>` child: a restricted character set (EXI
-  §7.1.10.1), with its characters sorted;
+  §7.1.10.1), with its 1 to 255 characters sorted;
 - `boolean`, and `booleanPattern` for a boolean with a pattern facet;
 - `integer`, `unsignedInteger`, and `boundedInteger` with `minInclusive` and
-  `maxInclusive`;
+  `maxInclusive`, for a range of at most 4096 values (EXI §7.1.5);
 - `decimal` and `float`;
 - `hexBinary` and `base64Binary`;
 - `dateTime`, `date`, `time`, `gYear`, `gYearMonth`, `gMonth`, `gMonthDay` and `gDay`;
-- `list` with `itemType`, a simple type number;
+- `list` with `itemType`, the number of a simple type that is not a list;
 - `enumeration` with `base`, the simple type its values are of, holding a `<value>`
-  for each value in ordinal order.
+  for each value, at least one, in ordinal order.
 
 A `string`, and an `enumeration` whose base is a `string`, can have `whiteSpace`: the
 schema's facet, `replace` or `collapse`. Without it, white space is preserved. Every other
@@ -396,23 +373,103 @@ streams as EXI §8.5.4.4 specifies.
 
 A reader checks a file before using its grammars. A file fails when:
 
+- the EXIG schema does not allow it;
 - a number refers to something that doesn't exist;
 - productions are not in event-code order, or repeat;
 - a facet doesn't fit its representation, such as `whiteSpace` on a number;
-- a type uses an attribute use twice, or uses `set="0"` without an `<attributeSet>`;
+- a type uses an attribute use twice, uses `set="0"` without an `<attributeSet>`, or
+  gives `set` another value;
+- a type has a `uri` without a `local`, or the reverse;
 - an anonymous type has a `base`, or the bases form a cycle;
-- a type has no content state;
+- a type has no content state, or a state has no productions;
 - a global attribute is declared twice.
 
-It also fails when the grammars expand to more than 2²⁴ productions in all.
+A small file can stand for large grammars, so a reader also needs limits. libexi refuses
+a file whose grammars expand to more than 2²⁴ productions, or whose types have more than
+2²⁰ `xsi:type` casts, in all.
 
 ## Writing
 
 `GrammarSet::to_exig` writes any schema-informed grammar set, whether it was compiled
-from XSD, built by hand or read from an `.exig` file. It fails when the `xsi:type` casts
-can't be expressed as one `base` per named type. For each named type, the writer takes
-as its base the type with the fewest casts among those that may be cast to it.
+from XSD, learned from examples, built by hand or read from an `.exig` file. It fails
+when the `xsi:type` casts can't be expressed as one `base` per named type. For each named
+type, the writer takes as its base the type with the fewest casts among those that may be
+cast to it.
 
-The writer has one way to write each event, so equal grammars give equal bytes.
-EXIficient, encoding the same EXIG document under the same options, gives the same
-bytes.
+The writer has one way to write each event. EXIficient, encoding the same EXIG document
+under the same options, gives the same bytes (`tests/fixtures.rs`).
+
+## What a file leaves out
+
+A file holds what coding a stream needs. It does not hold the rest of what a schema says:
+
+- length and range facets, and `explicitTimezone`;
+- the members of a union, which EXI codes as a string;
+- which elements substitute for which. The content states already list every element that
+  can appear;
+- the base of an anonymous type.
+
+libexi's `Validator` uses these when it has the XSD, so it checks less with grammars from
+an `.exig` file.
+
+## Build a fixed grammar into firmware
+
+A firmware crate can put `.exig` support on its host build dependency and leave it
+off its target dependency. Use Cargo resolver 2 or later. Edition 2024 uses resolver
+3 by default for a standalone crate.
+
+```toml
+[dependencies]
+exi = { path = "../exi", default-features = false, features = ["bit-packed"] }
+
+[build-dependencies]
+exi = { path = "../exi", default-features = false, features = ["std", "exig"] }
+```
+
+Omit `bit-packed` when the firmware uses only byte-aligned bodies. In the firmware
+crate's `build.rs`:
+
+```rust
+fn main() {
+    let input = "sensor.exig";
+    println!("cargo:rerun-if-changed={input}");
+    let bytes = std::fs::read(input).expect("read sensor.exig");
+    let source = exi::grammar::exig::compile_to_rust(&bytes)
+        .expect("compile sensor.exig");
+    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    std::fs::write(out.join("sensor_grammar.rs"), source)
+        .expect("write generated grammar");
+}
+```
+
+In the firmware crate:
+
+```rust
+fn sensor_grammar() -> exi::Result<exi::grammar::GrammarSet> {
+    include!(concat!(env!("OUT_DIR"), "/sensor_grammar.rs"))
+}
+```
+
+Call `sensor_grammar()` once, then attach the result to the firmware's string pool
+and reuse the attachment. The target constructs the regular owned grammar tables
+and still needs an allocator. The generated Rust does not embed the `.exig` file
+or require the `.exig` decoder or SHA-256 at runtime.
+
+## Known gaps
+
+Fixing either of these changes the files and digests of the schemas it affects.
+
+- Elements the canonical walk does not reach are numbered in the order the schema
+  declares them. Two schemas that differ only in that order give different files.
+- A schema that names an XSD 1.1 built-in type gets a file without `builtinTypes`, with
+  all 46 types written out, because the new type sorts among them. An element of type
+  `xs:dayTimeDuration` makes a 659-byte file where `xs:duration` makes 37.
+
+## Open for EXI 2
+
+None of this is decided.
+
+- **Naming.** The header's `schemaId` would become `grammar`, holding the digest.
+- **Dictionaries.** Whether a file should carry compression dictionaries.
+- **Datatype representation maps.** Whether a file should carry them.
+- **Namespace.** The permanent URI, and where W3C would host the schema.

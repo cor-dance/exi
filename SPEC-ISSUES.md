@@ -2,8 +2,8 @@
 
 Points where EXI 1.0 (Second Edition) or Canonical EXI 1.0 is unclear, silent, or
 contradicts itself, found while writing libexi. Each says what the text says, what libexi
-does, and what a later edition could say. They are collected for the third edition of
-EXI, the one that adds `.exig` (`EXIG.md`).
+does, and what a later edition could say. They are collected for a later edition
+of EXI.
 
 Where EXIficient departs from text that is clear, the entry is in
 `fixtures/spec-differences.tsv`, not here.
