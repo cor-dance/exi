@@ -6,7 +6,7 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
-## 0.5.0
+## 0.5.0 (2026-12-26)
 
 The C ABI is still 0.14.
 
