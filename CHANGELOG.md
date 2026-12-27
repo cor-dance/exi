@@ -6,7 +6,35 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
-## 0.4.0
+## 0.5.0
+
+The C ABI is still 0.14.
+
+### Fixed
+
+- `Document::parse_exi` and `Document::parse_wire` read streams longer
+  than 4 KiB. They failed with `ErrorKind::Truncated`.
+- `Validator` checks length, range and enumeration facets, the members
+  of a union, the items of a list, and the form of `xs:duration`. It can
+  refuse documents that 0.4 accepted.
+- `Document::validate` takes trees of any depth. A very deep one could
+  overflow the stack.
+
+### Added
+
+- `json` (feature `json`): W3C EXI for JSON, with `json::to_exi`,
+  `json::from_exi` and `JsonWriter`. `exi encode` and `exi decode` take
+  `--json`.
+- `ExiProfile` (feature `profile`): the W3C EXI Profile. It limits the
+  built-in grammars and productions a stream learns, and turns local
+  value partitions off, so a device can bound its memory. EXI 1.0
+  readers without it can read the streams.
+- `GrammarSet::substitutes` and `has_substitutes`, for substitution
+  groups, and `simple_name`, `simple_base`, `simple_list_item` and
+  `simple_union_members`, for simple types.
+- The XML reader accepts `encoding="US-ASCII"`.
+
+## 0.4.0 (2026-12-23)
 
 The C ABI is 0.14.
 
@@ -50,6 +78,12 @@ The C ABI is 0.14.
 - With `XmlWriterConfig::fragment`, `XmlWriter` takes text at the top
   level.
 - `Document::import` copies document type declarations.
+- `validate`: `Validator` checks events against a schema without
+  encoding them; `Document::validate` and `validate_node` check a tree.
+- `grammar::GrammarRegistry`: finds the grammars a stream names by its
+  `schemaId`.
+- `Document::to_exi`, `parse_exi`, `parse_wire`, `try_clone`,
+  `attribute_str` and `set_attributes`.
 
 ## 0.3.0 (2026-12-21)
 
@@ -111,4 +145,8 @@ command-line tool.
 - Datatype representation maps and user meta-data in the options
   document (`ErrorKind::Unsupported`).
 - The `whiteSpace` facet of schema types is not applied.
+- Validation does not check `pattern` facets, nor `unique`, `key` and
+  `keyref`. `.exig` files do not keep length and range facets, unions or
+  substitution groups, so grammars loaded from them check less than
+  those compiled from the XSD.
 - XML 1.1.
