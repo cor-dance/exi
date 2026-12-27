@@ -268,6 +268,7 @@ pub unsafe extern "C" fn exiHasProp(
 ///     assert!(!exiHasNsProp(a, s!("k"), s!("urn:x")).is_null());
 ///     assert!(exiHasNsProp(a, s!("k"), null()).is_null());         // not in no namespace
 ///     assert!(!exiHasNsProp(a, s!("j"), null()).is_null());
+///     assert!(exiHasNsProp(a, s!("j"), b"\xFF\0".as_ptr()).is_null()); // not UTF-8
 ///     exiFreeDoc(d);
 /// }
 /// ```
@@ -279,7 +280,8 @@ pub unsafe extern "C" fn exiHasNsProp(
 ) -> exiAttrPtr {
     guard(ptr::null_mut(), || {
         // SAFETY: the caller's contract.
-        let (Some(l), uri) = (unsafe { cs(name) }, unsafe { cs(nameSpace) })
+        let (Some(l), Some(uri)) =
+            (unsafe { cs(name) }, unsafe { cs_opt(nameSpace) })
         else {
             return ptr::null_mut();
         };

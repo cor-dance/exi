@@ -193,8 +193,12 @@ pub unsafe extern "C" fn exiNameLookup(
     guard(0, || {
         // SAFETY: the caller's contract.
         unsafe {
-            let (Some(d), Some(l)) = (doc(d), cs(local)) else { return 0 };
-            match d.lookup_name(cs(uri).unwrap_or(""), l) {
+            let (Some(d), Some(uri), Some(l)) =
+                (doc(d), cs_opt(uri), cs(local))
+            else {
+                return 0;
+            };
+            match d.lookup_name(uri.unwrap_or(""), l) {
                 Some(g) => {
                     if !uriId.is_null() {
                         *uriId = g.uri.index();

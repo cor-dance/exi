@@ -67,36 +67,39 @@ impl<'g> Document<'g> {
     /// ```
     pub fn content(&self, n: NodeId) -> String {
         let mut out = String::new();
-        self.content_into(self.p(n), &mut out);
-        out
-    }
-
-    pub(super) fn content_into(&self, p: *mut RawCommon, out: &mut String) {
-        // SAFETY: walking live nodes.
+        let p = self.p(n);
+        let mut node = p;
+        // SAFETY: walking live nodes. The walk does not recurse, since
+        // a tree can be deeper than the stack allows.
         unsafe {
-            match (*p).r#type {
-                EXI_TEXT_NODE
-                | EXI_CDATA_SECTION_NODE
-                | EXI_COMMENT_NODE
-                | EXI_PI_NODE => match extra(p).as_value() {
-                    Value::Str(s) => out.push_str(s),
-                    v => out.push_str(
-                        &crate::engine::lexical_string(&v).unwrap_or_default(),
-                    ),
-                },
-                EXI_ELEMENT_NODE | EXI_DOCUMENT_NODE | EXI_ATTRIBUTE_NODE => {
-                    let mut c = (*p).children;
-                    while !c.is_null() {
-                        if !matches!(
-                            (*c).r#type,
-                            EXI_COMMENT_NODE | EXI_PI_NODE
-                        ) {
-                            self.content_into(c as *mut RawCommon, out);
-                        }
-                        c = (*c).next;
-                    }
+            loop {
+                let kind = (*node).r#type;
+                let mut next = ptr::null_mut();
+                match kind {
+                    EXI_ELEMENT_NODE | EXI_DOCUMENT_NODE
+                    | EXI_ATTRIBUTE_NODE => next = (*node).children,
+                    // Not part of the text around them.
+                    EXI_COMMENT_NODE | EXI_PI_NODE if node != p => {}
+                    EXI_TEXT_NODE
+                    | EXI_CDATA_SECTION_NODE
+                    | EXI_COMMENT_NODE
+                    | EXI_PI_NODE => match extra(node).as_value() {
+                        Value::Str(s) => out.push_str(s),
+                        v => out.push_str(
+                            &crate::engine::lexical_string(&v)
+                                .unwrap_or_default(),
+                        ),
+                    },
+                    _ => {}
                 }
-                _ => {}
+                while next.is_null() {
+                    if node == p {
+                        return out;
+                    }
+                    next = (*node).next;
+                    node = (*node).parent.cast();
+                }
+                node = next.cast();
             }
         }
     }

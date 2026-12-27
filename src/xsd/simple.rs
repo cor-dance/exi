@@ -155,7 +155,11 @@ impl<'s> Compiler<'s> {
         Ok((info, Some(meta)))
     }
 
-    fn restrict_meta(&self, base: SimpleTypeId, r: Decl<'_>) -> SimpleMeta {
+    pub(super) fn restrict_meta(
+        &self,
+        base: SimpleTypeId,
+        r: Decl<'_>,
+    ) -> SimpleMeta {
         let mut meta = self.b.simple_meta(base).cloned().unwrap_or_default();
         meta.base = Some(base);
         // A restriction can only narrow what its base allows.
@@ -201,7 +205,7 @@ impl<'s> Compiler<'s> {
         let bound = |name: &str, adj: i128| {
             let facet = r.child(&[name])?;
             let v = facet.attr("value")?.trim().trim_start_matches('+');
-            v.parse::<i128>().ok().map(|v| v + adj)
+            v.parse::<i128>().ok().map(|v| v.saturating_add(adj))
         };
         if info.prim == Prim::Integer {
             let min =

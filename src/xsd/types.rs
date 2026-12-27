@@ -88,10 +88,12 @@ impl<'s> Compiler<'s> {
     /// The parts of the complex type a QName names.
     fn named_parts(&mut self, name: &Name) -> Result<Parts> {
         if name.0 == XS && name.1 == "anyType" {
+            let any =
+                Particle { term: Term::Any(Wild::Any), min: 0, max: None };
             return Ok(Parts {
                 wild: Some(Wild::Any),
                 mixed: true,
-                ..bare(Content::Empty)
+                ..bare(Content::Model(any))
             });
         }
         let decl = self.index.get(
@@ -121,7 +123,7 @@ impl<'s> Compiler<'s> {
     }
 
     fn build_parts(&mut self, decl: Decl<'s>) -> Result<Parts> {
-        let mixed = decl.attr("mixed") == Some("true");
+        let mixed = decl.flag("mixed");
         if let Some(c) = decl.child(&["simpleContent"]) {
             return self.simple_content(c);
         }
@@ -153,15 +155,27 @@ impl<'s> Compiler<'s> {
             _ => self.base.string,
         };
         if !ext {
-            // A restriction: the base's simple type with this node's
-            // facets, or an inline simple type.
-            st = match x.child(&["simpleType"]) {
-                Some(inner) => self.simple_type(inner, None)?,
-                None => {
-                    let info = self.restrict(st, x);
-                    self.push_simple(None, info)
-                }
+            // A restriction: the base's simple type, or an inline one,
+            // with this node's facets.
+            let inner = x.child(&["simpleType"]);
+            if let Some(inner) = inner {
+                st = self.simple_type(inner, None)?;
+            }
+            let facet = |c: Decl<'_>| {
+                !matches!(
+                    c.local.as_str(),
+                    "simpleType"
+                        | "attribute"
+                        | "attributeGroup"
+                        | "anyAttribute"
+                )
             };
+            if inner.is_none() || x.xs().any(facet) {
+                let info = self.restrict(st, x);
+                let meta = self.restrict_meta(st, x);
+                st = self.push_simple(None, info);
+                self.b.set_simple_meta(st, meta);
+            }
         }
         p.content = Content::Simple(st);
         p.mixed = false;
@@ -178,13 +192,15 @@ impl<'s> Compiler<'s> {
             content,
             "xs:complexContent without extension or restriction",
         )?;
-        let mut p = if base.0 == XS && base.1 == "anyType" {
-            bare(Content::Empty)
-        } else {
-            self.named_parts(&base)?
+        let mut p = self.named_parts(&base)?;
+        let own = self.model(x)?;
+        let mixed = match content.attr("mixed") {
+            Some(_) => content.flag("mixed"),
+            None => mixed,
         };
-        p.mixed = content.attr("mixed").map_or(mixed, |m| m == "true");
-        p.content = match (p.content, self.model(x)?) {
+        // An extension that adds no content keeps its base's.
+        p.mixed = mixed || (ext && own.is_none() && p.mixed);
+        p.content = match (p.content, own) {
             (Content::Model(b), Some(own)) if ext => {
                 Content::Model(Particle {
                     term: Term::Seq(alloc::vec![b, own]),

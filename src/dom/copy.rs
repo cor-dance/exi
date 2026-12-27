@@ -148,7 +148,9 @@ impl<'g> Document<'g> {
         Ok(c)
     }
 
-    /// A copy of `src`; one that fails frees what it made.
+    /// A copy of `src`; one that fails frees what it made. It does not
+    /// recurse into elements, since a tree can be deeper than the stack
+    /// allows.
     ///
     /// # Safety
     ///
@@ -159,9 +161,54 @@ impl<'g> Document<'g> {
         src: *mut RawCommon,
         deep: bool,
     ) -> Result<*mut RawCommon> {
+        // SAFETY: the caller's contract; `to` is the copy of `from`.
+        unsafe {
+            let root = self.copy_one(src_strings, src)?;
+            if !deep || (*src).r#type != EXI_ELEMENT_NODE {
+                return Ok(root);
+            }
+            let (mut from, mut to) = (src, root);
+            loop {
+                let mut next = match (*from).r#type {
+                    EXI_ELEMENT_NODE => (*from).children,
+                    _ => ptr::null_mut(),
+                };
+                let mut parent = to;
+                while next.is_null() {
+                    if from == src {
+                        return Ok(root);
+                    }
+                    next = (*from).next;
+                    from = (*from).parent.cast();
+                    parent = (*parent).parent.cast();
+                }
+                from = next.cast();
+                to = match self.copy_one(src_strings, from) {
+                    Ok(to) => to,
+                    Err(e) => {
+                        self.free_raw(root);
+                        return Err(e);
+                    }
+                };
+                append_raw(parent, to);
+            }
+        }
+    }
+
+    /// A copy of `src` without the children of an element; one that
+    /// fails frees what it made.
+    ///
+    /// # Safety
+    ///
+    /// As [`copy_raw`](Self::copy_raw).
+    unsafe fn copy_one(
+        &mut self,
+        src_strings: &GlobalStrings,
+        src: *mut RawCommon,
+    ) -> Result<*mut RawCommon> {
         let mut made = ptr::null_mut();
         // SAFETY: the caller's contract.
-        let r = unsafe { self.copy_into(src_strings, src, deep, &mut made) };
+        let r = unsafe { self.copy_into(src_strings, src, &mut made) };
         if r.is_err() && !made.is_null() {
             // SAFETY: the new node, unlinked.
             unsafe { self.free_raw(made) };
@@ -177,13 +224,11 @@ impl<'g> Document<'g> {
         &mut self,
         src_strings: &GlobalStrings,
         src: *mut RawCommon,
-        deep: bool,
         made: &mut *mut RawCommon,
     ) -> Result<*mut RawCommon> {
         // SAFETY: reads of the live source; the new nodes are ours.
         unsafe {
-            let t = (*src).r#type;
-            let new = match t {
+            match (*src).r#type {
                 EXI_ELEMENT_NODE => {
                     let s = src as *mut RawNode;
                     let e = self.alloc_node(EXI_ELEMENT_NODE);
@@ -198,47 +243,41 @@ impl<'g> Document<'g> {
                         )?;
                     }
                     for a in list((*s).properties) {
-                        let ac =
-                            self.copy_node(src_strings, a.cast(), true)?;
+                        let ac = self.copy_one(src_strings, a.cast())?;
                         append_attr_raw(el, ac as *mut RawAttr);
                     }
-                    e
+                    Ok(e)
                 }
                 EXI_ATTRIBUTE_NODE => {
                     let a = self.alloc_attr();
                     *made = a;
                     self.copy_name(src_strings, src, a)?;
-                    a
+                    for c in list((*src).children) {
+                        let cc = self.copy_one(src_strings, c.cast())?;
+                        append_raw(a, cc);
+                    }
+                    Ok(a)
                 }
                 EXI_TEXT_NODE | EXI_CDATA_SECTION_NODE => {
-                    return Ok(
-                        self.alloc_value_ref_raw(&extra(src).as_value())
-                    );
+                    Ok(self.alloc_value_ref_raw(&extra(src).as_value()))
                 }
                 EXI_COMMENT_NODE => {
                     let s = extra(src).text();
                     let n = self.new_comment(s);
-                    return Ok(self.p(n));
+                    Ok(self.p(n))
                 }
                 EXI_PI_NODE => {
                     let s = extra(src).text();
                     let n = self.new_pi(str_at((*src).name), s);
-                    return Ok(self.p(n));
+                    Ok(self.p(n))
                 }
                 EXI_ENTITY_REF_NODE => {
                     let n = self.new_entity_ref(str_at((*src).name));
-                    return Ok(self.p(n));
+                    Ok(self.p(n))
                 }
-                EXI_DTD_NODE => return Ok(self.new_dtd(doctype_of(src))),
-                _ => return Err(arg("this kind of node is not copied")),
-            };
-            if deep || t == EXI_ATTRIBUTE_NODE {
-                for c in list((*src).children) {
-                    let cc = self.copy_node(src_strings, c.cast(), true)?;
-                    append_raw(new, cc);
-                }
+                EXI_DTD_NODE => Ok(self.new_dtd(doctype_of(src))),
+                _ => Err(arg("this kind of node is not copied")),
             }
-            Ok(new)
         }
     }
 

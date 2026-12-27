@@ -298,10 +298,10 @@ pub fn parse_datetime(
         if (b[0] == b'+' || b[0] == b'-') && b[3] == b':' && !head.is_empty() {
             let h: i16 = num(&tail[1..3], 2)?;
             let m: i16 = num(&tail[4..6], 2)?;
-            if h > 14 || m > 59 {
+            let v = h * 60 + m;
+            if v > 14 * 60 || m > 59 {
                 return Err(Invalid);
             }
-            let v = h * 60 + m;
             d.tz_minutes = Some(if b[0] == b'-' { -v } else { v });
             s = head;
         }
@@ -321,7 +321,11 @@ pub fn parse_datetime(
         Ok(if neg { -y } else { y })
     };
     let time = |d: &mut Dt, s: &str| -> Parsed<()> {
-        let (hms, frac) = s.split_once('.').unwrap_or((s, ""));
+        let (hms, frac) = match s.split_once('.') {
+            Some((_, "")) => return Err(Invalid),
+            Some(parts) => parts,
+            None => (s, ""),
+        };
         let p: Vec<&str> = hms.split(':').collect();
         if p.len() != 3 {
             return Err(Invalid);
@@ -521,6 +525,12 @@ mod tests {
         let time = |s| parse_datetime(s, DateTimeKind::Time);
         assert_eq!(time("10:00:00.12345678901234567891"), Err(Range));
         assert_eq!(time("10:00:60"), Err(Invalid));
+        assert_eq!(time("10:00:00."), Err(Invalid));
+        assert_eq!(time("10:00:00+14:01"), Err(Invalid));
+        assert_eq!(
+            time("10:00:00-14:00").map(|t| t.tz_minutes),
+            Ok(Some(-840))
+        );
     }
 
     /// Text from anywhere (an inferred schema tries every value against

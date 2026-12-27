@@ -153,9 +153,9 @@ pub(crate) fn rep_for(info: &SInfo) -> Representation {
         Prim::Integer => match (info.min, info.max) {
             (Some(lo), Some(hi))
                 if hi >= lo
-                    && hi - lo < 4096
                     && lo >= i64::MIN as i128
-                    && hi <= i64::MAX as i128 =>
+                    && hi <= i64::MAX as i128
+                    && hi - lo < 4096 =>
             {
                 Representation::Integer(IntegerRep::Bounded {
                     min: lo as i64,

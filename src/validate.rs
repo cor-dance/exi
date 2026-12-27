@@ -34,12 +34,23 @@
 //! # }
 //! # Ok::<(), exi::Error>(())
 //! ```
+//!
+//! These rules of XSD are not checked, because EXI grammars do not hold
+//! them:
+//!
+//! - `pattern` facets, `unique`, `key` and `keyref`;
+//! - that each element of an `xs:all` group occurs, and at most once;
+//! - the bounds of dates, times and durations;
+//! - the namespace of what `##other` matches.
+//!
+//! The bounds of `xs:decimal` are compared as `f64`.
 
 use alloc::borrow::Cow;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem::replace;
 
+use crate::chars;
 use crate::engine::{self, Slot};
 use crate::event::Event;
 use crate::grammar::informed::{
@@ -123,9 +134,29 @@ pub struct ValidationResult {
     pub attribute_types: Vec<(crate::dom::NodeId, OwnedName)>,
 }
 
+/// Whether `text` has the form of the built-in type `local`. `None` for
+/// a type whose form is checked elsewhere, or that allows any text.
+fn valid_form(text: &str, local: &str) -> Option<bool> {
+    Some(match local {
+        "duration" | "dayTimeDuration" | "yearMonthDuration" => {
+            valid_duration(text, local)
+        }
+        "Name" => chars::is_name(text),
+        "NCName" | "ID" | "IDREF" | "ENTITY" => chars::is_ncname(text),
+        "NMTOKEN" => !text.is_empty() && text.chars().all(chars::is_name_char),
+        "QName" | "NOTATION" => chars::split_qname(text).is_some(),
+        "language" => text.split('-').enumerate().all(|(i, part)| {
+            (1..=8).contains(&part.len())
+                && part.bytes().all(|b| {
+                    b.is_ascii_alphabetic() || (i > 0 && b.is_ascii_digit())
+                })
+        }),
+        _ => return None,
+    })
+}
+
 /// `P1Y2M3DT4H5M6.7S`, with the units `local` allows.
 fn valid_duration(text: &str, local: &str) -> bool {
-    let text = text.trim();
     let Some(rest) = text.strip_prefix('-').unwrap_or(text).strip_prefix('P')
     else {
         return false;
@@ -231,13 +262,20 @@ fn check_nested(
     let slot = Slot::Typed(ty);
     let value = engine::prepare(Some(schema), slot, &Value::Str(text))?
         .into_value(schema, ty);
-    check_duration(schema, ty, text)?;
+    check_form(schema, ty, text)?;
     match &value {
         OwnedValue::Bool(_) | OwnedValue::BoolDigit(_) => {}
         OwnedValue::Int(_) | OwnedValue::BigInt(_) => {
             let int = match &value {
                 OwnedValue::Int(i) => Some(*i as i128),
-                OwnedValue::BigInt(s) => s.parse().ok(),
+                // Past `i128`, only the sign matters.
+                OwnedValue::BigInt(s) => {
+                    Some(s.parse().unwrap_or(if s.starts_with('-') {
+                        i128::MIN
+                    } else {
+                        i128::MAX
+                    }))
+                }
                 _ => None,
             };
             if int.is_some_and(|i| {
@@ -260,6 +298,16 @@ fn check_nested(
                 return Err(invalid("numeric value out of bounds"));
             }
         }
+        // Already matched by value: `01` is the enumerated `1`.
+        OwnedValue::Enum { .. } => return Ok(value),
+        OwnedValue::DateTime(d) => {
+            if d.day > 0
+                && d.month > 0
+                && d.day > crate::canonical::days_in(d.year, d.month)
+            {
+                return Err(invalid("a day that its month does not have"));
+            }
+        }
         OwnedValue::Binary(octets, _) => check_length(meta, octets.len())?,
         _ => check_length(meta, text.chars().count())?,
     }
@@ -267,28 +315,21 @@ fn check_nested(
     Ok(value)
 }
 
-/// EXI codes a duration as a String, so its form is checked here.
-fn check_duration(
-    schema: &Schema,
-    ty: SimpleTypeId,
-    text: &str,
-) -> Result<()> {
+/// EXI codes durations and names as Strings, so their form is checked
+/// here.
+fn check_form(schema: &Schema, ty: SimpleTypeId, text: &str) -> Result<()> {
     let mut next = Some(ty);
     for _ in 0..32 {
         let Some(id) = next else { break };
         if let Some(name) = schema.simple_name(id) {
-            let local = &*name.local;
-            if &*name.uri == XSD_NS
-                && matches!(
-                    local,
-                    "duration" | "dayTimeDuration" | "yearMonthDuration"
-                )
-            {
-                return if valid_duration(text, local) {
-                    Ok(())
-                } else {
-                    Err(invalid("invalid duration"))
-                };
+            if &*name.uri == XSD_NS {
+                if let Some(valid) = valid_form(text.trim(), &name.local) {
+                    return if valid {
+                        Ok(())
+                    } else {
+                        Err(invalid("not in the form of its built-in type"))
+                    };
+                }
             }
         }
         next = schema.simple_meta(id).and_then(|m| m.base);

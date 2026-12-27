@@ -14,6 +14,23 @@ ABI. Versions follow [Semantic Versioning]; before
   its `xsi:type` names. It accepted any content.
 - `json` refuses a number with more than 134 digits on one side of the
   point (`ErrorKind::Limit`). `json::from_exi` could not read the stream.
+- A schema `pattern` with thousands of nested groups overflowed the
+  stack. One nested more than 100 deep gets no restricted character set.
+- `Document::content`, `copy`, `import` and `try_clone` take trees of
+  any depth. A very deep one overflowed the stack.
+- The XSD compiler reads `nillable="1"` and `mixed="1"` as true. An
+  extension that only adds attributes keeps mixed content, and an
+  extension of `xs:anyType` keeps its content.
+- With overflow checks on, an integer type whose bounds reach the limits
+  of 128 bits panicked.
+- `Validator` checks the facets of a `simpleContent` restriction, bounds
+  of integers beyond 128 bits, the days of each month, and the forms of
+  names, `xs:QName` and `xs:language`. It takes `01` for the enumerated
+  integer `1`.
+- Times such as `10:00:00.` and time zones beyond 14:00 are refused as
+  typed values.
+- `exiHasNsProp`, `exiGetNsProp` and `exiNameLookup` find nothing for a
+  namespace that is not UTF-8. They looked in no namespace.
 
 ## 0.5.0 (2026-12-26)
 

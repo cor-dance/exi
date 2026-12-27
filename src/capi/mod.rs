@@ -117,6 +117,14 @@ pub const EXI_FEAT_DOM: u64 = 1 << 8;
 
 pub const EXI_NO_ID: u32 = u32::MAX;
 
+/// UTF-8 text of `len` octets, which need not end with a NUL.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let s = exi_str { ptr: c"text".as_ptr(), len: 4 };
+/// assert_eq!(text(EXI_V_STRING, s, exi_value_u { integer: 0 }), "text");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_str {
@@ -124,6 +132,15 @@ pub struct exi_str {
     pub len: usize,
 }
 
+/// Octets of a binary value (`EXI_V_BINARY`), written as Base64 unless
+/// `EXI_VF_HEX` is set.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let binary = exi_bytes { ptr: b"abc".as_ptr(), len: 3 };
+/// assert_eq!(text(EXI_V_BINARY, s(""), exi_value_u { binary }), "YWJj");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_bytes {
@@ -174,6 +191,17 @@ pub const EXI_DATETIME_G_DAY: u32 = 7;
 pub const EXI_DATETIME_TIME: u32 = 8;
 
 /// `kind` is an `EXI_DATETIME_*` constant.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let mut datetime: exi_datetime = unsafe { core::mem::zeroed() };
+/// datetime.kind = EXI_DATETIME_TIME;
+/// (datetime.hour, datetime.minute) = (9, 30);
+/// (datetime.has_frac, datetime.frac, datetime.frac_digits) = (1, 5, 2);
+/// (datetime.has_tz, datetime.tz_minutes) = (1, -90);
+/// assert_eq!(text(EXI_V_DATETIME, s(""), exi_value_u { datetime }), "09:30:00.05-01:30");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_datetime {
@@ -192,6 +220,14 @@ pub struct exi_datetime {
     pub frac: u64,
 }
 
+/// `fraction` has `fraction_digits` digits, counting leading zeros.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let dec = exi_decimal { negative: 1, integral: 1, fraction: 5, fraction_digits: 2 };
+/// assert_eq!(text(EXI_V_DECIMAL, s(""), exi_value_u { dec }), "-1.05");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_decimal {
@@ -201,6 +237,19 @@ pub struct exi_decimal {
     pub fraction: u64,
 }
 
+/// `mantissa` times ten to the power of `exponent`. The exponent -16384
+/// (EXI §7.1.4) means infinity for the mantissa 1, minus infinity for -1,
+/// and not a number for any other.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let float = |mantissa, exponent| {
+///     text(EXI_V_FLOAT, s(""), exi_value_u { flt: exi_float { mantissa, exponent, _pad: 0 } })
+/// };
+/// assert_eq!(float(15, -1), "1.5E0");
+/// assert_eq!(float(-1, -16384), "-INF");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_float {
@@ -209,6 +258,19 @@ pub struct exi_float {
     pub _pad: u32,
 }
 
+/// The items of a list value.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let mut items: [exi_value; 2] = unsafe { core::mem::zeroed() };
+/// for (item, n) in items.iter_mut().zip([1, 2]) {
+///     item.r#type = EXI_V_INT;
+///     item.u.integer = n;
+/// }
+/// let list = exi_list { items: items.as_ptr(), count: 2 };
+/// assert_eq!(text(EXI_V_LIST, s(""), exi_value_u { list }), "1 2");
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_list {
@@ -309,6 +371,15 @@ pub const EXI_SCHEMA_ID_VALUE: u32 = 3;
 pub const EXI_ABSENT: u64 = u64::MAX;
 
 /// Options. `exi_options_init` fills the EXI defaults.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let mut o: exi_options = unsafe { core::mem::zeroed() };
+/// unsafe { exi_options_init(&mut o) };
+/// assert_eq!((o.coding, o.block_size), (EXI_CODING_BIT_PACKED, 1_000_000));
+/// assert_eq!(o.value_max_length, EXI_ABSENT);
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_options {
@@ -325,6 +396,23 @@ pub struct exi_options {
 }
 
 /// Limits; a zero field means the default.
+///
+/// ```
+/// use exi::capi::*;
+/// # #[allow(dead_code, unused_imports)] mod fixture { include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/doctest/c_api.rs")); } use fixture::*;
+/// let options = byte();
+/// let mut limits: exi_limits = unsafe { core::mem::zeroed() };
+/// limits.size = core::mem::size_of::<exi_limits>() as u32;
+/// limits.max_depth = 1;
+/// let mut cfg = writer_config(&options);
+/// cfg.limits = &limits;
+/// unsafe {
+///     let w = exi_writer_new(&cfg);
+///     assert_eq!(exi_writer_start_element(w, s(""), s("a")), EXI_OK);
+///     assert_eq!(exi_writer_start_element(w, s(""), s("b")), EXI_E_LIMIT);
+///     exi_writer_free(w);
+/// }
+/// ```
 #[repr(C)]
 #[derive(Copy, Clone, Debug)]
 pub struct exi_limits {

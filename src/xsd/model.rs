@@ -159,7 +159,7 @@ impl<'s> Compiler<'s> {
             return Ok(*e);
         }
         let ty = self.element_type(decl)?;
-        let nillable = decl.attr("nillable") == Some("true");
+        let nillable = decl.flag("nillable");
         let e = self.b.element(name, ty, nillable);
         self.elements.insert(decl.key(), e);
         Ok(e)

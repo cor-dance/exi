@@ -925,6 +925,151 @@ fn deep_trees_validate() -> exi::Result<()> {
     Ok(())
 }
 
+/// Reading and copying a tree does not depend on how deep it is.
+#[test]
+fn deep_trees_copy() -> exi::Result<()> {
+    let strings = strings();
+    let mut doc = Document::new(&strings);
+    let root = doc.new_element("a")?;
+    doc.set_root(root)?;
+    let mut last = root;
+    for _ in 0..10_000 {
+        let next = doc.new_element("a")?;
+        doc.append_child(last, next)?;
+        last = next;
+    }
+    let text = doc.new_text("x");
+    doc.append_child(last, text)?;
+    let text = doc.new_text("y");
+    doc.append_child(root, text)?;
+    assert_eq!(doc.content(root), "xy");
+    let copy = doc.copy(root, true)?;
+    assert_eq!(doc.content(copy), "xy");
+    let clone = doc.try_clone()?;
+    assert_eq!(clone.content(clone.document_node()), "xy");
+    Ok(())
+}
+
+/// The values and content XSD allows, beyond what EXI needs to code them.
+#[cfg(feature = "xsd")]
+#[test]
+fn validate_forms_and_facets() -> exi::Result<()> {
+    use exi::validate::ValidationMode::Strict;
+
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:simpleType name="One"><xs:restriction base="xs:int">
+            <xs:enumeration value="1"/>
+          </xs:restriction></xs:simpleType>
+          <xs:simpleType name="Few"><xs:restriction base="xs:integer">
+            <xs:maxInclusive value="5"/>
+          </xs:restriction></xs:simpleType>
+          <xs:complexType name="Size"><xs:simpleContent>
+            <xs:extension base="xs:int"/>
+          </xs:simpleContent></xs:complexType>
+          <xs:complexType name="Small"><xs:simpleContent>
+            <xs:restriction base="Size"><xs:maxInclusive value="5"/></xs:restriction>
+          </xs:simpleContent></xs:complexType>
+          <xs:complexType name="Inline"><xs:simpleContent>
+            <xs:restriction base="Size">
+              <xs:simpleType><xs:restriction base="xs:int"/></xs:simpleType>
+              <xs:maxInclusive value="5"/>
+            </xs:restriction>
+          </xs:simpleContent></xs:complexType>
+          <xs:simpleType name="Wide"><xs:restriction base="xs:integer">
+            <xs:minInclusive value="-170141183460469231731687303715884105728"/>
+            <xs:maxInclusive value="170141183460469231731687303715884105727"/>
+          </xs:restriction></xs:simpleType>
+          <xs:element name="r" type="xs:anyType"/>
+        </xs:schema>"#,
+    )?;
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let g = set.attach(&strings)?;
+    let big = "9".repeat(60);
+    let minus_big = format!("-{big}");
+    for (ty, text, valid) in [
+        ("One", "01", true),
+        ("One", "2", false),
+        ("Few", big.as_str(), false),
+        ("Few", minus_big.as_str(), true),
+        ("Wide", "-5", true),
+        ("Small", "5", true),
+        ("Small", "6", false),
+        ("Inline", "5", true),
+        ("Inline", "6", false),
+        ("xs:time", "10:00:00.5", true),
+        ("xs:time", "10:00:00.", false),
+        ("xs:time", "10:00:00+14:01", false),
+        ("xs:date", "2024-02-29", true),
+        ("xs:date", "2023-02-29", false),
+        ("xs:gMonthDay", "--02-29", true),
+        ("xs:gMonthDay", "--04-31", false),
+        ("xs:NCName", " a.b ", true),
+        ("xs:NCName", "a:b", false),
+        ("xs:ID", "1a", false),
+        ("xs:Name", "a:b", true),
+        ("xs:NMTOKEN", "1a", true),
+        ("xs:NMTOKENS", "1a b!", false),
+        ("xs:QName", "a:b:c", false),
+        ("xs:language", "en-GB", true),
+        ("xs:language", "12", false),
+        ("xs:language", "englishes", false),
+        ("xs:token", "any text", true),
+    ] {
+        let xml = format!(
+            "<r xmlns:xs='http://www.w3.org/2001/XMLSchema' \
+             xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' \
+             xsi:type='{ty}'>{text}</r>"
+        );
+        let doc = Document::parse_xml(&strings, xml.as_bytes())?;
+        assert_eq!(doc.validate(&g, Strict).is_ok(), valid, "{ty}: {text}");
+    }
+    Ok(())
+}
+
+/// A schema may write a Boolean as `1`, and an extension that adds no
+/// content keeps the content of its base (XSD 1.0 Part 1 §3.4.2).
+#[cfg(feature = "xsd")]
+#[test]
+fn validate_nillable_and_mixed() -> exi::Result<()> {
+    use exi::validate::ValidationMode::Strict;
+
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+          <xs:element name="nil" type="xs:int" nillable="1"/>
+          <xs:element name="one"><xs:complexType mixed="1"/></xs:element>
+          <xs:complexType name="Mixed" mixed="true"><xs:sequence>
+            <xs:element name="e" minOccurs="0"/>
+          </xs:sequence></xs:complexType>
+          <xs:element name="kept"><xs:complexType><xs:complexContent>
+            <xs:extension base="Mixed"><xs:attribute name="x"/></xs:extension>
+          </xs:complexContent></xs:complexType></xs:element>
+          <xs:element name="any"><xs:complexType><xs:complexContent>
+            <xs:extension base="xs:anyType"><xs:attribute name="x" type="xs:int"/></xs:extension>
+          </xs:complexContent></xs:complexType></xs:element>
+          <xs:element name="none"><xs:complexType><xs:complexContent>
+            <xs:restriction base="xs:anyType"><xs:attribute name="x"/></xs:restriction>
+          </xs:complexContent></xs:complexType></xs:element>
+        </xs:schema>"#,
+    )?;
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let g = set.attach(&strings)?;
+    for (xml, valid) in [
+        ("<nil xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", true),
+        ("<one>text</one>", true),
+        ("<kept x='1'>a<e/>b</kept>", true),
+        ("<any x='1' y='2'>a<e/>b</any>", true),
+        ("<any x='z'/>", false),
+        ("<none x='1'/>", true),
+        ("<none>text</none>", false),
+        ("<none y='1'/>", false),
+    ] {
+        let doc = Document::parse_xml(&strings, xml.as_bytes())?;
+        assert_eq!(doc.validate(&g, Strict).is_ok(), valid, "{xml}");
+    }
+    Ok(())
+}
+
 /// An element without a declaration is of the type its `xsi:type`
 /// names, when the schema has it (XSD 1.0 Part 1, cvc-assess-elt).
 #[cfg(feature = "xsd")]

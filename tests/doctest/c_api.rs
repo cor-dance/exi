@@ -37,3 +37,25 @@ pub(crate) fn reader_config(options: &exi_options) -> exi_reader_config {
     cfg.options = options;
     cfg
 }
+
+/// The text a writer makes of a value.
+pub(crate) fn text(kind: u32, text: exi_str, u: exi_value_u) -> String {
+    let options = byte();
+    let mut cfg = writer_config(&options);
+    cfg.format = EXI_FORMAT_XML;
+    unsafe {
+        let w = exi_writer_new(&cfg);
+        let mut ev: exi_event = core::mem::zeroed();
+        ev.r#type = EXI_EV_CH;
+        ev.value = exi_value { r#type: kind, flags: 0, text, u };
+        assert_eq!(exi_writer_start_element(w, s(""), s("v")), EXI_OK);
+        assert_eq!(exi_writer_event(w, &ev), EXI_OK);
+        assert_eq!(exi_writer_end_element(w), EXI_OK);
+        let (mut p, mut n) = (null(), 0);
+        assert_eq!(exi_writer_take(w, &mut p, &mut n), EXI_OK);
+        let xml = core::slice::from_raw_parts(p, n).to_vec();
+        exi_writer_free(w);
+        let xml = String::from_utf8(xml).unwrap();
+        xml.replace("<v>", "").replace("</v>", "")
+    }
+}

@@ -13,8 +13,9 @@
 //! walks the pattern and collects every character any part of it can
 //! match. It answers `None` when the set is not small: when the pattern
 //! uses `.`, a negated class, a multi-character escape other than `\s`,
-//! a Unicode category, when the set reaches 256 characters, or when it
-//! has a character outside the Basic Multilingual Plane.
+//! a Unicode category, when the set reaches 256 characters, when it has
+//! a character outside the Basic Multilingual Plane, or when groups are
+//! nested more than 100 deep.
 //! Quantifiers and grouping do not change the set, so they are only
 //! skipped.
 //!
@@ -41,6 +42,10 @@ use alloc::vec::Vec;
 /// At most this many characters make a restricted set (EXI §7.1.10.1).
 const MAX: usize = 255;
 
+/// Groups and classes nested deeper than this give no set, so that a
+/// pattern cannot exhaust the stack.
+const MAX_DEPTH: usize = 100;
+
 /// The sorted set of characters `pattern` can match, or `None` (see the
 /// module docs).
 ///
@@ -50,7 +55,7 @@ const MAX: usize = 255;
 /// ```
 pub fn char_set(pattern: &str) -> Option<Vec<char>> {
     let chars: Vec<char> = pattern.chars().collect();
-    let mut p = P { s: &chars, i: 0, set: BTreeSet::new() };
+    let mut p = P { s: &chars, i: 0, depth: 0, set: BTreeSet::new() };
     p.regexp()?;
     if p.i != chars.len() || p.set.is_empty() || p.set.len() > MAX {
         return None;
@@ -65,6 +70,7 @@ pub fn char_set(pattern: &str) -> Option<Vec<char>> {
 struct P<'a> {
     s: &'a [char],
     i: usize,
+    depth: usize,
     set: BTreeSet<char>,
 }
 
@@ -90,6 +96,17 @@ impl P<'_> {
             self.set.insert(c);
         }
         if self.set.len() > MAX { None } else { Some(()) }
+    }
+
+    /// Reads a group or a class, one level deeper.
+    fn nested<T>(&mut self, read: fn(&mut Self) -> Option<T>) -> Option<T> {
+        if self.depth == MAX_DEPTH {
+            return None;
+        }
+        self.depth += 1;
+        let read = read(self);
+        self.depth -= 1;
+        read
     }
 
     /// regExp ::= branch ( '|' branch )*
@@ -141,14 +158,14 @@ impl P<'_> {
         self.i += 1;
         match c {
             '(' => {
-                self.regexp()?;
+                self.nested(Self::regexp)?;
                 if !self.eat(')') {
                     return None;
                 }
                 Some(())
             }
             '[' => {
-                let set = self.class()?;
+                let set = self.nested(Self::class)?;
                 for c in set {
                     self.add(c, c)?;
                 }
@@ -199,7 +216,7 @@ impl P<'_> {
                 }
                 '-' if self.s.get(self.i + 1) == Some(&'[') => {
                     self.i += 2;
-                    let minus = self.class()?;
+                    let minus = self.nested(Self::class)?;
                     if !self.eat(']') {
                         return None;
                     }
@@ -255,6 +272,17 @@ mod tests {
 
     fn set(pattern: &str) -> Option<String> {
         char_set(pattern).map(|s| s.into_iter().collect())
+    }
+
+    /// A schema can come from a peer: nesting must not use up the
+    /// stack.
+    #[test]
+    fn deep_nesting_has_no_set() {
+        let groups = |n| alloc::format!("{}a{}", "(".repeat(n), ")".repeat(n));
+        assert_eq!(set(&groups(100)).as_deref(), Some("a"));
+        assert_eq!(set(&groups(101)), None);
+        assert_eq!(set(&"(".repeat(1_000_000)), None);
+        assert_eq!(set(&"[a-".repeat(300_000)), None);
     }
 
     #[test]

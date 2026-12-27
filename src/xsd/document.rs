@@ -45,6 +45,12 @@ impl Node {
         self.attrs.iter().find(|(n, _)| n == name).map(|(_, v)| v.as_str())
     }
 
+    /// A Boolean attribute, false when it is absent.
+    pub(super) fn flag(&self, name: &str) -> bool {
+        let v = self.attr(name).and_then(crate::lexical::parse_bool);
+        v.is_some_and(|(b, _)| b)
+    }
+
     /// The XSD children, without annotations.
     pub(super) fn xs(&self) -> impl Iterator<Item = &Node> {
         self.children.iter().filter(|c| c.uri == XS && c.local != "annotation")
