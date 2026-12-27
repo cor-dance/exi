@@ -58,7 +58,8 @@ The C ABI is still 0.14.
 - An enumeration can hold values with space at the ends or runs of
   spaces.
 - `Validator` checks an element without a declaration against the type
-  its `xsi:type` names. It accepted any content.
+  its `xsi:type` names. It accepted any content there,
+  and any text as `xsi:type` or `xsi:nil`.
 - `json` refuses a number with more than 134 digits on one side of the
   point (`ErrorKind::Limit`). `json::from_exi` could not read the stream.
 - A schema `pattern` with thousands of nested groups overflowed the

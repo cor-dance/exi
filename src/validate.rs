@@ -652,10 +652,10 @@ impl<'g> Validator<'g> {
         Ok(())
     }
 
-    /// The schema's type that an `xsi:type` names.
-    fn named_type(&self, val: &OwnedValue) -> Result<TypeId> {
-        let name = match val {
-            OwnedValue::QName(q) => q.clone(),
+    /// The name an `xsi:type` gives.
+    fn type_name(&self, val: &OwnedValue) -> Result<OwnedName> {
+        match val {
+            OwnedValue::QName(q) => Ok(q.clone()),
             _ => {
                 let text = engine::lexical_string(&val.as_value())?;
                 let bindings = self
@@ -664,13 +664,10 @@ impl<'g> Validator<'g> {
                     .rev()
                     .map(|(p, u)| (p.as_str(), u.as_str()));
                 engine::parse_qname(&text, bindings)
-                    .ok_or_else(|| invalid("invalid xsi:type QName"))?
-                    .to_owned()
+                    .map(|n| n.to_owned())
+                    .ok_or_else(|| invalid("invalid xsi:type QName"))
             }
-        };
-        self.schema
-            .type_named(&name.uri, &name.local)
-            .ok_or_else(|| invalid("unknown xsi:type"))
+        }
     }
 
     fn validate_attrs(
@@ -690,14 +687,25 @@ impl<'g> Validator<'g> {
             }
         }
 
+        // Both have types of their own (XSD 1.0 Part 1, §3.2.7), also
+        // on an element without a declaration.
+        let named = match xsi_type {
+            Some(val) => {
+                let name = self.type_name(val)?;
+                Some(schema.type_named(&name.uri, &name.local))
+            }
+            None => None,
+        };
+        let mut nil = xsi_nil.map(nil_value).transpose()?;
+
         // Without a declaration, an `xsi:type` the schema has gives the
         // type (XSD 1.0 Part 1, cvc-assess-elt). `xsi:nil` is about
         // declarations.
         if let Some(Frame { open: None, .. }) = self.stack.last() {
-            let named = xsi_type.and_then(|val| self.named_type(val).ok());
-            if let (Some(ty), Some(frame)) = (named, self.stack.last_mut()) {
+            let ty = named.flatten();
+            if let (Some(ty), Some(frame)) = (ty, self.stack.last_mut()) {
                 frame.open = Some(Open::new(ty, false));
-                xsi_nil = None;
+                nil = None;
             }
         }
 
@@ -714,8 +722,8 @@ impl<'g> Validator<'g> {
         let mut state = open.state;
         let mut empty = false;
 
-        if let Some(val) = xsi_type {
-            let new = self.named_type(val)?;
+        if let Some(new) = named {
+            let new = new.ok_or_else(|| invalid("unknown xsi:type"))?;
             if !schema.derives_from(new, ty) {
                 return Err(invalid(
                     "xsi:type does not derive from declared type",
@@ -724,17 +732,11 @@ impl<'g> Validator<'g> {
             (ty, state) = (new, 0);
         }
 
-        if let Some(val) = xsi_nil {
+        if let Some(nil) = nil {
             if !open.nillable {
                 return Err(invalid("xsi:nil on non-nillable element"));
             }
-            let val = val.as_value();
-            empty = match val.as_bool() {
-                Some(b) => b,
-                None => lexical::parse_bool(&engine::lexical_string(&val)?)
-                    .map(|(b, _)| b)
-                    .ok_or_else(|| invalid("xsi:nil is not a Boolean"))?,
-            };
+            empty = nil;
         }
 
         // The other attributes, in EXI's order.
@@ -811,6 +813,17 @@ impl<'g> Validator<'g> {
 
 fn can_end(prods: &[IProd]) -> bool {
     prods.iter().any(|p| p.term == Terminal::EE)
+}
+
+/// The Boolean an `xsi:nil` gives.
+fn nil_value(val: &OwnedValue) -> Result<bool> {
+    let val = val.as_value();
+    if let Some(b) = val.as_bool() {
+        return Ok(b);
+    }
+    lexical::parse_bool(&engine::lexical_string(&val)?)
+        .map(|(b, _)| b)
+        .ok_or_else(|| invalid("xsi:nil is not a Boolean"))
 }
 
 /// The production for a name: its own, else its namespace's wildcard,

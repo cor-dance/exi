@@ -1102,6 +1102,10 @@ fn validate_xsi_type_of_undeclared_elements() -> exi::Result<()> {
         ("<q xsi:type='Small' xsi:nil='false'>9</q>", true),
         ("<q xsi:type='Unknown'>100</q>", true),
         ("<q xsi:type='no:prefix'>100</q>", true),
+        // Never a QName or a Boolean, whatever the element.
+        ("<q xsi:type='+ Small'>9</q>", false),
+        ("<q xsi:nil='maybe'/>", false),
+        ("<q xsi:nil=' true '/>", true),
     ] {
         let xsi = "xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'";
         let xml = format!("<r {xsi}>{element}</r>");
