@@ -6,7 +6,9 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
-## Unreleased
+## 0.6.0 (2026-12-28)
+
+The C ABI is still 0.14.
 
 ### Added
 
@@ -42,6 +44,10 @@ ABI. Versions follow [Semantic Versioning]; before
   Files with such types, other than the built-in ones, have to be made
   again from the XSD, and their digests change. Other files stay the
   same.
+- Schemas are read as XSD version 1.1. An element with
+  `vc:maxVersion="1.1"` is left out.
+- XML 1.0 output leaves out a declaration that takes a prefix's binding
+  away, which XML 1.0 does not allow. It wrote `xmlns:p=""`.
 
 ### Fixed
 
