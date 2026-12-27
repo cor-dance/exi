@@ -22,6 +22,8 @@ The C ABI is still 0.14.
 - `xs:decimal` values of any size are read and written, as
   `Value::BigDecimal`. A part beyond 64 bits, or more than 19 fraction
   digits, was refused.
+- `GrammarSet::to_exig` saves a type with a state of only attribute
+  wildcards. It failed with `ErrorKind::Unencodable`.
 
 ### Added
 

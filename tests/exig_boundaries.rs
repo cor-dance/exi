@@ -2,7 +2,8 @@
 #![cfg(feature = "exig")]
 
 use exi::grammar::GrammarSet;
-use exi::{ErrorKind, Limits};
+use exi::grammar::informed::Prod;
+use exi::{ErrorKind, Limits, OwnedName};
 
 include!("support/cases.rs");
 
@@ -19,6 +20,22 @@ cases!(stable;
     grammar_for_grammars(include_bytes!("../fixtures/input/exig-1.exig")),
     html_profile(include_bytes!("../schemas/xhtml5-1.exig")),
 );
+
+/// A state with only attribute wildcards has no content to write apart
+/// from them. Fuzzing found one that loaded and could not be saved.
+#[test]
+fn state_of_wildcards_only() {
+    let any = || vec![Prod::AtAny { next: 0 }];
+    let uri = || vec![Prod::AtUri { uri: "urn:a".into(), next: 0 }];
+    for states in [vec![any()], vec![uri()], vec![any(), vec![Prod::EE]]] {
+        let mut b = GrammarSet::builder();
+        b.uri("urn:a");
+        let ty = b.complex_type(None, states);
+        let root = b.element(OwnedName::new("", "root"), ty, false);
+        b.global(root);
+        stable(&b.build().unwrap().to_exig().unwrap());
+    }
+}
 
 fn truncated(bytes: &[u8]) {
     for cut in [0, 1, 4, bytes.len() / 2, bytes.len() - 1] {

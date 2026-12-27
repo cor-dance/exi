@@ -178,6 +178,10 @@ pub(super) fn shape(states: &[Vec<Prod>]) -> Shape {
     } else {
         let c0: Vec<Prod> =
             states[k].iter().filter(|p| !is_wild(p)).cloned().collect();
+        // Only wildcards: `EXIG` has no state without productions.
+        if c0.is_empty() {
+            return Shape::explicit(states);
+        }
         ((nattr..states.len()).find(|&i| states[i] == c0), c0)
     };
     // Content states, breadth-first from the start.
