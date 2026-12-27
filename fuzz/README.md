@@ -34,7 +34,8 @@ doing the same thing agree:
 | `csax` | five config bytes, then EXI or XML text | the C reader: `exi_reader_next`, and the handlers of `exi_reader_run` on a reader that was reset, give the same events and end in any pieces; a handler that stops the run stops it there; `exi_reader_skip_element` leaves out only the rest of the element |
 | `cexi` | config bytes, calls | the C writer: calls in any order, with good and bad arguments; a finished document reads back with what it was given, and its events given to a second writer read the same; also as frames and as streams back to back. `CEXI_TRACE=1` prints the calls when replaying |
 | `json` | flags byte, JSON text or an EXI stream | what converts reads back, and another round gives the same text |
-| `validate` | flags byte, XML text | `Document::validate` and `Validator` agree; a strict stream holds every document that is valid |
+| `validate` | flags byte, XML text | `Document::validate` and `Validator` agree; a strict stream holds every document that is valid. Comments and PIs are not kept: a strict stream refuses a typed value cut in two by one |
+| `profile` | flags byte, limits byte, XML text or an EXI stream | a stream within the EXI Profile's limits keeps the content, and a reader without the profile reads the same; `next` and `decode_all` agree on any stream |
 
 The first byte of the targets with flags chooses the options: the
 XML reader's reporting, the schema, the size of the pieces, the coding,

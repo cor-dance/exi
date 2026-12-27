@@ -4,7 +4,7 @@
 
 use std::sync::OnceLock;
 
-use exi::dom::Document;
+use exi::dom::{Document, XmlParseOptions};
 use exi::grammar::GrammarSet;
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::validate::{ValidationMode, Validator};
@@ -19,7 +19,12 @@ fuzz_target!(|data: &[u8]| {
     let set = SET.get_or_init(|| GrammarSet::from_xsd(SCHEMA).unwrap());
     let Some((&flags, xml)) = data.split_first() else { return };
     let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
-    let Ok(doc) = Document::parse_xml(&strings, xml) else { return };
+    // A comment or PI would cut a typed value in two, which a strict
+    // stream refuses.
+    let opts = XmlParseOptions::new().comments(false).pis(false);
+    let Ok(doc) = Document::parse_xml_opts(&strings, xml, &opts) else {
+        return;
+    };
     let g = set.attach(&strings).unwrap();
     let mode = match flags % 2 {
         0 => ValidationMode::Strict,

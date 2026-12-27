@@ -11,6 +11,8 @@
           <xs:element name="date" type="xs:date"/>
           <xs:element name="hex" type="xs:hexBinary"/>
           <xs:element name="price" type="Price"/>
+          <xs:element name="tight" type="Tight"/>
+          <xs:element name="words" type="Words"/>
           <xs:element name="base" type="Base"/>
           <xs:element name="mixed" type="Mixed"/>
           <xs:element ref="head"/>
@@ -33,6 +35,16 @@
   <xs:simpleType name="Color">
     <xs:restriction base="xs:string">
       <xs:enumeration value="red"/><xs:enumeration value="green"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Tight">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="4"/><xs:whiteSpace value="collapse"/>
+    </xs:restriction>
+  </xs:simpleType>
+  <xs:simpleType name="Words">
+    <xs:restriction base="xs:normalizedString">
+      <xs:enumeration value="big  dog"/><xs:enumeration value=" cat"/>
     </xs:restriction>
   </xs:simpleType>
   <xs:simpleType name="Colors">
