@@ -128,7 +128,8 @@ exi was smaller for 184 of them:
 Values, key order and repeated keys are kept. So is every digit of a number: 64-bit ids
 and long decimals do not turn into rounded floating point. Only the form of a number can
 change: `1.50` comes back as `1.5`. A number with an exponent and more than 19 digits is
-refused. Whitespace between values is not kept.
+refused, and so is one with more than 134 digits on either side of the point. Whitespace
+between values is not kept.
 
 In Rust, `exi::json::to_exi` and `from_exi` convert whole texts, and `JsonWriter` takes
 events. They need no `std`.

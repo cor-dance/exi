@@ -12,6 +12,8 @@ ABI. Versions follow [Semantic Versioning]; before
 
 - `Validator` checks an element without a declaration against the type
   its `xsi:type` names. It accepted any content.
+- `json` refuses a number with more than 134 digits on one side of the
+  point (`ErrorKind::Limit`). `json::from_exi` could not read the stream.
 
 ## 0.5.0 (2026-12-26)
 

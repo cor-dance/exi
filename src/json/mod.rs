@@ -22,7 +22,8 @@
 //! | `null` | `SE(j:null) EE` |
 //!
 //! Numbers keep every digit. Their form can change: `1.50` reads back
-//! as `1.5` and `1E5` as `100000`.
+//! as `1.5` and `1E5` as `100000`. One with over 134 digits on a side
+//! of the point is refused: readers do not take it by default.
 //!
 //! ```
 //! # #[cfg(feature = "bit-packed")] {

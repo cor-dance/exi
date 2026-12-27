@@ -50,6 +50,10 @@ pub(super) fn is_number(s: &str) -> bool {
     p.number().is_ok() && p.i == s.len()
 }
 
+/// The most digits of an Integer, or on one side of a Decimal's point,
+/// that a reader takes: 64 octets of 7 bits (`max_integer_octets`).
+const MAX_DIGITS: usize = 134;
+
 /// The type in `j:other` (§3.4) for a number with more digits than the
 /// 64-bit mantissa of an EXI Float holds. One with an exponent has
 /// none: Integer and Decimal write every digit.
@@ -126,12 +130,17 @@ impl<'a> Parser<'a> {
             }
             Some(b'-' | b'0'..=b'9') => {
                 let text = self.number()?;
-                match exact_type(text) {
-                    None => leaf(sink, "number", Value::Str(text)),
-                    Some(ty) => element(sink, "other", |sink| {
-                        leaf(sink, ty, Value::Str(text))
-                    }),
+                let Some(ty) = exact_type(text) else {
+                    return leaf(sink, "number", Value::Str(text));
+                };
+                let mut parts = text.trim_start_matches('-').split('.');
+                if parts.any(|digits| digits.len() > MAX_DIGITS) {
+                    return Err(Error::new(
+                        ErrorKind::Limit,
+                        "JSON number too long",
+                    ));
                 }
+                element(sink, "other", |sink| leaf(sink, ty, Value::Str(text)))
             }
             Some(_) => Err(err("expected JSON value")),
             None => Err(err("unexpected end of JSON")),

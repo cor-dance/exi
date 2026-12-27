@@ -522,6 +522,13 @@ fn numbers_are_exact() {
     ] {
         assert_eq!(round(number), written);
     }
+    // The most digits a reader takes by default.
+    let longest = "9".repeat(134);
+    for number in [longest.clone(), format!("1.{longest}")] {
+        assert_eq!(round(&number), number);
+        let e = to_exi_with(&format!("{number}9"), byte_opts(), Header::Bare { cookie: false });
+        assert_eq!(e.unwrap_err().kind(), ErrorKind::Limit);
+    }
     // Other encoders can leave zeros at the end of a mantissa.
     for (mantissa, exponent, written) in [
         (4160, 25, "4.16e28"),

@@ -3,7 +3,7 @@
 #![no_main]
 
 use exi::json::{SCHEMA_ID, from_exi, from_exi_with, to_exi_with};
-use exi::{Coding, Header, Options, SchemaId};
+use exi::{Coding, ErrorKind, Header, Options, SchemaId};
 use libfuzzer_sys::fuzz_target;
 
 fuzz_target!(|data: &[u8]| {
@@ -39,8 +39,12 @@ fuzz_target!(|data: &[u8]| {
             from_exi(input)
         };
         let Ok(text) = read else { return };
-        // A stream can hold other forms of a number, such as `5.0`.
-        round(&text).unwrap()
+        // A stream can hold other forms of a number, such as `5.0`, and
+        // a 135th digit.
+        match round(&text) {
+            Err(e) if e.kind() == ErrorKind::Limit => return,
+            text => text.unwrap(),
+        }
     };
     assert_eq!(round(&text).unwrap(), text, "content changed");
 });
