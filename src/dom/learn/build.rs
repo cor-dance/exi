@@ -177,7 +177,8 @@ impl Learner {
                     *mixed,
                 ),
             };
-            let parts = Parts { attrs, wild: None, content, mixed };
+            let parts =
+                Parts { attrs, wild: None, content, open: None, mixed };
             b.set_states(ty, assemble(&parts, base.string, MAX_STATES)?);
         }
         b.build()

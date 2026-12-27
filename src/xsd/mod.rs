@@ -97,14 +97,47 @@
 //! writes text in the form the facet gives it; other streams keep text
 //! as given.
 //!
+//! # XSD 1.1
+//!
+//! The 1.1 constructs that say what a document may hold are part of the
+//! grammars. They need no switch, and a schema without them gives the
+//! grammars of EXI 1.0.
+//!
+//! | XSD 1.1 | Grammars |
+//! |---|---|
+//! | `xs:openContent`, `xs:defaultOpenContent` | `SE(*)` or `SE(uri:*)` in each content state (`interleave`), or after the content (`suffix`) |
+//! | `xs:all` with wildcards, groups and any `maxOccurs`, and extended by another | Its one state |
+//! | `defaultAttributes` | Attribute states of each complex type |
+//! | `targetNamespace` on a local declaration | The name it gives |
+//! | Several names in `substitutionGroup` | A member of each group |
+//! | `xs:override` | The replaced components are left out |
+//! | `vc:minVersion` and the other `vc:` attributes | What is not for version 1.1 is left out |
+//! | `anyAtomicType`, `dateTimeStamp`, `dayTimeDuration`, `yearMonthDuration`, `error` | As their base types. They are in the set when the schema names them: EXI fixes the names other sets start with |
+//! | `notNamespace`, `notQName` | None: `SE(*)` or `AT(*)`, as for `##other` |
+//! | `xs:assert`, `xs:assertion`, `xs:alternative` | None: they need XPath. An element with alternatives has its declared type |
+//! | `explicitTimezone` | None: validation checks it |
+//!
+//! ```
+//! use exi::grammar::GrammarSet;
+//! let set = GrammarSet::from_xsd(br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+//!   <xs:element name="log"><xs:complexType>
+//!     <xs:openContent><xs:any namespace="urn:extra"/></xs:openContent>
+//!     <xs:sequence><xs:element name="at" type="xs:dateTimeStamp"/></xs:sequence>
+//!   </xs:complexType></xs:element>
+//! </xs:schema>"#)?;
+//! let stamp = set.simple_type_id("http://www.w3.org/2001/XMLSchema", "dateTimeStamp").unwrap();
+//! assert!(set.check_simple_value(stamp, "2026-12-27T10:00:00Z").is_ok());
+//! assert!(set.check_simple_value(stamp, "2026-12-27T10:00:00").is_err());
+//! # Ok::<(), exi::Error>(())
+//! ```
+//!
 //! # Limits
 //!
 //! Content models with large `maxOccurs` values are unrolled, so a
 //! schema can make large grammars. [`XsdCompiler::max_states`] caps the
 //! states of one content model (`ErrorKind::Limit`). Definitions may
 //! hold or derive from others up to 128 deep. Not supported
-//! (`ErrorKind::Unsupported`): `xs:redefine`, `xs:override` and other
-//! XSD 1.1 constructs.
+//! (`ErrorKind::Unsupported`): `xs:redefine`.
 //!
 //! [`GrammarBuilder`]: crate::grammar::informed::GrammarBuilder
 
@@ -128,7 +161,7 @@ use self::model::wildcard;
 use self::schema::{Index, Loader, normalize_path};
 use crate::grammar::GrammarSet;
 use crate::grammar::components::{
-    self, AttrUse, Builtins, Content, MAX_STATES, Particle, Parts, Prim,
+    self, AttrUse, Builtins, Content, MAX_STATES, Open, Particle, Parts, Prim,
     SInfo, Term, Wild, XS, assemble, plain_string, simple_states,
 };
 use crate::grammar::informed::{
@@ -281,7 +314,7 @@ impl<'a> XsdCompiler<'a> {
     ) -> Result<GrammarSet> {
         let mut loader = Loader::new(&self);
         for root in roots {
-            loader.load(&normalize_path(root), None)?;
+            loader.load(&normalize_path(root), None, &[])?;
         }
         let index = Index::new(&loader.docs)?;
         Compiler::new(&index, self.max_states).run(&loader.docs)

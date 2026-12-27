@@ -75,7 +75,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/lexical.rs` | Parsers for the lexical forms of typed values (public) |
 | `src/chars.rs` | XML character classes, names and escaping (public) |
 | `src/xml/` | XML 1.0 and 1.1 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
-| `src/xsd/` | XSD compiler (feature `xsd`) |
+| `src/xsd/` | XSD 1.0 and 1.1 compiler (feature `xsd`) |
 | `src/validate.rs` | Validation of events and trees against schema grammars, without encoding |
 | `src/json/` | W3C EXI for JSON (feature `json`): `grammar.rs` the schema's grammars, `parse.rs` JSON text to events, `writer.rs` events to JSON text |
 | `src/html/` | HTML pipeline and the XHTML5 profile (features `html`, `html5ever`, `xhtml5`) |
@@ -262,6 +262,8 @@ Findings so far (synthetic XMPP data):
   Add it, or record how the schema is maintained.
 - Fuzzing: the harness is in `fuzz/` (see `fuzz/README.md`). It is continuous
   debugging, not a condition for a release: restart the runs when the code changes.
+- XSD 1.1 assertions and type alternatives are not evaluated: they need XPath.
+- `xs:redefine` is not supported.
 - Validation does not check `pattern` facets or identity constraints. `.exig` files do
   not keep length and range facets, unions or substitution groups.
 - The W3C EXI test suite: `tests/w3c.rs` checks 3,172 interoperability encodings.

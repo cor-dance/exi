@@ -28,6 +28,13 @@ ABI. Versions follow [Semantic Versioning]; before
   Trees can take a prefix's binding away: `declare_ns` with a prefix and
   `""` was an error. `chars::is_char_1_1` and `chars::is_restricted_char`
   are its character classes.
+- XSD 1.1. The compiler takes open content, larger `xs:all` groups,
+  default attributes, `targetNamespace` on local declarations, several
+  substitution groups, `xs:override` (it was
+  `ErrorKind::Unsupported`), the `vc:` attributes and the five new
+  built-in types. Validation checks `explicitTimezone`. Assertions and
+  type alternatives need XPath: they are read and not checked. The
+  `exi::xsd` module has the table.
 
 ### Changed
 

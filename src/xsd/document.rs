@@ -23,9 +23,32 @@
 
 use super::*;
 
+/// The namespace of XSD 1.1's conditional inclusion.
+const VC: &str = "http://www.w3.org/2007/XMLSchema-versioning";
+
+fn is_facet(local: &str) -> bool {
+    matches!(
+        local,
+        "length"
+            | "minLength"
+            | "maxLength"
+            | "pattern"
+            | "enumeration"
+            | "whiteSpace"
+            | "minInclusive"
+            | "minExclusive"
+            | "maxInclusive"
+            | "maxExclusive"
+            | "totalDigits"
+            | "fractionDigits"
+            | "assertion"
+            | "explicitTimezone"
+    )
+}
+
 /// An element of a schema document, with the namespace bindings in
 /// scope.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(super) struct Node {
     uri: String,
     pub(super) local: String,
@@ -33,7 +56,7 @@ pub(super) struct Node {
     attrs: Vec<(String, String)>,
     /// Prefixes and URIs.
     ns: Rc<Vec<(String, String)>>,
-    children: Vec<Node>,
+    pub(super) children: Vec<Node>,
 }
 
 impl Node {
@@ -51,6 +74,38 @@ impl Node {
         v.is_some_and(|(b, _)| b)
     }
 
+    /// Whether the `vc:` attributes keep this element in the schema
+    /// (XSD 1.1 Part 1, 4.2.2).
+    fn included(&self) -> Result<bool> {
+        let version = |name| self.attr(name)?.trim().parse::<f64>().ok();
+        // Whether XSD 1.1 has every type or facet of a list.
+        let has = |name, known: fn(&str) -> bool| {
+            let Some(list) = self.attr(name) else { return Ok(None) };
+            let mut all = true;
+            for name in list.split_ascii_whitespace() {
+                let (uri, local) = self.resolve_qname(name)?;
+                all &= uri == XS && known(&local);
+            }
+            Ok::<_, Error>(Some(all))
+        };
+        Ok(version("vc:minVersion").is_none_or(|v| v <= 1.1)
+            && version("vc:maxVersion").is_none_or(|v| v > 1.1)
+            && has("vc:typeAvailable", components::is_builtin)? != Some(false)
+            && has("vc:typeUnavailable", components::is_builtin)?
+                != Some(true)
+            && has("vc:facetAvailable", is_facet)? != Some(false)
+            && has("vc:facetUnavailable", is_facet)? != Some(true))
+    }
+
+    /// Whether both declare one component: what `xs:override`
+    /// replaces.
+    pub(super) fn same_component(&self, other: &Node) -> bool {
+        let name = self.attr("name");
+        name.is_some()
+            && name == other.attr("name")
+            && (&self.uri, &self.local) == (&other.uri, &other.local)
+    }
+
     /// The XSD children, without annotations.
     pub(super) fn xs(&self) -> impl Iterator<Item = &Node> {
         self.children.iter().filter(|c| c.uri == XS && c.local != "annotation")
@@ -62,8 +117,14 @@ impl Node {
         self.resolve_qname(v).map(Some)
     }
 
+    /// The QNames of an attribute that lists them.
+    pub(super) fn qnames(&self, name: &str) -> Result<Vec<Name>> {
+        let list = self.attr(name).unwrap_or("").split_ascii_whitespace();
+        list.map(|v| self.resolve_qname(v)).collect()
+    }
+
     /// Resolves a lexical QName string with the bindings in scope.
-    pub(super) fn resolve_qname(&self, v: &str) -> Result<Name> {
+    fn resolve_qname(&self, v: &str) -> Result<Name> {
         let v = v.trim();
         let (p, l) = v.split_once(':').unwrap_or(("", v));
         let uri = match self.ns.iter().rev().find(|(q, _)| q == p) {
@@ -140,13 +201,28 @@ pub(super) fn parse(bytes: &[u8], limits: &Limits) -> Result<Node> {
                     ));
                 }
             }
+            Event::Attribute(n, v) if n.uri() == VC => {
+                if let Some(top) = stack.last_mut() {
+                    top.attrs.push((
+                        format!("vc:{}", n.local_name()),
+                        v.as_str().unwrap_or("").into(),
+                    ));
+                }
+            }
             Event::EndElement(_) => {
-                let done = stack
+                let mut done = stack
                     .pop()
                     .ok_or_else(|| schema_err("unbalanced document"))?;
+                let included = done.included()?;
                 match stack.last_mut() {
-                    Some(p) => p.children.push(done),
-                    None => root = Some(done),
+                    Some(p) if included => p.children.push(done),
+                    Some(_) => {}
+                    None => {
+                        if !included {
+                            done.children.clear();
+                        }
+                        root = Some(done);
+                    }
                 }
             }
             _ => {}

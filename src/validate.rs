@@ -39,9 +39,11 @@
 //! them:
 //!
 //! - `pattern` facets, `unique`, `key` and `keyref`;
+//! - the XPath of XSD 1.1: `assert`, `assertion`, and `alternative`,
+//!   whose element has its declared type;
 //! - that each element of an `xs:all` group occurs, and at most once;
 //! - the bounds of dates, times and durations;
-//! - the namespace of what `##other` matches;
+//! - what `##other`, `notNamespace` and `notQName` exclude;
 //! - the prefixes of enumerated `xs:QName` and `xs:NOTATION` values.
 //!
 //! The bounds of `xs:decimal` are compared as `f64`.
@@ -148,6 +150,8 @@ fn valid_form(text: &str, local: &str) -> Option<bool> {
         "duration" | "dayTimeDuration" | "yearMonthDuration" => {
             valid_duration(text, local)
         }
+        // XSD 1.1: the type without values.
+        "error" => false,
         "Name" => chars::is_name(text),
         "NCName" | "ID" | "IDREF" | "ENTITY" => chars::is_ncname(text),
         "NMTOKEN" => !text.is_empty() && text.chars().all(chars::is_name_char),
@@ -320,6 +324,9 @@ fn check_nested(
             return Ok(value);
         }
         OwnedValue::DateTime(d) => {
+            if meta.timezone.is_some_and(|z| z != d.tz_minutes.is_some()) {
+                return Err(invalid("the time zone is missing or prohibited"));
+            }
             if d.day > 0
                 && d.month > 0
                 && d.day > crate::canonical::days_in(d.year, d.month)

@@ -32,7 +32,7 @@ use super::*;
 
 /// Parts with this content and nothing else.
 fn bare(content: Content) -> Parts {
-    Parts { attrs: Vec::new(), wild: None, content, mixed: false }
+    Parts { attrs: Vec::new(), wild: None, content, open: None, mixed: false }
 }
 
 /// The extension or restriction in a content element: whether it
@@ -57,6 +57,7 @@ impl<'s> Compiler<'s> {
         // XMLSchema.xsd declares types of its own in the XSD namespace
         // (`xs:openAttrs`); the built-in types come first.
         if name.0 == XS {
+            self.base.add_1_1(&mut self.b, &name.1);
             if let Some(t) = self.base.types.get(name.1.as_str()) {
                 return Ok(*t);
             }
@@ -123,6 +124,17 @@ impl<'s> Compiler<'s> {
     }
 
     fn build_parts(&mut self, decl: Decl<'s>) -> Result<Parts> {
+        let mut p = self.own_parts(decl)?;
+        let apply = decl.attr("defaultAttributesApply");
+        if apply.and_then(crate::lexical::parse_bool).is_none_or(|(b, _)| b) {
+            if let Some(name) = decl.schema().qname("defaultAttributes")? {
+                self.attribute_group(&name, &mut p)?;
+            }
+        }
+        Ok(p)
+    }
+
+    fn own_parts(&mut self, decl: Decl<'s>) -> Result<Parts> {
         let mixed = decl.flag("mixed");
         if let Some(c) = decl.child(&["simpleContent"]) {
             return self.simple_content(c);
@@ -132,6 +144,7 @@ impl<'s> Compiler<'s> {
         }
         let own = self.model(decl)?.map_or(Content::Empty, Content::Model);
         let mut p = Parts { mixed, ..bare(own) };
+        open_content(decl, &mut p);
         self.attributes(decl, &mut p, true)?;
         Ok(p)
     }
@@ -168,6 +181,7 @@ impl<'s> Compiler<'s> {
                         | "attribute"
                         | "attributeGroup"
                         | "anyAttribute"
+                        | "assert"
                 )
             };
             if inner.is_none() || x.xs().any(facet) {
@@ -201,6 +215,16 @@ impl<'s> Compiler<'s> {
         // An extension that adds no content keeps its base's.
         p.mixed = mixed || (ext && own.is_none() && p.mixed);
         p.content = match (p.content, own) {
+            // XSD 1.1: one xs:all of both.
+            (
+                Content::Model(Particle {
+                    term: Term::All(mut items), ..
+                }),
+                Some(Particle { term: Term::All(own), min, max }),
+            ) if ext => {
+                items.extend(own);
+                Content::Model(Particle { term: Term::All(items), min, max })
+            }
             (Content::Model(b), Some(own)) if ext => {
                 // One sequence, however long the chain of extensions.
                 let term = match b {
@@ -221,7 +245,9 @@ impl<'s> Compiler<'s> {
         };
         if !ext {
             p.wild = None;
+            p.open = None;
         }
+        open_content(x, &mut p);
         self.attributes(x, &mut p, ext)?;
         Ok(p)
     }
@@ -249,16 +275,7 @@ impl<'s> Compiler<'s> {
                     let name = c.qname("ref")?.ok_or_else(|| {
                         schema_err("xs:attributeGroup without ref")
                     })?;
-                    let g = self.index.get(
-                        Kind::AttributeGroup,
-                        &name,
-                        "a reference to an undeclared attribute group",
-                    )?;
-                    self.guard(
-                        g,
-                        "cyclic attributeGroup definition",
-                        |this| this.attributes(g, p, true),
-                    )?;
+                    self.attribute_group(&name, p)?;
                 }
                 "anyAttribute" => {
                     let own = wildcard(c);
@@ -271,6 +288,17 @@ impl<'s> Compiler<'s> {
             }
         }
         Ok(())
+    }
+
+    fn attribute_group(&mut self, name: &Name, p: &mut Parts) -> Result<()> {
+        let g = self.index.get(
+            Kind::AttributeGroup,
+            name,
+            "a reference to an undeclared attribute group",
+        )?;
+        self.guard(g, "cyclic attributeGroup definition", |this| {
+            this.attributes(g, p, true)
+        })
     }
 
     /// The name and type of an attribute declaration or reference.
@@ -299,6 +327,36 @@ impl<'s> Compiler<'s> {
         let ty = self.simple_ref(decl, "type")?.unwrap_or(self.base.string);
         Ok((name, ty))
     }
+}
+
+/// Adds the open content of `decl`, or the schema's default, to what
+/// `p` has from its base (XSD 1.1 Part 1, 3.4.2.3.3).
+fn open_content(decl: Decl<'_>, p: &mut Parts) {
+    let empty = !p.mixed
+        && p.open.is_none()
+        && match &p.content {
+            Content::Model(m) => {
+                m.max == Some(0)
+                    || matches!(&m.term, Term::Seq(items) | Term::Choice(items)
+                        | Term::All(items) if items.is_empty())
+            }
+            _ => true,
+        };
+    let own = decl.child(&["openContent"]).or_else(|| {
+        let default = decl.schema().child(&["defaultOpenContent"])?;
+        (!empty || default.flag("appliesToEmpty")).then_some(default)
+    });
+    // `mode="none"` has no wildcard, and keeps the base's.
+    let Some((own, any)) = own.and_then(|o| Some((o, o.child(&["any"])?)))
+    else {
+        return;
+    };
+    let wild = match p.open.take() {
+        Some(base) => union_wild(base.wild, wildcard(any)),
+        None => wildcard(any),
+    };
+    let interleave = own.attr("mode") != Some("suffix");
+    p.open = Some(Open { wild, interleave });
 }
 
 fn union_wild(a: Wild, b: Wild) -> Wild {

@@ -82,11 +82,13 @@ impl<'c, 'a> Loader<'c, 'a> {
     }
 
     /// Reads a document and what it includes and imports. `tns` is the
-    /// includer's target namespace.
+    /// includer's target namespace. `over` replaces components of the
+    /// document and of those it includes (XSD 1.1 Part 1, F.2).
     pub(super) fn load(
         &mut self,
         location: &str,
         tns: Option<&str>,
+        over: &[Node],
     ) -> Result<()> {
         if self
             .docs
@@ -95,7 +97,7 @@ impl<'c, 'a> Loader<'c, 'a> {
         {
             return Ok(());
         }
-        let root = self.read(location)?;
+        let mut root = self.read(location)?;
         if !root.is("schema") {
             return Err(schema_err("a document whose root is not xs:schema"));
         }
@@ -107,7 +109,13 @@ impl<'c, 'a> Loader<'c, 'a> {
         }
         let tns =
             if own.is_empty() { tns.unwrap_or("") } else { own }.to_string();
+        for c in &mut root.children {
+            if let Some(new) = over.iter().find(|n| n.same_component(c)) {
+                *c = new.clone();
+            }
+        }
         let mut includes = Vec::new();
+        let mut overrides = Vec::new();
         for c in root.xs() {
             let loc = c.attr("schemaLocation");
             match c.local.as_str() {
@@ -119,10 +127,18 @@ impl<'c, 'a> Loader<'c, 'a> {
                     loc.map(|l| resolve(location, l)).unwrap_or_default(),
                     Some(c.attr("namespace").unwrap_or("").to_string()),
                 )),
-                "redefine" | "override" => {
+                "override" => {
+                    // The first match counts, so `over` wins.
+                    let all = over.iter().chain(&c.children);
+                    overrides.push((
+                        resolve(location, loc.unwrap_or("")),
+                        all.cloned().collect::<Vec<_>>(),
+                    ));
+                }
+                "redefine" => {
                     return Err(Error::new(
                         ErrorKind::Unsupported,
-                        "xs:redefine and xs:override",
+                        "xs:redefine",
                     ));
                 }
                 _ => {}
@@ -135,9 +151,12 @@ impl<'c, 'a> Loader<'c, 'a> {
         });
         for (loc, import) in includes {
             match import {
-                None => self.load(&loc, Some(&tns))?,
+                None => self.load(&loc, Some(&tns), over)?,
                 Some(ns) => self.import(&loc, &ns)?,
             }
+        }
+        for (loc, over) in overrides {
+            self.load(&loc, Some(&tns), &over)?;
         }
         Ok(())
     }
@@ -160,7 +179,7 @@ impl<'c, 'a> Loader<'c, 'a> {
 
     fn import(&mut self, location: &str, ns: &str) -> Result<()> {
         if self.src.docs.iter().any(|(l, _)| l == location) {
-            return self.load(location, None);
+            return self.load(location, None, &[]);
         }
         if self.docs.iter().any(|d| d.tns == ns) {
             return Ok(());
@@ -180,7 +199,7 @@ impl<'c, 'a> Loader<'c, 'a> {
             if self.cache.get(l).is_some_and(|root| {
                 root.attr("targetNamespace").unwrap_or("") == ns
             }) {
-                return self.load(l, None);
+                return self.load(l, None, &[]);
             }
         }
         // An import nothing refers to is harmless: unresolved
@@ -233,8 +252,14 @@ impl<'s> Decl<'s> {
         self.xs().find(|c| locals.contains(&c.local.as_str()))
     }
 
-    /// The name of a local declaration: in the target namespace when
-    /// its `form`, or the schema's `default` for it, is qualified.
+    /// The `xs:schema` the node is in.
+    pub(super) fn schema(&self) -> Decl<'s> {
+        Decl { doc: self.doc, node: &self.doc.root }
+    }
+
+    /// The name of a local declaration: in its own `targetNamespace`
+    /// (XSD 1.1), or in the schema's when its `form`, or the schema's
+    /// `default` for it, is qualified.
     pub(super) fn local_name(
         &self,
         default: &str,
@@ -242,7 +267,11 @@ impl<'s> Decl<'s> {
     ) -> Result<OwnedName> {
         let local = self.attr("name").ok_or_else(|| schema_err(unnamed))?;
         let form = self.attr("form").or(self.doc.root.attr(default));
-        let uri = if form == Some("qualified") { self.tns() } else { "" };
+        let uri = match self.attr("targetNamespace") {
+            Some(own) => own,
+            None if form == Some("qualified") => self.tns(),
+            None => "",
+        };
         Ok(OwnedName::new(uri, local))
     }
 }

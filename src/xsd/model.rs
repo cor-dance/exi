@@ -128,8 +128,7 @@ impl<'s> Compiler<'s> {
         while let Some(head) = names.get(i).cloned() {
             for ((kind, name), member) in &self.index.0 {
                 if *kind == Kind::Element
-                    && member.qname("substitutionGroup")?.as_ref()
-                        == Some(&head)
+                    && member.qnames("substitutionGroup")?.contains(&head)
                     && !names.contains(name)
                 {
                     names.push(name.clone());
@@ -165,8 +164,8 @@ impl<'s> Compiler<'s> {
         Ok(e)
     }
 
-    /// An element's type: its type attribute, an inline type, its
-    /// substitution group head's type, or anyType.
+    /// An element's type: its type attribute, an inline type, the type
+    /// of its first substitution group head, or anyType.
     fn element_type(&mut self, decl: Decl<'s>) -> Result<TypeId> {
         if let Some(name) = decl.qname("type")? {
             return self.named_type(&name);
@@ -174,12 +173,13 @@ impl<'s> Compiler<'s> {
         if let Some(inline) = decl.child(&["complexType", "simpleType"]) {
             return Ok(self.type_of(inline, None));
         }
-        let Some(head) = decl.qname("substitutionGroup")? else {
+        let heads = decl.qnames("substitutionGroup")?;
+        let Some(head) = heads.first() else {
             return Ok(self.base.any_type);
         };
         let head = self.index.get(
             Kind::Element,
-            &head,
+            head,
             "a substitution group head that is not declared",
         )?;
         self.guard(decl, "cyclic substitutionGroup definition", |this| {

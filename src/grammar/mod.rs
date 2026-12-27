@@ -554,20 +554,25 @@ impl GrammarSet {
         if (elem_uri, elem_local) == (head_uri, head_local) {
             return true;
         }
-        let Some(((s, mut cur), (_, head))) = self
+        let Some(((s, elem), (_, head))) = self
             .global(elem_uri, elem_local)
             .zip(self.global(head_uri, head_local))
         else {
             return false;
         };
-        for _ in 0..=s.substitutions.len() {
+        // XSD 1.1 lets an element have several heads.
+        let mut found = alloc::vec![elem];
+        let mut i = 0;
+        while let Some(&cur) = found.get(i) {
             if cur == head {
                 return true;
             }
-            match s.substitutions.iter().find(|&&(m, _)| m == cur) {
-                Some(&(_, next)) => cur = next,
-                None => return false,
+            for &(m, next) in &s.substitutions {
+                if m == cur && !found.contains(&next) {
+                    found.push(next);
+                }
             }
+            i += 1;
         }
         false
     }

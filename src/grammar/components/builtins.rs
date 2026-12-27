@@ -11,6 +11,8 @@
 //! The built-in simple types and their representations.
 
 use super::*;
+#[cfg(feature = "xsd")]
+use crate::grammar::informed::SimpleMeta;
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Prim {
@@ -102,6 +104,27 @@ pub(crate) const BUILTINS: &[Builtin] = &[
     integer("unsignedByte", "unsignedShort", Some(0), Some(u8::MAX as i128)),
     integer("positiveInteger", "nonNegativeInteger", Some(1), None),
 ];
+
+/// The built-in types XSD 1.1 adds. EXI 1.0 lists the names of the
+/// others as initial entries of its string tables (Appendix D.3), so a
+/// set has one of these only when its schema uses it.
+#[cfg(feature = "xsd")]
+#[rustfmt::skip] // one type on each line
+const BUILTINS_1_1: &[Builtin] = &[
+    plain("anyAtomicType", "anySimpleType", Prim::String),
+    plain("dateTimeStamp", "dateTime", Prim::DateTime(DateTimeKind::DateTime)),
+    plain("dayTimeDuration", "duration", Prim::String),
+    plain("yearMonthDuration", "duration", Prim::String),
+    // The union of no types, which has no values.
+    plain("error", "anySimpleType", Prim::String),
+];
+
+/// Whether XSD 1.1 has a built-in type of this name.
+#[cfg(feature = "xsd")]
+pub(crate) fn is_builtin(local: &str) -> bool {
+    let mut names = BUILTINS.iter().chain(BUILTINS_1_1).map(|x| x.0);
+    local == "anyType" || names.any(|name| name == local)
+}
 
 /// What a simple type is, beyond its representation: what derived types
 /// need.
@@ -231,6 +254,37 @@ impl Builtins {
         out
     }
 
+    /// Adds the XSD 1.1 built-in type `local`, unless it is there or
+    /// is none.
+    #[cfg(feature = "xsd")]
+    pub(crate) fn add_1_1(&mut self, b: &mut GrammarBuilder, local: &str) {
+        let Some(new) = BUILTINS_1_1.iter().find(|x| x.0 == local) else {
+            return;
+        };
+        let &(name, base, ..) = new;
+        if self.types.contains_key(name) {
+            return;
+        }
+        let st = self.add(b, new);
+        let meta = SimpleMeta {
+            base: Some(self.simple[base]),
+            timezone: (name == "dateTimeStamp").then_some(true),
+            ..SimpleMeta::default()
+        };
+        b.set_simple_meta(st, meta);
+        let t = b.reserve_type(Some(OwnedName::new(XS, name)));
+        b.set_states(t, simple_states(st));
+        b.derives(t, self.types[base]);
+        self.types.insert(name, t);
+        if name == "anyAtomicType" {
+            for (name, base, prim, ..) in BUILTINS {
+                if *base == "anySimpleType" && *prim != Prim::None {
+                    b.derives(self.types[name], t);
+                }
+            }
+        }
+    }
+
     /// The simple type of a built-in, made with its list item first.
     fn simple_type(
         &mut self,
@@ -240,15 +294,24 @@ impl Builtins {
         if let Some(&t) = self.simple.get(local) {
             return t;
         }
-        let &(name, _, prim, min, max, list) =
-            BUILTINS.iter().find(|x| x.0 == local).expect("a built-in");
+        let new = BUILTINS.iter().find(|x| x.0 == local);
+        self.add(b, new.expect("a built-in"))
+    }
+
+    fn add(
+        &mut self,
+        b: &mut GrammarBuilder,
+        &(name, _, prim, min, max, list): &Builtin,
+    ) -> SimpleTypeId {
         let mut info = SInfo { prim, min, max, ..plain_string() };
         info.rep = match list {
             Some(item) => Representation::List(self.simple_type(b, item)),
             None => rep_for(&info),
         };
         info.white_space = match name {
-            "anySimpleType" | "string" => WhiteSpace::Preserve,
+            "anySimpleType" | "anyAtomicType" | "string" => {
+                WhiteSpace::Preserve
+            }
             "normalizedString" => WhiteSpace::Replace,
             _ => WhiteSpace::Collapse,
         };

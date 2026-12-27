@@ -273,15 +273,13 @@ fn documents_and_namespaces() {
         .unwrap();
     assert!(set.name_id("urn:b", "T").is_some());
 
-    for construct in ["redefine", "override"] {
-        let m = schema("", &format!(r#"<xs:{construct} schemaLocation="c.xsd"/>"#));
-        let e = XsdCompiler::new()
-            .document("m.xsd", &m)
-            .document("c.xsd", &chameleon)
-            .compile("m.xsd")
-            .unwrap_err();
-        assert_eq!(e.kind(), ErrorKind::Unsupported, "{construct}: {e}");
-    }
+    let m = schema("", r#"<xs:redefine schemaLocation="c.xsd"/>"#);
+    let e = XsdCompiler::new()
+        .document("m.xsd", &m)
+        .document("c.xsd", &chameleon)
+        .compile("m.xsd")
+        .unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unsupported, "{e}");
 }
 
 /// Derivation by extension and restriction, of simple and complex content.
@@ -1199,21 +1197,6 @@ fn circular_includes_load_each_document_once() {
         set.name_id("urn:c", "a").is_some()
             && set.name_id("urn:c", "b").is_some()
     );
-}
-
-#[test]
-fn unsupported_constructs() {
-    for body in [
-        r#"<xs:redefine schemaLocation="o.xsd"/>"#,
-        r#"<xs:override schemaLocation="o.xsd"/>"#,
-    ] {
-        let other = schema("", "");
-        let r = XsdCompiler::new()
-            .document("main.xsd", &schema("", body))
-            .document("o.xsd", &other)
-            .compile("main.xsd");
-        assert_eq!(kind(r), ErrorKind::Unsupported, "{body}");
-    }
 }
 
 #[test]

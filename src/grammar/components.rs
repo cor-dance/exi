@@ -34,7 +34,7 @@ use crate::{Error, ErrorKind, OwnedName, Result};
 
 pub(crate) use builtins::{Builtins, Prim, add_simple, rep_for};
 #[cfg(feature = "xsd")]
-pub(crate) use builtins::{SInfo, plain_string};
+pub(crate) use builtins::{SInfo, is_builtin, plain_string};
 use content::content_states;
 use glushkov::{Glushkov, TermKey, WORK_PER_STATE, too_many_states};
 
@@ -87,12 +87,23 @@ pub(crate) enum Content {
     Model(Particle),
 }
 
+/// The open content of a type (XSD 1.1): a wildcard for elements its
+/// content model does not name.
+#[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+#[derive(Clone, Debug)]
+pub(crate) struct Open {
+    pub(crate) wild: Wild,
+    /// Anywhere in the content, or only after it.
+    pub(crate) interleave: bool,
+}
+
 /// A type's parts, before states are made.
 #[derive(Clone, Debug)]
 pub(crate) struct Parts {
     pub(crate) attrs: Vec<AttrUse>,
     pub(crate) wild: Option<Wild>,
     pub(crate) content: Content,
+    pub(crate) open: Option<Open>,
     pub(crate) mixed: bool,
 }
 
@@ -114,6 +125,27 @@ pub(crate) fn ur_states(s: SimpleTypeId) -> Vec<Vec<Prod>> {
     ]
 }
 
+/// The model of content with open content. Elements between those of a
+/// sequence or choice are left to `content_states`.
+fn open_model(content: &Content, open: &Open) -> Option<Content> {
+    let once = |term| Particle { term, min: 1, max: Some(1) };
+    let any =
+        Particle { term: Term::Any(open.wild.clone()), min: 0, max: None };
+    let model = match content {
+        Content::Simple(_) => return None,
+        Content::Empty => once(Term::Seq(Vec::new())),
+        Content::Model(m) => m.clone(),
+    };
+    Some(Content::Model(match model {
+        Particle { term: Term::All(mut items), min, max } => {
+            items.push(any);
+            Particle { term: Term::All(items), min, max }
+        }
+        m if open.interleave => m,
+        m => once(Term::Seq(alloc::vec![m, any])),
+    }))
+}
+
 /// The states of a complex type: attribute states, then content
 /// states.
 pub(crate) fn assemble(
@@ -121,14 +153,19 @@ pub(crate) fn assemble(
     string: SimpleTypeId,
     max_states: usize,
 ) -> Result<Vec<Vec<Prod>>> {
-    let content = match &p.content {
+    let opened = p.open.as_ref();
+    let opened = opened.and_then(|open| open_model(&p.content, open));
+    let between = p.open.as_ref().filter(|o| o.interleave).map(|o| &o.wild);
+    let content = match opened.as_ref().unwrap_or(&p.content) {
         Content::Empty if p.mixed => alloc::vec![alloc::vec![
             Prod::EE,
             Prod::Ch { ty: string, next: 0 }
         ]],
         Content::Empty => alloc::vec![alloc::vec![Prod::EE]],
         Content::Simple(st) => simple_states(*st),
-        Content::Model(m) => content_states(m, p.mixed, string, max_states)?,
+        Content::Model(m) => {
+            content_states(m, between, p.mixed, string, max_states)?
+        }
     };
     let mut attrs = p.attrs.clone();
     attrs.sort_by(|a, b| local_first(&a.name).cmp(&local_first(&b.name)));

@@ -29,6 +29,16 @@ pub(super) enum OrderKey {
 }
 
 impl TermKey {
+    /// The terminals of a wildcard.
+    pub(super) fn of(wild: &Wild) -> Vec<TermKey> {
+        match wild {
+            Wild::Any => alloc::vec![TermKey::Any],
+            Wild::List(us) => {
+                us.iter().map(|u| TermKey::Uri(u.clone())).collect()
+            }
+        }
+    }
+
     fn order_key(&self) -> OrderKey {
         match self {
             TermKey::Elem(_, n) => {
@@ -183,12 +193,7 @@ impl Glushkov {
                     .collect();
                 Ok(self.position(keys))
             }
-            Term::Any(Wild::Any) => {
-                Ok(self.position(alloc::vec![TermKey::Any]))
-            }
-            Term::Any(Wild::List(us)) => Ok(self.position(
-                us.iter().map(|u| TermKey::Uri(u.clone())).collect(),
-            )),
+            Term::Any(wild) => Ok(self.position(TermKey::of(wild))),
             Term::Seq(items) => {
                 let mut out = Self::empty();
                 for it in items {
@@ -211,11 +216,16 @@ impl Glushkov {
         }
     }
 
+    /// Numbers a terminal, unless it has a number.
+    pub(super) fn name(&mut self, k: &TermKey) {
+        let next = self.seen.len();
+        self.seen.entry(k.order_key()).or_insert(next);
+    }
+
     pub(super) fn position(&mut self, keys: Vec<TermKey>) -> Frag {
         let p = self.keys.len();
         for k in &keys {
-            let next = self.seen.len();
-            self.seen.entry(k.order_key()).or_insert(next);
+            self.name(k);
         }
         self.keys.push(keys);
         self.follow.push(BTreeSet::new());

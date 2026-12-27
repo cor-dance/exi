@@ -13,7 +13,7 @@ be sent as EXI and turned back into XML with the same elements, attributes and t
   compression (DEFLATE), with or without schemas, strict or not.
 - Canonical EXI, fragments, self-contained elements, and string tables shared across
   sessions.
-- Compiles XML Schema (XSD) into EXI grammars, and learns schemas from example
+- Compiles XML Schema (XSD) 1.0 and 1.1 into EXI grammars, and learns schemas from example
   documents.
 - Saves compiled grammars as `.exig` files, so a device can load grammars without an XSD
   compiler.

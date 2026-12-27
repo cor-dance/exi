@@ -98,6 +98,8 @@ pub(crate) struct SimpleMeta {
     pub min_exclusive: Option<f64>,
     pub max_exclusive: Option<f64>,
     pub enumerations: Vec<Box<str>>,
+    /// Whether a time zone is required (`true`) or prohibited.
+    pub timezone: Option<bool>,
 }
 
 #[derive(Clone, Debug)]

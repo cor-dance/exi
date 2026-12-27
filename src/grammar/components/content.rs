@@ -14,9 +14,11 @@
 use super::*;
 
 /// The content states of a particle: a deterministic automaton over
-/// its positions.
+/// its positions. `between` is the wildcard of interleaved open
+/// content: an element it matches leaves the state as it is.
 pub(super) fn content_states(
     m: &Particle,
+    between: Option<&Wild>,
     mixed: bool,
     string: SimpleTypeId,
     max_states: usize,
@@ -43,6 +45,10 @@ pub(super) fn content_states(
         ..Glushkov::default()
     };
     let f = g.particle(m)?;
+    let between = between.map(TermKey::of).unwrap_or_default();
+    for k in &between {
+        g.name(k);
+    }
     // Each position's group keys: rank, then the terminal.
     let ranks: Vec<Vec<(u8, usize)>> = g
         .keys
@@ -86,6 +92,28 @@ pub(super) fn content_states(
                 });
                 e.at = e.at.min(at);
                 e.target.push(q);
+            }
+        }
+        for (j, k) in between.iter().enumerate() {
+            let at = (k.rank(), usize::MAX, j);
+            groups
+                .entry((at.0, g.order(k)))
+                .or_insert_with(|| Group {
+                    at,
+                    key: k.clone(),
+                    target: Vec::new(),
+                })
+                .target
+                .extend(&set);
+        }
+        // SE(uri:*) comes before SE(*), so it leads where both do.
+        if !between.is_empty() {
+            let any: Vec<usize> = groups
+                .range((2, 0)..)
+                .flat_map(|(_, any)| any.target.iter().copied())
+                .collect();
+            for (_, uri) in groups.range_mut((1, 0)..(2, 0)) {
+                uri.target.extend(&any);
             }
         }
         let mut groups: Vec<Group> = groups.into_values().collect();

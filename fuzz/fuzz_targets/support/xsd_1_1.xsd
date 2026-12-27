@@ -1,0 +1,12 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:vc="http://www.w3.org/2007/XMLSchema-versioning" defaultAttributes="d">
+<xs:defaultOpenContent mode="suffix" appliesToEmpty="true"><xs:any namespace="urn:a ##local"/></xs:defaultOpenContent>
+<xs:attributeGroup name="d"><xs:attribute name="t" targetNamespace="urn:o"/><xs:anyAttribute notNamespace="urn:n"/></xs:attributeGroup>
+<xs:complexType name="B"><xs:openContent><xs:any/></xs:openContent><xs:sequence><xs:any namespace="##local"/><xs:element name="a" maxOccurs="2"/></xs:sequence></xs:complexType>
+<xs:complexType name="D"><xs:complexContent><xs:extension base="B"><xs:openContent mode="none"/><xs:choice minOccurs="0"><xs:element name="b"/></xs:choice></xs:extension></xs:complexContent></xs:complexType>
+<xs:complexType name="A" defaultAttributesApply="false"><xs:all><xs:element name="a" maxOccurs="3"/><xs:any notQName="a"/></xs:all></xs:complexType>
+<xs:complexType name="E"><xs:complexContent><xs:extension base="A"><xs:all><xs:element ref="h"/></xs:all></xs:extension></xs:complexContent></xs:complexType>
+<xs:simpleType name="S"><xs:restriction base="xs:dateTimeStamp"><xs:explicitTimezone value="required"/></xs:restriction></xs:simpleType>
+<xs:element name="h" type="xs:anyAtomicType"/><xs:element name="i" type="xs:dayTimeDuration"/>
+<xs:element name="m" substitutionGroup="h i" vc:minVersion="1.1" vc:typeAvailable="xs:error"/>
+<xs:element name="r" type="D"/>
+</xs:schema>

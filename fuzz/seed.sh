@@ -41,6 +41,7 @@ add profile '020\0\0377' $exi
 add csax '100\0\0230\0377\0007' $complex
 add exig "" fixtures/input/*.exig schemas/*.exig
 add xsd "" $(find fixtures/input -name '*.xsd') $(find fixtures/w3c/data -name '*.xsd' 2>/dev/null | head -400)
+add xsd "" fuzz/fuzz_targets/support/xsd_1_1.xsd
 add json 0 fixtures/input/json/*.json
 add json 005 fixtures/exificient/json/*.exi
 add validate 0 fuzz/fuzz_targets/support/validate.xml

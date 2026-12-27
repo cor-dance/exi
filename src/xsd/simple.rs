@@ -53,6 +53,7 @@ impl<'s> Compiler<'s> {
         name: &Name,
     ) -> Result<SimpleTypeId> {
         if name.0 == XS {
+            self.base.add_1_1(&mut self.b, &name.1);
             if let Some(t) = self.base.simple.get(name.1.as_str()) {
                 return Ok(*t);
             }
@@ -126,11 +127,8 @@ impl<'s> Compiler<'s> {
         }
         if let Some(u) = decl.child(&["union"]) {
             let mut members = Vec::new();
-            if let Some(list) = u.attr("memberTypes") {
-                for tok in list.split_ascii_whitespace() {
-                    let qname = u.resolve_qname(tok)?;
-                    members.push(self.simple_named(&qname)?);
-                }
+            for qname in u.qnames("memberTypes")? {
+                members.push(self.simple_named(&qname)?);
             }
             for child in u.xs().filter(|c| c.local == "simpleType") {
                 members.push(self.simple_type(child, None)?);
@@ -194,6 +192,11 @@ impl<'s> Compiler<'s> {
         let values = self.enumeration(base, r);
         if !values.is_empty() {
             meta.enumerations = values;
+        }
+        match facet::<String>(r, "explicitTimezone").as_deref() {
+            Some("required") => meta.timezone = Some(true),
+            Some("prohibited") => meta.timezone = Some(false),
+            _ => {}
         }
         meta
     }
