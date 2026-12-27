@@ -118,8 +118,8 @@
 //! | Empty element (byte, pre-compress, selfContained, the preserve flags, compression, fragment, strict) | EE | 0 |
 //! | UInt0 (valueMaxLength, valuePartitionCapacity, blockSize) | CH → UInt1 | 0 |
 //! | UInt1 | EE | 0 |
-//! | Sid0 (schemaId) | AT(xsi:nil) → Sid0n; CH → Sid1 | 1 |
-//! | Sid0n | if the nil value was true: EE; if false: CH → Sid1 | 0 |
+//! | Sid0 (schemaId) | CH → Sid1; AT(xsi:nil) → Sid0n | 1 |
+//! | Sid0n | if the nil value was true: EE; if false: as Sid0 | 0; 1 |
 //! | Sid1 | EE | 0 |
 //!
 //! Values: an unsignedInt is an EXI unsigned integer. A blockSize of 0
