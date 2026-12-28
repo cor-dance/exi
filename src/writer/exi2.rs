@@ -18,7 +18,7 @@ use crate::coding::bits::BitEncoder;
 use crate::coding::datatypes::write_uint;
 use crate::coding::{Channel, Encoder, Sink};
 use crate::engine::{Top, WriteCode, err};
-use crate::exi2::{DocumentConfig, GrammarFile, VERSION, check, strings};
+use crate::exi2::{DocumentConfig, GrammarFile, STREAM, check, item, strings};
 use crate::grammar::{GrammarList, Grammars, Terminal};
 use crate::header::{Exi2, write_options};
 use crate::tables::NameCache;
@@ -141,7 +141,7 @@ impl<K: Sink> StreamWriter<K> {
             limits: Limits::new(),
             broken: false,
         };
-        w.send(&[VERSION])?;
+        w.send(&[STREAM])?;
         Ok(w)
     }
 
@@ -171,7 +171,7 @@ impl<K: Sink> StreamWriter<K> {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn grammar(&mut self, file: &GrammarFile) -> Result<u32> {
-        self.item(0x02, &[file.octets()])?;
+        self.item(item::GRAMMAR, &[file.octets()])?;
         self.grammars.push(Some(file.grammars().clone()))
     }
 
@@ -188,7 +188,7 @@ impl<K: Sink> StreamWriter<K> {
     /// ```
     pub fn grammar_by_digest(&mut self, file: &GrammarFile) -> Result<u32> {
         self.between()?;
-        self.send(&[0x01])?;
+        self.send(&[item::DIGEST])?;
         self.send(file.digest())?;
         self.grammars.push(Some(file.grammars().clone()))
     }
@@ -204,7 +204,7 @@ impl<K: Sink> StreamWriter<K> {
     /// ```
     pub fn padding(&mut self) -> Result<()> {
         self.between()?;
-        self.send(&[0x00])
+        self.send(&[item::PADDING])
     }
 
     /// Starts a document. Its events follow, without `StartDocument`
@@ -243,10 +243,10 @@ impl<K: Sink> StreamWriter<K> {
             .map(|(name, n)| Ok((name, n, numbered(n)?)))
             .collect::<Result<Embeds<'static>>>()?;
         let exi2 = Exi2 { grammar: cfg.grammar, xml_1_1: cfg.xml_1_1, embed };
-        let mut tag = 0x10;
+        let mut tag = item::DOCUMENT;
         let mut options = Vec::new();
         if cfg.options != Options::default() || exi2 != Exi2::default() {
-            tag |= 1;
+            tag |= item::OPTIONS;
             let mut e = BitEncoder::new(Vec::new());
             write_options(&mut e, &cfg.options, Some(&exi2))?;
             options = e.into_sink();
@@ -262,7 +262,7 @@ impl<K: Sink> StreamWriter<K> {
             self.send(&[tag])?;
             self.send(&options)?;
         } else {
-            tag |= 2;
+            tag |= item::LENGTH;
         }
         self.document =
             Some(Document { writer, streamed: cfg.streamed, tag, options });

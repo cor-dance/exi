@@ -19,7 +19,7 @@ use super::options_doc;
     not(feature = "header-options")
 ))]
 use super::unsupported;
-use super::{COOKIE, S};
+use super::{COOKIE, EXI, OPTIONS, S};
 use crate::coding::bits::BitEncoder;
 use crate::coding::{Encoder, Sink};
 use crate::{Options, Result};
@@ -147,9 +147,9 @@ pub(crate) fn write_header_bits<E: Encoder>(
     if cookie {
         e.octets(S, COOKIE)?;
     }
-    e.nbit(S, 0b10, 2)?;
-    e.nbit(S, with_options as u32, 1)?;
-    e.nbit(S, 0, 5)?; // final version, EXI 1.0
+    // A final version, EXI 1.0: the other fields are 0.
+    let octet = if with_options { EXI | OPTIONS } else { EXI };
+    e.nbit(S, octet.into(), 8)?;
     #[cfg(any(not(feature = "bare-header-only"), feature = "header-options"))]
     if with_options {
         options_doc::write(e, opts, None)?;

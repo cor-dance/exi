@@ -29,9 +29,35 @@
 //!
 //! A length is an Unsigned Integer (EXI 1.0 §7.1.6).
 //!
+//! The first octet has the fields of an EXI 1.0
+//! [header](crate::header). They are shifted into place and combined
+//! with OR:
+//!
+//! ```text
+//! EXI        0b10 << 6    1 0 . . . . . .
+//! options       0 << 5    . . 0 . . . . .   each document says
+//! preview       1 << 4    . . . 1 . . . .
+//! version       1 << 0    . . . . 0 0 0 1   2, less one
+//!                         ---------------
+//!                         1 0 0 1 0 0 0 1   91
+//! ```
+//!
+//! So do those of a document item:
+//!
+//! ```text
+//!   7   6   5   4   3   2   1   0
+//! +---+---+---+---+---+---+---+---+
+//! | 0   0   0   1   0   0 | L | O |
+//! +---+---+---+---+---+---+---+---+
+//!               |           |   |
+//!               a document  |   options follow
+//!                           a length follows
+//! ```
+//!
 //! # Rules
 //!
-//! 1. The stream starts with `91`, after `$EXI` or not.
+//! 1. The stream starts with `91`. The `$EXI` cookie is not allowed, as
+//!    in Canonical EXI.
 //! 2. Grammar 0 has no schema. Each grammar item takes the next number,
 //!    also when the same grammar came before or cannot be found.
 //! 3. String tables and learned grammars start fresh in every document.
@@ -100,6 +126,7 @@ use alloc::vec::Vec;
 use sha2::{Digest, Sha256};
 
 use crate::grammar::GrammarSet;
+use crate::header::{EXI, PREVIEW};
 use crate::options::{Coding, SchemaId};
 use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::{Error, ErrorKind, Limits, Options, OwnedName, Result};
@@ -107,8 +134,20 @@ use crate::{Error, ErrorKind, Limits, Options, OwnedName, Result};
 pub use crate::reader::exi2::StreamReader;
 pub use crate::writer::exi2::StreamWriter;
 
-/// The first octet of a stream.
-pub(crate) const VERSION: u8 = 0x91;
+/// The first octet of a stream: a preview of version 2.
+pub(crate) const STREAM: u8 = EXI | PREVIEW | (2 - 1);
+
+/// The first octet of each item, with the fields of a document's.
+pub(crate) mod item {
+    pub const PADDING: u8 = 0;
+    pub const DIGEST: u8 = 1;
+    pub const GRAMMAR: u8 = 2;
+    pub const DOCUMENT: u8 = 1 << 4;
+    pub const LENGTH: u8 = 1 << 1;
+    pub const OPTIONS: u8 = 1 << 0;
+    /// The lowest of the reserved items that are skipped.
+    pub const SKIPPED: u8 = 1 << 7;
+}
 
 /// An `.exig` file: its octets, their SHA-256 and the grammars in it.
 /// Clones share all three.

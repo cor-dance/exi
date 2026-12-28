@@ -9,7 +9,7 @@
 // communicating that changes are made under these same conditions.
 //
 
-use super::COOKIE;
+use super::{COOKIE, EXI};
 
 /// What the start of some input looks like.
 ///
@@ -66,7 +66,7 @@ pub fn sniff(input: &[u8]) -> Sniff {
         };
     }
     match input.first() {
-        Some(b) if b & 0xC0 == 0x80 => Sniff::Exi { cookie: false },
+        Some(b) if b & (0b11 << 6) == EXI => Sniff::Exi { cookie: false },
         _ => Sniff::NotExi,
     }
 }

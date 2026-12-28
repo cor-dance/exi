@@ -14,7 +14,10 @@
     feature = "header-options"
 ))]
 use super::options_doc;
-use super::{COOKIE, S, Sniff, header_err, sniff, unsupported};
+use super::{
+    COOKIE, EXI, OPTIONS, PREVIEW, S, Sniff, VERSION, header_err, sniff,
+    unsupported,
+};
 use crate::coding::Decoder;
 use crate::coding::bits::BitDecoder;
 use crate::options::Coding;
@@ -130,20 +133,19 @@ pub(crate) fn parse_header_split(
     let start = if cookie { 32 } else { 0 };
     let mut d = BitDecoder::split(first, second, start);
     let result = (|| -> Result<ParsedHeader> {
-        if d.nbit(S, 2)? != 0b10 {
+        let octet = d.nbit(S, 8)? as u8;
+        if octet & (0b11 << 6) != EXI {
             return Err(header_err("distinguishing bits are not 10"));
         }
-        let has_options = d.nbit(S, 1)? == 1;
-        if d.nbit(S, 1)? == 1 {
+        let has_options = octet & OPTIONS != 0;
+        if octet & PREVIEW != 0 {
             return Err(header_err("preview version"));
         }
-        let mut version: u32 = 1;
-        loop {
-            let g = d.nbit(S, 4)?;
-            version = version.saturating_add(g);
-            if g != 15 {
-                break;
-            }
+        let mut group = u32::from(octet & VERSION);
+        let mut version = 1 + group;
+        while group == 15 {
+            group = d.nbit(S, 4)?;
+            version = version.saturating_add(group);
         }
         if version != 1 {
             return Err(unsupported("EXI version other than 1"));

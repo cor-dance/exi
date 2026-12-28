@@ -301,14 +301,14 @@ fn lengths_and_padding_have_to_be_exact() {
 
 #[test]
 fn items() {
-    // The cookie, padding, a reserved item, two documents.
+    // Padding, a reserved item, two documents.
     let good =
-        [b"$EXI\x91\x00\x80\x02ab\x12\x03", &A[..], b"\x00\x10", &A].concat();
+        [b"\x91\x00\x80\x02ab\x12\x03", &A[..], b"\x00\x10", &A].concat();
     assert_eq!(read::<64>(config(), &good, 1).unwrap().len(), 8);
     for tag in [0x03, 0x0f, 0x14, 0x24, 0x7f] {
         assert_eq!(kind(&[0x91, tag]), ErrorKind::Header);
     }
-    for start in [&[0x80][..], &[0x81], b"$EXJ\x91", b"<a/>"] {
+    for start in [&[0x80][..], &[0x81], b"$EXI\x91", b"<a/>"] {
         assert_eq!(kind(start), ErrorKind::Header);
     }
     assert_eq!(kind(&[]), ErrorKind::Truncated);

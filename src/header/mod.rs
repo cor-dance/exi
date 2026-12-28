@@ -27,6 +27,20 @@
 //! `0xA0` with them, and a header with neither cookie nor options is
 //! the single octet `0x80`.
 //!
+//! The fields of that octet:
+//!
+//! ```text
+//!   7   6   5   4   3   2   1   0
+//! +---+---+---+---+---+---+---+---+
+//! | 1   0 | O | P |    version    |
+//! +---+---+---+---+---+---+---+---+
+//!     |     |   |         |
+//!     |     |   |         the version less one
+//!     |     |   preview
+//!     |     options present
+//!     distinguishing bits
+//! ```
+//!
 //! # Rules for readers
 //!
 //! | Input | Result |
@@ -164,6 +178,14 @@ pub(crate) use write::write_header_bits;
 pub use write::{Header, write_header};
 
 const S: Channel = Channel::Structure;
+
+// The fields of the first octet, which the module docs draw. OR
+// combines them.
+pub(crate) const EXI: u8 = 0b10 << 6;
+pub(crate) const OPTIONS: u8 = 1 << 5;
+pub(crate) const PREVIEW: u8 = 1 << 4;
+/// A mask: the version less one, or 15 when another group follows.
+pub(crate) const VERSION: u8 = 0b1111;
 const COOKIE: &[u8; 4] = b"$EXI";
 
 fn header_err(detail: &'static str) -> Error {

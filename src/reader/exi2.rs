@@ -20,7 +20,7 @@ use crate::coding::datatypes::read_uint;
 use crate::coding::{Channel, Decoder};
 use crate::engine::{Top, check_options, err};
 use crate::error::Position;
-use crate::exi2::{GrammarFile, StreamConfig, VERSION, check, strings};
+use crate::exi2::{GrammarFile, STREAM, StreamConfig, check, item, strings};
 use crate::grammar::{GrammarList, GrammarSet, Grammars};
 use crate::header::{Exi2, read_options};
 use crate::stream::{EventSource, Step};
@@ -422,25 +422,20 @@ impl<const N: usize> StreamReader<N> {
         let mut first = [0];
         d.octets(S, &mut first)?;
         if !self.started {
-            let mut cookie = [b'$', 0, 0, 0];
-            if first == *b"$" {
-                d.octets(S, &mut cookie[1..])?;
-                d.octets(S, &mut first)?;
-            }
-            if first != [VERSION] || !matches!(&cookie, b"$EXI" | b"$\0\0\0") {
+            if first != [STREAM] {
                 return Err(err(ErrorKind::Header, "not an EXI 2 stream"));
             }
             return Ok(Read::Version);
         }
         // Ten octets hold 64 bits.
         Ok(match first[0] {
-            0x00 => Read::Padding,
-            0x01 => {
+            item::PADDING => Read::Padding,
+            item::DIGEST => {
                 let mut digest = [0; 32];
                 d.octets(S, &mut digest)?;
                 Read::Digest(digest)
             }
-            0x02 => {
+            item::GRAMMAR => {
                 let len = read_uint(d, S, 10)?;
                 let left = limits.get_max_grammar_bytes() - self.grammar_bytes;
                 if len > left {
@@ -454,8 +449,8 @@ impl<const N: usize> StreamReader<N> {
                 d.octets(S, &mut file)?;
                 Read::Inline(file)
             }
-            tag @ 0x10..=0x13 => {
-                let end = match tag & 2 {
+            tag if tag & !(item::LENGTH | item::OPTIONS) == item::DOCUMENT => {
+                let end = match tag & item::LENGTH {
                     0 => None,
                     _ => {
                         let len = read_uint(d, S, 10)?;
@@ -466,13 +461,13 @@ impl<const N: usize> StreamReader<N> {
                     }
                 };
                 let mut exi2 = Exi2::default();
-                let options = match tag & 1 {
+                let options = match tag & item::OPTIONS {
                     0 => Options::default(),
                     _ => self.read_options(d, &mut exi2, end)?,
                 };
                 Read::Document { options, exi2, end }
             }
-            0x80.. => Read::Skip(read_uint(d, S, 10)?),
+            item::SKIPPED.. => Read::Skip(read_uint(d, S, 10)?),
             _ => {
                 return Err(err(ErrorKind::Header, "an unknown kind of item"));
             }
