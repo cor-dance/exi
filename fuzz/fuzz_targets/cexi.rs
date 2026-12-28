@@ -1004,6 +1004,16 @@ unsafe fn check(
                         (e.vt, e.text) = (0, String::new());
                     }
                 }
+                // A typed value its type cannot hold is written as
+                // text: a list with a blank item, say. The type can
+                // take that text when it is copied.
+                if schema && content.typed {
+                    for (a, b) in first.iter_mut().zip(&copied) {
+                        if a.vt <= EXI_V_STRING && b.vt > EXI_V_STRING {
+                            (a.vt, a.text) = (b.vt, b.text.clone());
+                        }
+                    }
+                }
                 for events in [&mut first, &mut copied] {
                     if content.split {
                         events.iter_mut().for_each(|e| e.prefix.clear());
