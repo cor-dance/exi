@@ -1,0 +1,4 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://jabber.org/protocol/chatstates">
+  <xs:element name="active"><xs:complexType/></xs:element>
+</xs:schema>

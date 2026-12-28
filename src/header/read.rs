@@ -168,7 +168,7 @@ pub(crate) fn parse_header_split(
             feature = "header-options"
         ))]
         let options = if has_options {
-            let o = options_doc::read(&mut d, limits)?;
+            let o = options_doc::read(&mut d, limits, None)?;
             if (d.bit_position() - doc_start).div_ceil(8)
                 > limits.get_max_options_bytes() as u64
             {

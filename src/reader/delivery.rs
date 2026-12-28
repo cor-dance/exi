@@ -135,6 +135,8 @@ impl<'g, const N: usize> Reader<'g, N> {
             }
             Terminal::ED => Out::ED,
             Terminal::SC => Out::SC,
+            #[cfg(feature = "exi2")]
+            Terminal::FR => unreachable!("not returned"),
             Terminal::CM | Terminal::PI | Terminal::DT | Terminal::ER => {
                 let mut t = core::mem::take(&mut dec.texts).into_iter();
                 let mut next = || t.next().unwrap_or_default();
@@ -214,6 +216,13 @@ impl<'g, const N: usize> Reader<'g, N> {
         pos: Position,
     ) -> crate::Error {
         self.poisoned = true;
+        #[cfg(feature = "exi2")]
+        let e = match e.kind() {
+            ErrorKind::Truncated if self.cut_short() => {
+                err(ErrorKind::Grammar, "a document goes on after its length")
+            }
+            _ => e,
+        };
         if e.position() == Position::default() { e.at(pos) } else { e }
     }
 

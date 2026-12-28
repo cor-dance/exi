@@ -96,6 +96,8 @@ mod bulk;
 mod config;
 mod decode;
 mod delivery;
+#[cfg(feature = "exi2")]
+pub(crate) mod exi2;
 mod input;
 #[cfg(not(feature = "compression"))]
 mod no_blocks;

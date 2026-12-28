@@ -1,0 +1,16 @@
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="urn:s"
+           elementFormDefault="qualified">
+  <xs:element name="reading">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="temp" type="xs:int" maxOccurs="unbounded"/>
+      </xs:sequence>
+      <xs:attribute name="unit" use="required">
+        <xs:simpleType><xs:restriction base="xs:string">
+          <xs:enumeration value="C"/><xs:enumeration value="F"/>
+        </xs:restriction></xs:simpleType>
+      </xs:attribute>
+      <xs:attribute name="at" type="xs:dateTime"/>
+    </xs:complexType>
+  </xs:element>
+</xs:schema>

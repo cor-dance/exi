@@ -71,6 +71,9 @@
 //! StartTagContent; when the child's EE is read, the parent continues
 //! in the state the SE production names.
 //!
+//! With the `embed` option of EXI 2, each table ends with FR, an
+//! embedded fragment: 0.8 and 1.4 before pruning.
+//!
 //! # Learning
 //!
 //! Learned productions are added with code 0 at the first level, and
@@ -134,6 +137,9 @@ pub struct Keep {
     pub dtd: bool,
     pub comments: bool,
     pub pis: bool,
+    /// Embedded fragments (EXI 2).
+    #[cfg(feature = "exi2")]
+    pub fr: bool,
 }
 
 impl Keep {
@@ -145,6 +151,8 @@ impl Keep {
             dtd: p.contains(Preserve::DTD),
             comments: p.contains(Preserve::COMMENTS),
             pis: p.contains(Preserve::PIS),
+            #[cfg(feature = "exi2")]
+            fr: false,
         }
     }
 }
@@ -188,6 +196,8 @@ impl ElementGrammar {
             (ER, c(&[0, 6])),
             (CM, c(&[0, 7, 0])),
             (PI, c(&[0, 7, 1])),
+            #[cfg(feature = "exi2")]
+            (FR, c(&[0, 8])),
         ];
         let content = [
             (EE, c(&[0])),
@@ -196,6 +206,8 @@ impl ElementGrammar {
             (ER, c(&[1, 2])),
             (CM, c(&[1, 3, 0])),
             (PI, c(&[1, 3, 1])),
+            #[cfg(feature = "exi2")]
+            (FR, c(&[1, 4])),
         ];
         ElementGrammar {
             start_tag: CodeTable::pruned(&start, keeps(keep)),
@@ -331,6 +343,8 @@ pub(crate) fn keeps(keep: Keep) -> impl Fn(Terminal) -> bool {
         Terminal::DT | Terminal::ER => keep.dtd,
         Terminal::CM => keep.comments,
         Terminal::PI => keep.pis,
+        #[cfg(feature = "exi2")]
+        Terminal::FR => keep.fr,
         _ => true,
     }
 }
@@ -343,8 +357,15 @@ mod tests {
             EventCode, Terminal,
             builtin::{ElementGrammar, Keep},
         };
-        let all =
-            Keep { ns: true, sc: true, dtd: true, comments: true, pis: true };
+        #[allow(clippy::needless_update)] // one more field with exi2
+        let all = Keep {
+            ns: true,
+            sc: true,
+            dtd: true,
+            comments: true,
+            pis: true,
+            ..Keep::default()
+        };
         let st = ElementGrammar::new(all).start_tag().clone();
         assert_eq!(st.code(Terminal::SC), Some(EventCode::new(&[0, 3])));
         assert_eq!(st.code(Terminal::PI), Some(EventCode::new(&[0, 7, 1])));

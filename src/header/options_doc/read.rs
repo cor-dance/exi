@@ -9,6 +9,7 @@
 // communicating that changes are made under these same conditions.
 //
 
+use super::Exi2;
 use crate::coding::Decoder;
 use crate::coding::bits::BitDecoder;
 use crate::coding::datatypes::{read_chars, read_uint};
@@ -31,10 +32,13 @@ fn read_u32(d: &mut BitDecoder<'_>, limits: &Limits) -> Result<u32> {
         .map_err(|_| header_err("options value beyond unsignedInt"))
 }
 
-pub(in crate::header) fn read(
+pub(crate) fn read(
     d: &mut BitDecoder<'_>,
     limits: &Limits,
+    mut exi2: Option<&mut Exi2>,
 ) -> Result<Options> {
+    // The productions EXI 2 adds to a state of uncommon or preserve.
+    let more = u32::from(exi2.is_some());
     let mut b = Options::builder();
     let mut coding = Coding::BitPacked;
     let mut block_size = 1_000_000;
@@ -59,18 +63,23 @@ pub(in crate::header) fn read(
                                 // selfContained, 2 valueMaxLength,
                                 // 3 valuePartitionCapacity, 4
                                 // datatypeRepresentationMap, 5 SE(*), 6
-                                // EE.
-                                let (n, base) = match u {
-                                    0 => (7, 0),
-                                    1 => (5, 1),
-                                    2 => (4, 2),
-                                    3 => (3, 3),
-                                    _ => (2, 4),
+                                // EE, 7 embed (EXI 2, before SE(*)).
+                                let n = more
+                                    + match u {
+                                        0 => 7,
+                                        5 => 0, // after embed
+                                        _ => 6 - u,
+                                    };
+                                let c = choice(d, n)?;
+                                let c = if c == n - 1 {
+                                    6
+                                } else if u == 0 && c == n - 2 {
+                                    5
+                                } else if c == 5 - u {
+                                    7
+                                } else {
+                                    c + u
                                 };
-                                let mut c = choice(d, n)? + base;
-                                if u > 0 && c == base + n - 1 {
-                                    c = 6; // EE
-                                }
                                 match c {
                                     0 => {
                                         coding = if choice(d, 2)? == 0 {
@@ -113,6 +122,12 @@ pub(in crate::header) fn read(
                                             "user meta-data in the options",
                                         ));
                                     }
+                                    7 => {
+                                        if let Some(x) = &mut exi2 {
+                                            x.embed = true;
+                                        }
+                                        u = 5;
+                                    }
                                     _ => break,
                                 }
                             }
@@ -129,12 +144,17 @@ pub(in crate::header) fn read(
                             let mut p = Preserve::empty();
                             let mut at = 0usize;
                             loop {
-                                let i =
-                                    choice(d, (6 - at) as u32)? as usize + at;
-                                if i == 5 {
+                                let i = choice(d, 6 + more - at as u32)?
+                                    as usize
+                                    + at;
+                                if i == 5 + more as usize {
                                     break;
                                 }
-                                p |= flags[i];
+                                match (flags.get(i), &mut exi2) {
+                                    (Some(&flag), _) => p |= flag,
+                                    (None, Some(x)) => x.xml_1_1 = true,
+                                    (None, None) => {}
+                                }
                                 at = i + 1;
                             }
                             b = b.preserve(p);
@@ -159,6 +179,12 @@ pub(in crate::header) fn read(
                     match k {
                         0 => coding = Coding::Compression,
                         1 => b = b.fragment(true),
+                        2 if exi2.is_some() => {
+                            let grammar = read_u32(d, limits)?;
+                            if let Some(x) = &mut exi2 {
+                                x.grammar = grammar;
+                            }
+                        }
                         2 => {
                             // Sid0: CH (0), AT(xsi:nil) (1.0). A false
                             // xsi:nil returns to Sid0.

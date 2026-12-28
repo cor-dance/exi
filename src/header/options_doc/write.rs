@@ -9,6 +9,7 @@
 // communicating that changes are made under these same conditions.
 //
 
+use super::Exi2;
 use crate::coding::Encoder;
 use crate::coding::datatypes::{write_chars, write_uint};
 use crate::header::S;
@@ -20,10 +21,16 @@ fn code<E: Encoder>(e: &mut E, pos: u32, n: u32) -> Result<()> {
     e.nbit(S, pos, crate::coding::width(n))
 }
 
-pub(in crate::header) fn write<E: Encoder>(
+pub(crate) fn write<E: Encoder>(
     e: &mut E,
     o: &Options,
+    exi2: Option<&Exi2>,
 ) -> Result<()> {
+    // The productions EXI 2 adds to a state of uncommon or preserve.
+    let more = u32::from(exi2.is_some());
+    let xml_1_1 = exi2.is_some_and(|x| x.xml_1_1);
+    let embed = exi2.is_some_and(|x| x.embed);
+    let grammar = exi2.map_or(0, |x| x.grammar);
     let byte_or_pre =
         matches!(o.coding(), Coding::ByteAligned | Coding::PreCompression);
     #[cfg(feature = "profile")]
@@ -33,11 +40,12 @@ pub(in crate::header) fn write<E: Encoder>(
     #[cfg(not(feature = "profile"))]
     let has_profile = false;
     let uncommon = byte_or_pre
+        || embed
         || has_profile
         || o.self_contained()
         || o.value_max_length().is_some()
         || o.value_partition_capacity().is_some();
-    let preserve = o.preserve() != Preserve::empty();
+    let preserve = o.preserve() != Preserve::empty() || xml_1_1;
     // blockSize has an effect only with compression and
     // pre-compression, so it is sent only then (EXIficient does the
     // same).
@@ -45,8 +53,10 @@ pub(in crate::header) fn write<E: Encoder>(
         && matches!(o.coding(), Coding::Compression | Coding::PreCompression);
     let lesscommon = uncommon || preserve || block;
     let compression = o.coding() == Coding::Compression;
-    let common =
-        compression || o.fragment() || o.schema_id() != &SchemaId::Absent;
+    let common = compression
+        || o.fragment()
+        || o.schema_id() != &SchemaId::Absent
+        || grammar != 0;
 
     code(e, 0, 2)?; // Doc: SE(header)
     // Header0..3: lesscommon, common, strict, EE
@@ -60,14 +70,14 @@ pub(in crate::header) fn write<E: Encoder>(
             l = 1;
             // Unc0 has 7 productions (alignment …
             // datatypeRepresentationMap, SE(*), EE); Unc1..5 drop the
-            // earlier SEs and SE(*).
-            let unc_n = [7u32, 5, 4, 3, 2, 2];
-            let unc_ee = [6u32, 4, 3, 2, 1, 1];
+            // earlier SEs and SE(*). EE is last in each. EXI 2 has
+            // embed before SE(*) and EE; Unc5 follows it.
+            let unc_n = [7u32, 5, 4, 3, 2, 0].map(|n| n + more);
             let mut u = 0usize;
             #[cfg(feature = "profile")]
             if let Some(p) = profile {
                 // EXI Profile §5: <exi:p xsi:type="xsd:decimal"> in Unc0 SE(*).
-                code(e, 5, 7)?; // Unc0: SE(*) (stays in Unc0)
+                code(e, 5 + more, 7 + more)?; // Unc0: SE(*) (stays in Unc0)
                 code(e, 5, 8)?; // exi URI hit (4 + 1 = 5 in 3 bits)
                 write_uint(e, S, 2)?; // local-name miss: len("p") + 1
                 write_chars(e, S, "p")?;
@@ -113,7 +123,11 @@ pub(in crate::header) fn write<E: Encoder>(
                 go(e, 4, &mut u)?;
                 write_uint(e, S, n as u64)?;
             }
-            code(e, unc_ee[u], unc_n[u])?;
+            if embed {
+                code(e, 5 - u as u32, unc_n[u])?;
+                u = 5;
+            }
+            code(e, unc_n[u] - 1, unc_n[u])?;
         }
         if preserve {
             code(e, 1 - l, 4 - l)?;
@@ -125,14 +139,15 @@ pub(in crate::header) fn write<E: Encoder>(
                 Preserve::COMMENTS,
                 Preserve::PIS,
             ];
-            let mut at = 0usize; // flags before `at` are behind us
-            for (i, f) in flags.iter().enumerate() {
-                if o.preserve().contains(*f) {
-                    code(e, (i - at) as u32, (6 - at) as u32)?; // flag element: EE (0 bits)
+            let mut at = 0u32; // flags before `at` are behind us
+            let kept = flags.iter().map(|f| o.preserve().contains(*f));
+            for (i, on) in (0..).zip(kept.chain([xml_1_1])) {
+                if on {
+                    code(e, i - at, 6 + more - at)?; // flag element: EE (0 bits)
                     at = i + 1;
                 }
             }
-            code(e, (5 - at) as u32, (6 - at) as u32)?;
+            code(e, 5 + more - at, 6 + more - at)?;
         }
         if block {
             code(e, 2 - l, 4 - l)?;
@@ -154,7 +169,7 @@ pub(in crate::header) fn write<E: Encoder>(
             code(e, 1 - c, 4 - c)?;
             c = 2;
         }
-        if !matches!(o.schema_id(), SchemaId::Absent) {
+        if !matches!(o.schema_id(), SchemaId::Absent) || grammar != 0 {
             code(e, 2 - c, 4 - c)?;
             c = 3;
         }
@@ -173,6 +188,9 @@ pub(in crate::header) fn write<E: Encoder>(
                 code(e, 0, 2)?;
                 write_uint(e, S, s.chars().count() as u64 + 2)?;
                 write_chars(e, S, s)?;
+            }
+            SchemaId::Absent if grammar != 0 => {
+                write_uint(e, S, grammar as u64)?;
             }
             SchemaId::Absent => {}
         }

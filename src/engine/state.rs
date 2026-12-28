@@ -118,7 +118,7 @@ impl Builtins {
 pub(crate) struct State<'g> {
     pub schema: Option<&'g Schema>,
     #[cfg(feature = "std")]
-    pub(super) grammars: &'g Grammars<'g>,
+    pub(crate) grammars: &'g Grammars<'g>,
     /// Per-stream cache of built code tables; populated from `grammars`
     /// on first miss under `std`, so hot-path lookups avoid the mutex
     /// and `Arc` refcount churn.
@@ -143,6 +143,9 @@ pub(crate) struct State<'g> {
     /// The grammar state outside each open self-contained element,
     /// innermost last.
     pub(super) saved: Vec<Saved>,
+    /// The state outside the embedded fragment this one is for.
+    #[cfg(feature = "exi2")]
+    pub(super) outer: Option<alloc::boxed::Box<State<'g>>>,
     /// Names of capped elements seen: their grammars would have learned
     /// AT(xsi:type).
     #[cfg(feature = "profile")]
@@ -197,6 +200,8 @@ impl<'g> State<'g> {
             elems: Builtins::default(),
             stack: Vec::new(),
             saved: Vec::new(),
+            #[cfg(feature = "exi2")]
+            outer: None,
             #[cfg(feature = "profile")]
             capped_seen: Map::default(),
             #[cfg(feature = "profile")]
@@ -217,6 +222,11 @@ impl<'g> State<'g> {
     /// Open elements, counting those outside self-contained elements
     /// once.
     pub fn depth(&self) -> u32 {
+        #[cfg(feature = "exi2")]
+        if let Some(outer) = &self.outer {
+            // Without self-contained elements.
+            return outer.depth() + self.stack.len() as u32;
+        }
         (self.saved.iter().map(|s| s.stack.len()).sum::<usize>()
             + self.stack.len()
             - self.saved.len()) as u32

@@ -1,0 +1,443 @@
+// tests/exi2_stream.rs
+//
+// EXI 2 streams (preview)
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+//! `fixtures/exi2-stream/kilo.tsv` holds streams that kilo, the EXI 2
+//! demonstration in Python, wrote. The writer has to give the same
+//! octets, and the reader the document, however the input is cut.
+#![cfg(all(feature = "exi2", feature = "xml"))]
+
+use std::sync::OnceLock;
+
+use exi::exi2::{
+    DocumentConfig, GrammarFile, StreamConfig, StreamReader, StreamWriter,
+};
+use exi::grammar::GrammarSet;
+use exi::strings::{GlobalConfig, GlobalStrings};
+use exi::xml::{XmlConfig, XmlReader};
+use exi::{
+    Coding, ErrorKind, EventSink, Limits, Name, Options, OwnedEvent,
+    OwnedName, OwnedValue, Preserve, Result, Step,
+};
+
+const CASES: &str = include_str!("../fixtures/exi2-stream/kilo.tsv");
+const RECEIPTS: &str = "urn:xmpp:receipts";
+
+/// Each file, read once.
+fn file(name: &str) -> GrammarFile {
+    static FILES: OnceLock<Vec<(&str, GrammarFile)>> = OnceLock::new();
+    let files = FILES.get_or_init(|| {
+        ["reading", "client", "receipts", "states"]
+            .map(|n| (n, read_file(n)))
+            .into()
+    });
+    files.iter().find(|(n, _)| *n == name).unwrap().1.clone()
+}
+
+fn read_file(name: &str) -> GrammarFile {
+    let octets: &[u8] = match name {
+        "reading" => include_bytes!("../fixtures/exi2-stream/reading.exig"),
+        "client" => include_bytes!("../fixtures/exi2-stream/client.exig"),
+        "receipts" => include_bytes!("../fixtures/exi2-stream/receipts.exig"),
+        "states" => include_bytes!("../fixtures/exi2-stream/states.exig"),
+        _ => panic!("no grammar {name}"),
+    };
+    GrammarFile::new(octets).unwrap()
+}
+
+struct Case {
+    name: &'static str,
+    grammars: Vec<&'static str>,
+    config: DocumentConfig,
+    prefixes: bool,
+    xml: &'static str,
+    stream: Vec<u8>,
+}
+
+fn cases() -> impl Iterator<Item = Case> {
+    CASES.lines().filter(|l| !l.starts_with('#')).map(|line| {
+        let f: Vec<&str> = line.split('\t').collect();
+        let [name, grammars, number, options, embed, xml, stream] = f[..]
+        else {
+            panic!("{line}")
+        };
+        let mut b = Options::builder();
+        let mut keep = Preserve::empty();
+        let (mut xml_1_1, mut streamed) = (false, false);
+        for option in options.split(',').filter(|o| !o.is_empty()) {
+            let (key, n) = option.split_once('=').unwrap_or((option, "0"));
+            let n: u32 = n.parse().unwrap();
+            match key {
+                "strict" => b = b.strict(true),
+                "byte_aligned" => b = b.coding(Coding::ByteAligned),
+                "comments" => keep |= Preserve::COMMENTS,
+                "pis" => keep |= Preserve::PIS,
+                "dtd" => keep |= Preserve::DTD,
+                "prefixes" => keep |= Preserve::PREFIXES,
+                "value_max_length" => b = b.value_max_length(Some(n)),
+                "value_partition_capacity" => {
+                    b = b.value_partition_capacity(Some(n))
+                }
+                "xml11" => xml_1_1 = true,
+                "streamed" => streamed = true,
+                _ => panic!("{key}"),
+            }
+        }
+        let options = b.preserve(keep).build().unwrap();
+        let mut config = DocumentConfig::new(options)
+            .grammar(number.parse().unwrap())
+            .xml_1_1(xml_1_1);
+        if streamed {
+            config = config.streamed();
+        }
+        for entry in embed.split(' ').filter(|e| !e.is_empty()) {
+            let (name, n) = entry.rsplit_once('=').unwrap();
+            let (uri, local) = name
+                .strip_prefix('{')
+                .map_or(("", name), |n| n.split_once('}').unwrap());
+            config =
+                config.embed(OwnedName::new(uri, local), n.parse().unwrap());
+        }
+        Case {
+            name,
+            grammars: grammars.split(',').filter(|g| !g.is_empty()).collect(),
+            config,
+            prefixes: keep.contains(Preserve::PREFIXES),
+            xml,
+            stream: hex(stream),
+        }
+    })
+}
+
+fn hex(s: &str) -> Vec<u8> {
+    (0..s.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&s[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+fn xml_events(xml: &str) -> Vec<OwnedEvent> {
+    let strings = GlobalStrings::new(GlobalConfig::new()).unwrap();
+    let set = GrammarSet::schemaless();
+    let g = set.attach(&strings).unwrap();
+    let mut r: XmlReader = XmlReader::new(XmlConfig::new(), &g);
+    assert_eq!(r.feed(xml.as_bytes()), xml.len());
+    r.end_input();
+    let mut out = Vec::new();
+    while let Step::Event(e, _) = r.next().unwrap() {
+        out.push(e.to_owned());
+    }
+    out
+}
+
+fn config() -> StreamConfig {
+    ["reading", "client", "receipts", "states"]
+        .into_iter()
+        .fold(StreamConfig::new(), |c, name| c.known(file(name)))
+}
+
+/// Reads `stream` in pieces of `size` octets.
+fn read<const N: usize>(
+    config: StreamConfig,
+    stream: &[u8],
+    size: usize,
+) -> Result<Vec<OwnedEvent>> {
+    let mut r = StreamReader::<N>::new(config)?;
+    let mut out = Vec::new();
+    for piece in stream.chunks(size) {
+        let mut rest = piece;
+        loop {
+            rest = &rest[r.feed(rest)..];
+            match r.next()? {
+                Step::Event(e, _) => out.push(e.to_owned()),
+                Step::NeedInput if rest.is_empty() => break,
+                Step::NeedInput => {}
+                Step::End => panic!("the input has not ended"),
+            }
+        }
+    }
+    r.end_input();
+    loop {
+        match r.next()? {
+            Step::Event(e, _) => out.push(e.to_owned()),
+            Step::NeedInput => panic!("the input has ended"),
+            Step::End => return Ok(out),
+        }
+    }
+}
+
+/// Names without prefixes, text values, and no namespaces: what every
+/// stream keeps.
+fn content(events: &[OwnedEvent], prefixes: bool) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|e| {
+            let name = |n: &OwnedName| {
+                let n = n.as_name();
+                let p = n.prefix().filter(|p| prefixes && !p.is_empty());
+                format!("{p:?} {} {}", n.uri(), n.local_name())
+            };
+            let text = |v: &OwnedValue| {
+                let mut buf = [0; 256];
+                v.as_value().write_lexical(&mut buf).unwrap().to_owned()
+            };
+            Some(match e {
+                OwnedEvent::StartElement(n) => format!("SE {}", name(n)),
+                OwnedEvent::EndElement(_) => "EE".into(),
+                OwnedEvent::Attribute(n, v) => {
+                    format!("AT {} {}", name(n), text(v))
+                }
+                OwnedEvent::Characters(v) => format!("CH {}", text(v)),
+                OwnedEvent::Namespace { .. } if !prefixes => return None,
+                e => format!("{e:?}"),
+            })
+        })
+        .collect()
+}
+
+#[test]
+fn writes_what_kilo_writes() {
+    for c in cases() {
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        for g in &c.grammars {
+            match g.strip_suffix('#') {
+                Some(g) => w.grammar_by_digest(&file(g)).unwrap(),
+                None => w.grammar(&file(g)).unwrap(),
+            };
+        }
+        w.start_document(c.config.clone()).unwrap();
+        for e in xml_events(c.xml) {
+            w.event(&e.as_event())
+                .unwrap_or_else(|e| panic!("{}: {e}", c.name));
+        }
+        let hex = |o: &[u8]| -> String {
+            o.iter().map(|b| format!("{b:02x}")).collect()
+        };
+        assert_eq!(hex(w.sink()), hex(&c.stream), "{}", c.name);
+    }
+}
+
+#[test]
+fn reads_what_kilo_writes_in_any_pieces() {
+    let cases: Vec<Case> = cases().collect();
+    for c in cases {
+        let want = content(&xml_events(c.xml), c.prefixes);
+        let whole = read::<4096>(config(), &c.stream, usize::MAX).unwrap();
+        assert_eq!(content(&whole, c.prefixes), want, "{}", c.name);
+        for size in [1, 2, 3, 7, 64] {
+            let pieces = read::<64>(config(), &c.stream, size).unwrap();
+            assert_eq!(pieces, whole, "{} by {size}", c.name);
+        }
+    }
+}
+
+#[test]
+fn a_stream_ends_only_between_items() {
+    for c in cases() {
+        // Where items end: grammars by number of octets, then the
+        // document.
+        let mut ends = vec![1];
+        for g in &c.grammars {
+            let len = match g.strip_suffix('#') {
+                Some(_) => 33,
+                None => {
+                    let n = file(g).octets().len();
+                    1 + if n < 128 { 1 } else { 2 } + n
+                }
+            };
+            ends.push(ends.last().unwrap() + len);
+        }
+        for cut in 0..c.stream.len() {
+            let r = read::<4096>(config(), &c.stream[..cut], usize::MAX);
+            match r {
+                Ok(events) => {
+                    assert!(ends.contains(&cut) && events.is_empty())
+                }
+                Err(e) => {
+                    assert!(!ends.contains(&cut));
+                    let at = (c.name, cut, c.stream.len());
+                    assert_eq!(e.kind(), ErrorKind::Truncated, "{at:?} {e}")
+                }
+            }
+        }
+    }
+}
+
+/// A document of `<a/>`, bit-packed: SE(*) with URI "" and a new local
+/// name, EE, ED.
+const A: [u8; 3] = [0x40, 0x98, 0x40];
+
+fn kind(stream: &[u8]) -> ErrorKind {
+    let whole = read::<4096>(config(), stream, usize::MAX).unwrap_err();
+    let pieces = read::<64>(config(), stream, 1).unwrap_err();
+    assert_eq!(whole.kind(), pieces.kind());
+    whole.kind()
+}
+
+#[test]
+fn lengths_and_padding_have_to_be_exact() {
+    let item = |len: u8, body: &[u8]| {
+        [&[0x91, 0x12, len], body, &[0x00, 0x00]].concat()
+    };
+    assert_eq!(read::<64>(config(), &item(3, &A), 9).unwrap().len(), 4);
+    for len in [0, 1, 2, 4, 5] {
+        assert_eq!(kind(&item(len, &A)), ErrorKind::Grammar, "{len}");
+    }
+    assert_eq!(kind(&item(3, &[0x40, 0x98, 0x41])), ErrorKind::Grammar);
+    // Options that pass the length, and padding after them.
+    let options = [0x00, 0x58, 0x80, 0x40];
+    let with = |len, options: &[u8]| {
+        [&[0x91, 0x13, len], options, &[0x00, 0x00, 0x00]].concat()
+    };
+    assert_eq!(kind(&with(3, &options)), ErrorKind::Grammar);
+    assert_eq!(kind(&with(9, &[0x00, 0x58, 0x80, 0x41])), ErrorKind::Header);
+}
+
+#[test]
+fn items() {
+    // The cookie, padding, a reserved item, two documents.
+    let good =
+        [b"$EXI\x91\x00\x80\x02ab\x12\x03", &A[..], b"\x00\x10", &A].concat();
+    assert_eq!(read::<64>(config(), &good, 1).unwrap().len(), 8);
+    for tag in [0x03, 0x0f, 0x14, 0x24, 0x7f] {
+        assert_eq!(kind(&[0x91, tag]), ErrorKind::Header);
+    }
+    for start in [&[0x80][..], &[0x81], b"$EXJ\x91", b"<a/>"] {
+        assert_eq!(kind(start), ErrorKind::Header);
+    }
+    assert_eq!(kind(&[]), ErrorKind::Truncated);
+    assert_eq!(kind(&[0x91, 0x80, 0x02, 0x00]), ErrorKind::Truncated);
+    // A document that uses grammar 1 when there is none.
+    let undeclared = [0x91, 0x13, 0x04, 0x00, 0x58, 0x80, 0x40];
+    assert_eq!(kind(&undeclared), ErrorKind::Grammar);
+    // A length over 64 bits.
+    let long = [&[0x91, 0x12], &[0xff; 9][..], &[0x7f]].concat();
+    assert!(read::<64>(config(), &long, 1).is_err());
+}
+
+#[test]
+fn limits_count_grammars_and_their_octets() {
+    let f = file("reading");
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    w.grammar(&f).unwrap();
+    w.grammar(&f).unwrap();
+    let stream = w.into_sink();
+    let len = f.octets().len() as u64;
+    let with = |l| read::<64>(StreamConfig::new().limits(l), &stream, 5);
+    let limits = Limits::new();
+    assert!(with(limits.max_grammars(2).max_grammar_bytes(2 * len)).is_ok());
+    for l in [limits.max_grammars(1), limits.max_grammar_bytes(2 * len - 1)] {
+        assert_eq!(with(l).unwrap_err().kind(), ErrorKind::Limit);
+    }
+}
+
+#[test]
+fn missing_grammars() {
+    let f = file("receipts");
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    let n = w.grammar_by_digest(&f).unwrap();
+    let request = Name::new(RECEIPTS, "request");
+    let doc = |w: &mut StreamWriter<Vec<u8>>, c: DocumentConfig| {
+        w.start_document(c).unwrap();
+        w.start_element(request).unwrap();
+        w.end_element().unwrap();
+        w.end_document().unwrap();
+    };
+    let plain = DocumentConfig::new(Options::default());
+    doc(&mut w, plain.clone().grammar(n));
+    doc(&mut w, plain.clone());
+    let none = StreamConfig::new();
+    let skip = none.clone().skip_missing(true);
+    let kind = |c: &StreamConfig, s: &[u8]| {
+        read::<64>(c.clone(), s, 1).map(|e| e.len()).map_err(|e| e.kind())
+    };
+    assert_eq!(kind(&config(), w.sink()), Ok(8));
+    assert_eq!(kind(&skip, w.sink()), Ok(4));
+    assert_eq!(kind(&none, w.sink()), Err(ErrorKind::Schema));
+    // Without a length it cannot be skipped.
+    doc(&mut w, plain.grammar(n).streamed());
+    assert_eq!(kind(&skip, w.sink()), Err(ErrorKind::Schema));
+}
+
+#[test]
+fn a_document_can_be_taken_back() {
+    let strict = Options::builder().strict(true).build().unwrap();
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    let n = w.grammar(&file("client")).unwrap();
+    let before = w.sink().len();
+    let cfg = DocumentConfig::new(strict).grammar(n);
+    w.start_document(cfg.clone()).unwrap();
+    let message = Name::new("jabber:client", "message");
+    w.start_element(message).unwrap();
+    let e = w.attribute("unknown", "x").unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unencodable);
+    w.cancel_document().unwrap();
+    assert_eq!(w.sink().len(), before);
+    w.start_document(cfg.clone()).unwrap();
+    w.start_element(message).unwrap();
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    assert_eq!(read::<64>(config(), w.sink(), 1).unwrap().len(), 4);
+
+    w.start_document(cfg.streamed()).unwrap();
+    assert_eq!(w.cancel_document().unwrap_err().kind(), ErrorKind::State);
+    assert_eq!(w.padding().unwrap_err().kind(), ErrorKind::State);
+}
+
+#[test]
+fn embedded_elements_nest_to_max_depth() {
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    let cfg = DocumentConfig::new(Options::default())
+        .embed(OwnedName::new("", "a"), 0);
+    w.start_document(cfg).unwrap();
+    for _ in 0..256 {
+        w.start_element("a").unwrap();
+    }
+    for _ in 0..256 {
+        w.end_element().unwrap();
+    }
+    w.end_document().unwrap();
+    let read = |depth| {
+        let limits = Limits::new().max_depth(depth);
+        read::<64>(StreamConfig::new().limits(limits), w.sink(), 50)
+    };
+    assert_eq!(read(256).unwrap().len(), 514);
+    assert_eq!(read(255).unwrap_err().kind(), ErrorKind::Limit);
+}
+
+#[cfg(feature = "compression")]
+#[test]
+fn compressed_documents() {
+    for coding in [Coding::PreCompression, Coding::Compression] {
+        let options = Options::builder().coding(coding).build().unwrap();
+        let cfg = DocumentConfig::new(options);
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        for _ in 0..2 {
+            w.start_document(cfg.clone()).unwrap();
+            for e in xml_events("<a b='1'>text<c/>text</a>") {
+                w.event(&e.as_event()).unwrap();
+            }
+        }
+        let stream = w.sink().clone();
+        let whole = read::<4096>(config(), &stream, usize::MAX).unwrap();
+        assert_eq!(whole.len(), 18);
+        assert_eq!(read::<64>(config(), &stream, 1).unwrap(), whole);
+        // An octet more than the document has.
+        let mut long = stream[..stream.len() / 2 + 1].to_vec();
+        long[2] += 1;
+        long.extend([0, 0]);
+        assert!(read::<64>(config(), &long, 1).is_err());
+
+        let embed = cfg.clone().embed(OwnedName::new("", "c"), 0);
+        let e = w.start_document(embed).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Unsupported);
+        let streamed = w.start_document(cfg.streamed());
+        assert_eq!(streamed.is_ok(), coding == Coding::PreCompression);
+    }
+}

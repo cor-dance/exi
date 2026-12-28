@@ -1,0 +1,433 @@
+// src/exi2/mod.rs
+//
+// EXI 2 streams (preview)
+// Copyright © 2026 Arc Riley
+//
+// This file is free software and available for distribution by
+// the terms of the Apache 2.0 or MIT licenses. Code contrubutions
+// are welcome only if this notice remains unchanged clearly
+// communicating that changes are made under these same conditions.
+//
+//! A preview of EXI 2: a stream of grammars and documents.
+//!
+//! **The format is a draft.** It changes without a new major version of
+//! this crate, and its version octet, `91`, marks it as a preview.
+//!
+//! A stream holds items, each starting on an octet:
+//!
+//! | First octet | Item | What follows |
+//! |---|---|---|
+//! | `00` | Padding, or a keepalive | nothing |
+//! | `01` | Grammar, by digest | 32 octets: the SHA-256 of an `.exig` file |
+//! | `02` | Grammar, inline | length, the `.exig` file |
+//! | `10` | Document | body |
+//! | `11` | Document | options, body |
+//! | `12` | Document | length, body |
+//! | `13` | Document | length, options, body |
+//! | `80` to `FF` | Reserved | length, that many octets, which are skipped |
+//! | others | Reserved | the stream is refused |
+//!
+//! A length is an Unsigned Integer (EXI 1.0 §7.1.6).
+//!
+//! # Rules
+//!
+//! 1. The stream starts with `91`, after `$EXI` or not.
+//! 2. Grammar 0 has no schema. Each grammar item takes the next number,
+//!    also when the same grammar came before or cannot be found.
+//! 3. String tables and learned grammars start fresh in every document.
+//!    The list of grammars is all that lasts.
+//! 4. Documents are coded as in EXI 1.0. The options are the EXI 1.0
+//!    options document with `grammar`, a number, in the place of
+//!    `schemaId`; `embed` last in `uncommon`; and `xml11` last in
+//!    `preserve`. They and the body end with zero bits up to an octet.
+//! 5. A document that ends before or after its length is refused.
+//! 6. With `embed`, an element that a wildcard allows can be coded with
+//!    a grammar of its own. Its names and learned grammars are its own;
+//!    the string values are those of the document, found by the full
+//!    name of the element or attribute. The reader returns the same
+//!    events either way.
+//!
+//! A reader and a writer can move between threads, for servers. Each
+//! has its own string pool.
+//!
+//! # Not supported
+//!
+//! | Document | Result |
+//! |---|---|
+//! | `embed` with self-contained elements, pre-compression or compression | `ErrorKind::Unsupported` |
+//! | Compression without a length: the end of its last DEFLATE stream can look like the start of an item | `ErrorKind::Unsupported` |
+//!
+//! `max_depth` limits how deep embedded elements nest, since each is an
+//! open element.
+//!
+//! # Example
+//!
+//! ```
+//! use exi::exi2::{DocumentConfig, GrammarFile, StreamConfig, StreamReader, StreamWriter};
+//! use exi::{Coding, Event, EventSink, Options, Step};
+//! let file = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/reading.exig"))?;
+//! let strict = Options::builder().coding(Coding::ByteAligned).strict(true).build()?;
+//!
+//! let mut w = StreamWriter::new(Vec::new())?;
+//! let n = w.grammar_by_digest(&file)?;
+//! w.start_document(DocumentConfig::new(strict).grammar(n).streamed())?;
+//! w.start_element(exi::Name::new("urn:s", "reading"))?;
+//! w.attribute("unit", "C")?;
+//! w.start_element(exi::Name::new("urn:s", "temp"))?;
+//! w.text("21")?;
+//! w.end_element()?;
+//! w.end_element()?;
+//! w.end_document()?;
+//! let octets = w.into_sink();
+//! assert_eq!(octets.len(), 46);
+//!
+//! let mut r: StreamReader = StreamReader::new(StreamConfig::new().known(file))?;
+//! r.feed(&octets);
+//! r.end_input();
+//! let mut names = Vec::new();
+//! while let Step::Event(e, _) = r.next()? {
+//!     if let Event::StartElement(n) = e { names.push(n.local_name().to_owned()); }
+//! }
+//! assert_eq!(names, ["reading", "temp"]);
+//! assert_eq!(r.grammar(), Some(1));
+//! # Ok::<(), exi::Error>(())
+//! ```
+
+use alloc::collections::BTreeMap;
+use alloc::sync::Arc;
+use alloc::vec::Vec;
+
+use sha2::{Digest, Sha256};
+
+use crate::grammar::GrammarSet;
+use crate::options::{Coding, SchemaId};
+use crate::strings::{GlobalConfig, GlobalStrings};
+use crate::{Error, ErrorKind, Limits, Options, OwnedName, Result};
+
+pub use crate::reader::exi2::StreamReader;
+pub use crate::writer::exi2::StreamWriter;
+
+/// The first octet of a stream.
+pub(crate) const VERSION: u8 = 0x91;
+
+/// An `.exig` file: its octets, their SHA-256 and the grammars in it.
+/// Clones share all three.
+///
+/// ```
+/// use exi::exi2::GrammarFile;
+/// let octets = include_bytes!("../../fixtures/exi2-stream/reading.exig");
+/// let file = GrammarFile::new(octets)?;
+/// assert_eq!(file.octets(), octets);
+/// assert_eq!(file.digest()[..4], [0x83, 0x71, 0x13, 0x20]);
+/// assert!(file.grammars().stats().element_declarations > 0);
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone)]
+pub struct GrammarFile {
+    digest: [u8; 32],
+    octets: Arc<[u8]>,
+    set: Arc<GrammarSet>,
+}
+
+impl GrammarFile {
+    /// Reads an `.exig` file.
+    ///
+    /// # Errors
+    ///
+    /// As [`GrammarSet::from_exig`].
+    ///
+    /// ```
+    /// use exi::{ErrorKind, exi2::GrammarFile};
+    /// assert!(GrammarFile::new(b"not a grammar").is_err());
+    /// ```
+    pub fn new(octets: &[u8]) -> Result<GrammarFile> {
+        Ok(GrammarFile {
+            digest: Sha256::digest(octets).into(),
+            set: Arc::new(GrammarSet::from_exig(octets)?),
+            octets: octets.into(),
+        })
+    }
+    /// The SHA-256 of the file.
+    ///
+    /// ```
+    /// use exi::exi2::GrammarFile;
+    /// let file = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/reading.exig"))?;
+    /// let hex: String = file.digest().iter().map(|b| format!("{b:02x}")).collect();
+    /// assert_eq!(file.grammars().digest()?, format!("sha256:{hex}"));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn digest(&self) -> &[u8; 32] {
+        &self.digest
+    }
+    /// The file.
+    ///
+    /// ```
+    /// use exi::exi2::GrammarFile;
+    /// let file = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/reading.exig"))?;
+    /// assert_eq!(GrammarFile::new(file.octets())?.digest(), file.digest());
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn octets(&self) -> &[u8] {
+        &self.octets
+    }
+    /// The grammars in the file.
+    ///
+    /// ```
+    /// use exi::exi2::GrammarFile;
+    /// let file = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/reading.exig"))?;
+    /// assert!(file.grammars().stats().type_grammars > 0);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn grammars(&self) -> &Arc<GrammarSet> {
+        &self.set
+    }
+}
+
+impl core::fmt::Debug for GrammarFile {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("GrammarFile")
+            .field("octets", &self.octets.len())
+            .field("digest", &self.digest)
+            .finish()
+    }
+}
+
+/// Configuration for a [`StreamReader`].
+///
+/// ```
+/// use exi::exi2::{StreamConfig, StreamReader};
+/// use exi::Limits;
+/// let cfg = StreamConfig::new().limits(Limits::device()).skip_missing(true);
+/// let reader: StreamReader<64> = StreamReader::new(cfg)?;
+/// assert_eq!(reader.grammar(), None);
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone, Debug, Default)]
+pub struct StreamConfig {
+    pub(crate) limits: Limits,
+    pub(crate) known: BTreeMap<[u8; 32], GrammarFile>,
+    pub(crate) skip_missing: bool,
+}
+
+impl StreamConfig {
+    /// The default limits, and no known grammars.
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// let _: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn new() -> StreamConfig {
+        StreamConfig::default()
+    }
+    /// Sets the limits.
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// use exi::{ErrorKind, Limits};
+    /// let cfg = StreamConfig::new().limits(Limits::new().max_grammars(0));
+    /// let mut r: StreamReader = StreamReader::new(cfg)?;
+    /// r.feed(&[0x91, 0x01]);
+    /// r.feed(&[0; 32]);
+    /// assert_eq!(r.next().unwrap_err().kind(), ErrorKind::Limit);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn limits(self, limits: Limits) -> StreamConfig {
+        StreamConfig { limits, ..self }
+    }
+    /// Adds a grammar that streams may name by its digest.
+    ///
+    /// ```
+    /// use exi::exi2::{GrammarFile, StreamConfig};
+    /// let file = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/reading.exig"))?;
+    /// let cfg = StreamConfig::new().known(file);
+    /// # let _ = cfg;
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn known(mut self, file: GrammarFile) -> StreamConfig {
+        self.known.insert(file.digest, file);
+        self
+    }
+    /// Skips documents that have a length and use a grammar that is not
+    /// known. Otherwise they are `ErrorKind::Schema`.
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// use exi::{ErrorKind, Step};
+    /// // An unknown grammar, and a document of 4 octets that uses it.
+    /// let mut octets = vec![0x91, 0x01];
+    /// octets.extend([0; 32]);
+    /// octets.extend([0x13, 0x04, 0x00, 0x58, 0x80, 0x40]);
+    /// let read = |cfg| -> exi::Result<bool> {
+    ///     let mut r: StreamReader = StreamReader::new(cfg)?;
+    ///     r.feed(&octets);
+    ///     r.end_input();
+    ///     Ok(matches!(r.next()?, Step::End))
+    /// };
+    /// assert!(read(StreamConfig::new().skip_missing(true))?);
+    /// assert_eq!(read(StreamConfig::new()).unwrap_err().kind(), ErrorKind::Schema);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn skip_missing(self, on: bool) -> StreamConfig {
+        StreamConfig { skip_missing: on, ..self }
+    }
+}
+
+/// How a [`StreamWriter`] writes one document.
+///
+/// ```
+/// use exi::exi2::{DocumentConfig, StreamWriter};
+/// use exi::{EventSink, Options};
+/// let mut w = StreamWriter::new(Vec::new())?;
+/// w.start_document(DocumentConfig::new(Options::default()))?;
+/// w.start_element("a")?;
+/// w.end_element()?;
+/// w.end_document()?;
+/// assert_eq!(w.sink()[..3], [0x91, 0x12, 0x03]);           // with its length
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[derive(Clone, Debug)]
+pub struct DocumentConfig {
+    pub(crate) options: Options,
+    pub(crate) grammar: u32,
+    pub(crate) xml_1_1: bool,
+    pub(crate) streamed: bool,
+    pub(crate) embed: Vec<(OwnedName, u32)>,
+}
+
+impl DocumentConfig {
+    /// A document without a schema, sent whole with its length.
+    /// `options` may not have a `schemaId`.
+    ///
+    /// ```
+    /// use exi::exi2::{DocumentConfig, StreamWriter};
+    /// use exi::{ErrorKind, Options, SchemaId};
+    /// let named = Options::builder().schema_id(SchemaId::Nil).build()?;
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// let e = w.start_document(DocumentConfig::new(named)).unwrap_err();
+    /// assert_eq!(e.kind(), ErrorKind::Arg);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn new(options: Options) -> DocumentConfig {
+        DocumentConfig {
+            options,
+            grammar: 0,
+            xml_1_1: false,
+            streamed: false,
+            embed: Vec::new(),
+        }
+    }
+    /// Uses the grammar with this number.
+    ///
+    /// ```
+    /// use exi::exi2::{DocumentConfig, StreamWriter};
+    /// use exi::{ErrorKind, Options};
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// let cfg = DocumentConfig::new(Options::default()).grammar(1);
+    /// assert_eq!(w.start_document(cfg).unwrap_err().kind(), ErrorKind::Arg); // none added
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn grammar(self, number: u32) -> DocumentConfig {
+        DocumentConfig { grammar: number, ..self }
+    }
+    /// Says that the document is XML 1.1.
+    ///
+    /// ```
+    /// use exi::exi2::{DocumentConfig, StreamConfig, StreamReader, StreamWriter};
+    /// use exi::{EventSink, Options};
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// w.start_document(DocumentConfig::new(Options::default()).xml_1_1(true))?;
+    /// w.start_element("a")?;
+    /// w.end_element()?;
+    /// w.end_document()?;
+    /// let mut r: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// r.feed(w.sink());
+    /// r.next()?;
+    /// assert!(r.is_xml_1_1());
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn xml_1_1(self, on: bool) -> DocumentConfig {
+        DocumentConfig { xml_1_1: on, ..self }
+    }
+    /// Sends the document as it is written, without its length. A
+    /// reader that lacks its grammar cannot skip it, and
+    /// [`cancel_document`](StreamWriter::cancel_document) cannot take
+    /// it back.
+    ///
+    /// ```
+    /// use exi::exi2::{DocumentConfig, StreamWriter};
+    /// use exi::{EventSink, Options};
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// w.start_document(DocumentConfig::new(Options::default()).streamed())?;
+    /// w.start_element("a")?;
+    /// w.end_element()?;
+    /// w.end_document()?;
+    /// assert_eq!(w.sink()[..2], [0x91, 0x10]);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn streamed(self) -> DocumentConfig {
+        DocumentConfig { streamed: true, ..self }
+    }
+    /// Codes elements of this name with another grammar of the stream,
+    /// where a wildcard allows them and that grammar has them.
+    /// Elsewhere they are coded as usual.
+    ///
+    /// ```
+    /// use exi::exi2::{DocumentConfig, GrammarFile, StreamWriter};
+    /// use exi::{EventSink, Name, Options};
+    /// let receipts = GrammarFile::new(include_bytes!("../../fixtures/exi2-stream/receipts.exig"))?;
+    /// let request = Name::new("urn:xmpp:receipts", "request");
+    /// let write = |embed: bool| -> exi::Result<usize> {
+    ///     let mut w = StreamWriter::new(Vec::new())?;
+    ///     let n = w.grammar_by_digest(&receipts)?;
+    ///     let mut cfg = DocumentConfig::new(Options::default());
+    ///     if embed { cfg = cfg.embed(request.to_owned(), n); }
+    ///     w.start_document(cfg)?;
+    ///     w.start_element("message")?;
+    ///     w.start_element(request)?;
+    ///     w.end_element()?;
+    ///     w.end_element()?;
+    ///     w.end_document()?;
+    ///     Ok(w.sink().len())
+    /// };
+    /// assert!(write(true)? < write(false)?);              // the names are in the grammar
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn embed(mut self, name: OwnedName, grammar: u32) -> DocumentConfig {
+        self.embed.push((name, grammar));
+        self
+    }
+}
+
+/// Refuses what this build cannot do with a document (module table).
+pub(crate) fn check(
+    options: &Options,
+    embed: bool,
+    has_length: bool,
+) -> Result<()> {
+    let blocks = matches!(
+        options.coding(),
+        Coding::PreCompression | Coding::Compression
+    );
+    let unsupported = |detail| Err(Error::new(ErrorKind::Unsupported, detail));
+    if embed && (blocks || options.self_contained()) {
+        return unsupported(
+            "embedded fragments with compression or self-contained elements",
+        );
+    }
+    if options.coding() == Coding::Compression && !has_length {
+        return unsupported("a compressed document without its length");
+    }
+    if options.schema_id() != &SchemaId::Absent {
+        return Err(Error::new(
+            ErrorKind::Arg,
+            "EXI 2 names a grammar by number, not by schemaId",
+        ));
+    }
+    Ok(())
+}
+
+/// A string pool for one stream.
+pub(crate) fn strings() -> Result<GlobalStrings> {
+    GlobalStrings::new(GlobalConfig::new())
+}

@@ -90,6 +90,8 @@ pub mod informed;
 mod owned;
 mod registry;
 
+#[cfg(feature = "exi2")]
+pub(crate) use owned::GrammarList;
 pub use owned::OwnedGrammars;
 pub use registry::GrammarRegistry;
 
@@ -163,6 +165,9 @@ pub(crate) enum Terminal {
     DT,
     ER,
     SC,
+    /// An embedded fragment (EXI 2).
+    #[cfg(feature = "exi2")]
+    FR,
 }
 
 /// Counts describing a grammar set.
@@ -926,7 +931,14 @@ impl<'g> Grammars<'g> {
         // Only DT, CM and PI can change top-level productions; SC adds
         // the schema-informed fragment grammar.
         let sc = keep.sc && self.set.schema.is_some();
-        let keep = builtin::Keep { ns: false, sc, ..keep };
+        let keep = builtin::Keep {
+            ns: false,
+            sc,
+            // No fragment is embedded outside an element.
+            #[cfg(feature = "exi2")]
+            fr: false,
+            ..keep
+        };
         let key = (opts.fragment(), opts.strict(), keep);
         let mut tops = self.set.tops.lock().unwrap_or_else(|e| e.into_inner());
         tops.entry(key)

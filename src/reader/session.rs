@@ -14,6 +14,8 @@ use alloc::vec::Vec;
 
 use crate::engine::{self, DVal, Decoded, Slot, State, err};
 use crate::event::{Doctype, Event};
+#[cfg(feature = "exi2")]
+use crate::grammar::Grammars;
 use crate::grammar::Terminal;
 use crate::name::{GlobalName, Name};
 use crate::tables::SessionTables;
@@ -26,9 +28,25 @@ pub(super) struct Session<'g> {
     /// Namespace declarations in scope: depth, prefix, URI. A lexical
     /// xsi:type resolves its prefix with them.
     pub(super) ns: Vec<(u32, String, String)>,
+    /// EXI 2: the grammars an embedded fragment may use, by number, and
+    /// the change to make before the next event is read. The names of
+    /// the last event are in the tables it was read with.
+    #[cfg(feature = "exi2")]
+    pub(super) grammars: Vec<Option<&'g Grammars<'g>>>,
+    #[cfg(feature = "exi2")]
+    pub(super) change: Change<'g>,
 }
 
-impl Session<'_> {
+#[cfg(feature = "exi2")]
+#[derive(Default)]
+pub(super) enum Change<'g> {
+    #[default]
+    None,
+    Enter(&'g Grammars<'g>),
+    Leave,
+}
+
+impl<'g> Session<'g> {
     /// Commit a complete production. The popped frame supplies the end
     /// name.
     /// Whether the event is the start of the self-contained element
@@ -57,6 +75,8 @@ impl Session<'_> {
         match term {
             Terminal::SE(_) | Terminal::SeUri(_) | Terminal::SeAny => {
                 let (id, p) = dec.name.unwrap();
+                #[cfg(feature = "exi2")]
+                self.pass_embedded(id)?;
                 self.st.on_se(term, code, id, p)?;
             }
             Terminal::AT(_) | Terminal::AtUri(_) | Terminal::AtAny => {
@@ -135,6 +155,10 @@ impl Session<'_> {
                 while self.ns.last().is_some_and(|b| b.0 > depth) {
                     self.ns.pop();
                 }
+                #[cfg(feature = "exi2")]
+                if self.st.embedded_done() {
+                    self.change = Change::Leave;
+                }
             }
             Terminal::NS => {
                 let (u, p, _) =
@@ -152,9 +176,52 @@ impl Session<'_> {
                 self.tables.begin_self_contained();
                 self.st.begin_sc();
             }
+            #[cfg(feature = "exi2")]
+            Terminal::FR => {
+                let n = usize::try_from(dec.grammar).unwrap_or(usize::MAX);
+                let g = self.grammars.get(n).ok_or_else(|| {
+                    err(ErrorKind::Grammar, "a grammar number not in use")
+                })?;
+                self.change = Change::Enter(g.ok_or_else(|| {
+                    err(ErrorKind::Schema, "an embedded fragment uses a grammar that was not found")
+                })?);
+            }
             _ => self.st.on_misc(term, code)?,
         }
         Ok(())
+    }
+
+    /// Enters or leaves an embedded fragment, before an event is read.
+    #[cfg(feature = "exi2")]
+    pub(super) fn change_grammar(&mut self) -> Result<()> {
+        match core::mem::take(&mut self.change) {
+            Change::None => Ok(()),
+            Change::Enter(g) => {
+                self.tables.begin_embedded(g.initial());
+                self.st.begin_embedded(g)
+            }
+            Change::Leave => {
+                self.tables.end_embedded()?;
+                self.st.end_embedded()
+            }
+        }
+    }
+
+    /// If `id` is the element of an embedded fragment, moves the state
+    /// around the fragment along the wildcard that allows it.
+    #[cfg(feature = "exi2")]
+    fn pass_embedded(&mut self, id: NameId) -> Result<()> {
+        let Some(outer) = self.st.embedded_start() else { return Ok(()) };
+        let t = &self.tables;
+        let uri = t.uri_str(id.uri);
+        let (term, code) =
+            outer.wildcard(|n| t.uri_around(n) == uri)?.ok_or_else(|| {
+                err(
+                    ErrorKind::Grammar,
+                    "an embedded element no wildcard allows",
+                )
+            })?;
+        outer.pass_embedded(term, code)
     }
 
     pub(super) fn event<'a>(&'a self, dec: &'a Decoded) -> Event<'a> {
@@ -192,6 +259,8 @@ impl Session<'_> {
             Terminal::EE => Event::EndElement(current()),
             Terminal::ED => Event::EndDocument,
             Terminal::SC => Event::SelfContained,
+            #[cfg(feature = "exi2")]
+            Terminal::FR => unreachable!("not returned"),
             Terminal::NS => {
                 unreachable!("namespace follows a buffered start element")
             }

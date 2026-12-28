@@ -77,6 +77,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/xml/` | XML 1.0 and 1.1 text. `reader/` handles streaming input, parsing and event delivery. `whole.rs` and `whole/` read whole documents for the DOM and `visit`. `writer/tag.rs` writes start tags and namespaces. `scan.rs` holds the SSE2/SWAR byte scanners. libexi has its own parser on purpose |
 | `src/xsd/` | XSD 1.0 and 1.1 compiler (feature `xsd`) |
 | `src/validate.rs` | Validation of events and trees against schema grammars, without encoding |
+| `src/exi2/`, `exi2.rs` in `src/reader/` and `src/writer/`, `embed.rs` in `src/engine/` and `src/tables/` | EXI 2 preview (feature `exi2`): the module docs, grammar files and configuration; the stream reader and writer; embedded fragments |
 | `src/json/` | W3C EXI for JSON (feature `json`): `grammar.rs` the schema's grammars, `parse.rs` JSON text to events, `writer.rs` events to JSON text |
 | `src/html/` | HTML pipeline and the XHTML5 profile (features `html`, `html5ever`, `xhtml5`) |
 | `src/dom/` | Layer 2 document tree (feature `dom`). `mod.rs` holds the document; `node.rs` ids; `create.rs`, `edit.rs`, `content.rs`, `copy.rs`, `adopt.rs`, `names.rs`, `attr.rs`, `tree.rs`, `path.rs` operations; `ns.rs` and `repair.rs` namespaces; `builder.rs`, `insert.rs`, `events.rs`, `io.rs`, `options.rs` input and output; `parse.rs` XML text straight into a tree |
@@ -106,6 +107,7 @@ Defaults: `std`, `xml`, `bit-packed`, `compression`, `exig`.
 | `html`, `html5ever`, `xhtml5` | HTML input, HTML text parsing, XHTML5 profile grammars |
 | `json` | W3C EXI for JSON |
 | `profile` | W3C EXI Profile: `ExiProfile` limits learned grammars, productions and local value partitions. The limits are in `src/engine/state.rs` and `moves.rs` |
+| `exi2` | EXI 2 preview (implies `exig` and `bit-packed`). The wire is a draft: `EXI2-WIRE.md` in `exi2-testsuite`, and kilo is the other implementation |
 | `capi` | C ABI (implies `std`, `xml`, `dom`, `exig`) |
 
 ## Build and test
@@ -170,6 +172,9 @@ java -cp 'fixtures/jars/*' fixtures/MakeFixtures.java fixtures/manifest.tsv
 `fixtures/manifest.tsv` has one line per fixture: name, options, input, schema. The
 options are listed at the top of `fixtures/MakeFixtures.java`. Fixtures left out because
 of EXIficient bugs are noted in the manifest.
+
+`fixtures/exi2-stream/kilo.tsv` holds EXI 2 streams that kilo wrote, and
+`tests/exi2_stream.rs` compares libexi with them octet for octet.
 
 `tests/w3c.rs` runs the interoperability cases of the W3C EXI test suite against the
 encodings EXIficient made of them in 2013. `fixtures/fetch-w3c.sh` puts both in

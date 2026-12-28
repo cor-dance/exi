@@ -31,6 +31,8 @@ pub struct SessionTables<'a> {
     /// index forward by partition number and can skip maintaining
     /// `global_rev` / `lp.rev`.
     pub(super) track_value_rev: bool,
+    #[cfg(feature = "exi2")]
+    pub(super) embedding: super::embed::Embedding<'a>,
 }
 
 impl<'a> SessionTables<'a> {
@@ -50,6 +52,8 @@ impl<'a> SessionTables<'a> {
             names_total: 0,
             bytes_total: 0,
             track_value_rev: true,
+            #[cfg(feature = "exi2")]
+            embedding: Default::default(),
         }
     }
 
@@ -124,5 +128,7 @@ impl Drop for SessionTables<'_> {
         for p in &mut self.stack {
             p.release(g);
         }
+        #[cfg(feature = "exi2")]
+        self.embedding.release(g);
     }
 }

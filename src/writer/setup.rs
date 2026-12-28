@@ -268,6 +268,9 @@ pub struct Writer<'g, S: Sink> {
     /// `xml:space="preserve"` is in scope.
     pub(super) ctext: Option<CText>,
     pub(super) canonical_elements: Vec<CanonicalElement>,
+    /// Elements to embed with a grammar of their own (EXI 2).
+    #[cfg(feature = "exi2")]
+    pub(super) embeds: super::exi2::Embeds<'g>,
 }
 
 pub(super) struct Pending {
@@ -364,6 +367,8 @@ impl<'g, S: Sink> Writer<'g, S> {
             },
             ctext: None,
             canonical_elements: Vec::new(),
+            #[cfg(feature = "exi2")]
+            embeds: Vec::new(),
         })
     }
 

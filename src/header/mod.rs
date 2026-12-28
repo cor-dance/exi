@@ -153,6 +153,10 @@ mod sniff;
 mod tests;
 mod write;
 
+#[cfg(feature = "exi2")]
+pub(crate) use options_doc::{
+    Exi2, read as read_options, write as write_options,
+};
 pub(crate) use read::parse_header_split;
 pub use read::{ParsedHeader, parse_header};
 pub use sniff::{Sniff, sniff};

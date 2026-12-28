@@ -123,6 +123,10 @@ impl BodyInput<'_> {
 
 impl<'g, const N: usize> Reader<'g, N> {
     fn read_header(&mut self) -> Result<Option<()>> {
+        #[cfg(feature = "exi2")]
+        if let Some(opts) = self.exi2.as_mut().and_then(|x| x.given.take()) {
+            return self.start_body(opts).map(Some);
+        }
         let Some((n, final_input)) = self.limit() else {
             // A frame is held whole until `end_frame`.
             self.check_spill()?;
@@ -151,6 +155,10 @@ impl<'g, const N: usize> Reader<'g, N> {
         self.consume((h.body_offset_bits / 8) as usize);
         // A bit-packed body starts inside the header's last octet.
         self.bit = (h.body_offset_bits % 8) as u8;
+        self.start_body(opts).map(Some)
+    }
+
+    fn start_body(&mut self, opts: crate::Options) -> Result<()> {
         #[cfg(feature = "compression")]
         {
             self.block = match opts.coding() {
@@ -170,12 +178,22 @@ impl<'g, const N: usize> Reader<'g, N> {
             self.cfg.limits,
             SessionTables::new_for_reader,
         );
-        self.sess = Some(Session { st, tables, ns: Vec::new() });
+        self.sess = Some(Session {
+            st,
+            tables,
+            ns: Vec::new(),
+            #[cfg(feature = "exi2")]
+            grammars: Vec::new(),
+            #[cfg(feature = "exi2")]
+            change: Default::default(),
+        });
+        #[cfg(feature = "exi2")]
+        self.allow_embedded();
         self.depth_out = 0;
         self.sc_collect = false;
         self.phase = Phase::Body;
         self.dec.clear();
-        Ok(Some(()))
+        Ok(())
     }
 
     /// Consume the bits of one complete event or channel value. Leave
@@ -252,6 +270,8 @@ impl<'g, const N: usize> Reader<'g, N> {
         }
         let defer = self.blocks();
         let frame_bounded = frames && !self.frame_ends.is_empty();
+        #[cfg(feature = "exi2")]
+        self.sess.as_mut().unwrap().change_grammar()?;
         let event = self.read_body(|input, sess, dec| {
             let used = input.event(sess, dec, defer)?;
             Ok(((), used))
@@ -308,6 +328,19 @@ impl<'g, const N: usize> Reader<'g, N> {
                 }
                 _ => {}
             }
+        }
+        #[cfg(feature = "exi2")]
+        match term {
+            Terminal::FR => {
+                self.suppress = true;
+                // Any namespaces of the element around it have come.
+                self.collecting = false;
+            }
+            // The values of a block come after ED.
+            Terminal::ED if !self.blocks() && !self.suppress => {
+                self.end_exi2()?
+            }
+            _ => {}
         }
         // A self-contained element's fragment starts and ends on an
         // octet, and a stream ends with padding to one.

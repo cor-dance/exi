@@ -72,17 +72,126 @@ use crate::strings::GlobalStrings;
 /// drop(reader);
 /// ```
 pub struct OwnedGrammars {
-    // Raw pointers, since a reference or a `Box` here would claim
-    // memory that `grammars` also refers to. Freed in this order.
-    grammars: NonNull<Grammars<'static>>,
-    set: NonNull<GrammarSet>,
-    strings: NonNull<GlobalStrings>,
+    // Freed in this order.
+    attached: Attached,
+    _strings: Pool,
 }
 
 // SAFETY: it owns everything it points to, and nothing borrowed from it
 // is alive when it moves. The set is `Send + Sync`, so its `Arc` may
 // move too, and the pool is `Send`.
 unsafe impl Send for OwnedGrammars {}
+
+/// An owned string pool. A raw pointer, since a reference or a `Box`
+/// would claim memory that the grammars attached to it also refer to.
+struct Pool(NonNull<GlobalStrings>);
+
+impl Pool {
+    fn new(strings: GlobalStrings) -> Pool {
+        Pool(NonNull::from(Box::leak(Box::new(strings))))
+    }
+}
+
+impl Drop for Pool {
+    fn drop(&mut self) {
+        // SAFETY: made in `new` and freed once.
+        unsafe { drop(Box::from_raw(self.0.as_ptr())) }
+    }
+}
+
+/// A grammar set and its attachment to a [`Pool`], which has to outlive
+/// it.
+struct Attached {
+    // Raw pointers for the reason `Pool` gives.
+    grammars: NonNull<Grammars<'static>>,
+    set: NonNull<GrammarSet>,
+}
+
+impl Attached {
+    /// # Safety
+    ///
+    /// The result has to be dropped before `strings`.
+    unsafe fn new(set: Arc<GrammarSet>, strings: &Pool) -> Result<Attached> {
+        let set = Arc::into_raw(set);
+        // SAFETY: the set is freed in `drop`, after `grammars`, and the
+        // caller keeps the pool. Both change only through shared
+        // references.
+        unsafe {
+            match (*set).attach(&*strings.0.as_ptr()) {
+                Ok(g) => Ok(Attached {
+                    grammars: NonNull::from(Box::leak(Box::new(g))),
+                    set: NonNull::new_unchecked(set.cast_mut()),
+                }),
+                Err(e) => {
+                    drop(Arc::from_raw(set));
+                    Err(e)
+                }
+            }
+        }
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        // SAFETY: made in `new` and freed once, the borrower first.
+        unsafe {
+            drop(Box::from_raw(self.grammars.as_ptr()));
+            drop(Arc::from_raw(self.set.as_ptr().cast_const()));
+        }
+    }
+}
+
+/// The grammars of an EXI 2 stream by number, attached to one pool so
+/// that values can pass between them. Number 0 has no schema.
+#[cfg(feature = "exi2")]
+pub(crate) struct GrammarList {
+    // Freed in this order.
+    entries: alloc::vec::Vec<Option<Attached>>,
+    strings: Pool,
+}
+
+#[cfg(feature = "exi2")]
+impl GrammarList {
+    pub fn new(strings: GlobalStrings) -> Result<GrammarList> {
+        let mut list = GrammarList {
+            entries: alloc::vec::Vec::new(),
+            strings: Pool::new(strings),
+        };
+        list.push(Some(Arc::new(GrammarSet::schemaless())))?;
+        Ok(list)
+    }
+
+    /// Adds a grammar, or `None` for one that is not known, and returns
+    /// its number.
+    pub fn push(&mut self, set: Option<Arc<GrammarSet>>) -> Result<u32> {
+        // SAFETY: `entries` is dropped before `strings`.
+        let entry = set
+            .map(|s| unsafe { Attached::new(s, &self.strings) })
+            .transpose()?;
+        self.entries.push(entry);
+        Ok(self.entries.len() as u32 - 1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    /// Every grammar in order.
+    ///
+    /// # Safety
+    ///
+    /// The references are valid until the list is dropped, not for
+    /// `'static`.
+    pub unsafe fn all(
+        &self,
+    ) -> impl Iterator<Item = Option<&'static Grammars<'static>>> + '_ {
+        // SAFETY: entries are boxed and never removed; the caller keeps
+        // the list.
+        self.entries
+            .iter()
+            .map(|e| e.as_ref().map(|a| unsafe { a.grammars.as_ref() }))
+    }
+}
 
 const _: () = {
     const fn shared<T: Send + Sync>() {}
@@ -110,25 +219,10 @@ impl OwnedGrammars {
         set: impl Into<Arc<GrammarSet>>,
         strings: GlobalStrings,
     ) -> Result<OwnedGrammars> {
-        let set = Arc::into_raw(set.into());
-        let strings = Box::into_raw(Box::new(strings));
-        // SAFETY: both pointers are valid until freed, which is below
-        // or in `drop`, after `grammars` is gone. Nothing changes the
-        // set or the pool other than through shared references.
-        unsafe {
-            match (*set).attach(&*strings) {
-                Ok(g) => Ok(OwnedGrammars {
-                    grammars: NonNull::from(Box::leak(Box::new(g))),
-                    set: NonNull::new_unchecked(set.cast_mut()),
-                    strings: NonNull::new_unchecked(strings),
-                }),
-                Err(e) => {
-                    drop(Arc::from_raw(set));
-                    drop(Box::from_raw(strings));
-                    Err(e)
-                }
-            }
-        }
+        let strings = Pool::new(strings);
+        // SAFETY: `attached` is dropped before `_strings`.
+        let attached = unsafe { Attached::new(set.into(), &strings)? };
+        Ok(OwnedGrammars { attached, _strings: strings })
     }
 
     /// The grammars, for readers and writers. [`Grammars::strings`]
@@ -146,18 +240,7 @@ impl OwnedGrammars {
     pub fn get(&self) -> &Grammars<'_> {
         // SAFETY: valid until `self` is dropped, and the result borrows
         // `self`.
-        unsafe { self.grammars.as_ref() }
-    }
-}
-
-impl Drop for OwnedGrammars {
-    fn drop(&mut self) {
-        // SAFETY: made in `new` and freed once, the borrower first.
-        unsafe {
-            drop(Box::from_raw(self.grammars.as_ptr()));
-            drop(Arc::from_raw(self.set.as_ptr().cast_const()));
-            drop(Box::from_raw(self.strings.as_ptr()));
-        }
+        unsafe { self.attached.grammars.as_ref() }
     }
 }
 

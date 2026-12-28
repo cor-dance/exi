@@ -152,7 +152,7 @@ pub(crate) fn write_header_bits<E: Encoder>(
     e.nbit(S, 0, 5)?; // final version, EXI 1.0
     #[cfg(any(not(feature = "bare-header-only"), feature = "header-options"))]
     if with_options {
-        options_doc::write(e, opts)?;
+        options_doc::write(e, opts, None)?;
     }
     Ok(())
 }

@@ -31,6 +31,12 @@ The C ABI is still 0.14.
   Trees can take a prefix's binding away: `declare_ns` with a prefix and
   `""` was an error. `chars::is_char_1_1` and `chars::is_restricted_char`
   are its character classes.
+- A preview of EXI 2 in the module `exi2` (feature `exi2`, off by
+  default). `exi2::StreamReader` and `StreamWriter` read and write
+  streams of numbered grammars and documents, also with elements embedded
+  that have a grammar of their own. The format is a draft and will
+  change.
+- `XmlReader::is_xml_1_1`.
 - XSD 1.1. The compiler takes open content, larger `xs:all` groups,
   default attributes, `targetNamespace` on local declarations, several
   substitution groups, `xs:override` (it was

@@ -32,6 +32,7 @@
 //! | Validation against a schema ([`validate`]) | `pattern` facets and identity constraints |
 //! | HTML pages in and out (`html`, `html5ever`), the XHTML5 profile (`xhtml5`) | |
 //! | JSON in and out, as EXI for JSON (`json`) | |
+//! | A preview of EXI 2 streams (`exi2`) | embedded fragments with compression or self-contained elements |
 //! | The EXI Profile's memory limits (`profile`) | |
 //! | String tables shared across sessions | |
 //! | XML 1.0 and 1.1 text reader and writer (`xml`) | |
@@ -88,6 +89,7 @@
 //! | `dom` | layer 2: the document tree, after libxml2's, and schemas learned from example documents (feature `dom`) |
 //! | `html` | HTML pages as EXI events and back (features `html`, `html5ever`, `xhtml5`) |
 //! | `json` | W3C EXI for JSON (EXI4JSON) streams in and out (feature `json`) |
+//! | `exi2` | a preview of EXI 2: streams of numbered grammars and documents (feature `exi2`) |
 //! | `capi` | the C ABI (feature `capi`) |
 //!
 //! # A round trip
@@ -174,6 +176,8 @@ pub(crate) mod input;
 pub(crate) mod tables;
 
 // Text formats and schema compilation.
+#[cfg(feature = "exi2")]
+pub mod exi2;
 #[cfg(feature = "html")]
 pub mod html;
 #[cfg(feature = "json")]

@@ -89,8 +89,7 @@ impl<'g, const N: usize> Reader<'g, N> {
     pub(super) fn inflate_stream(&mut self) -> Result<bool> {
         let max = self.cfg.limits.get_max_block_bytes();
         loop {
-            let available = self.available();
-            let ended = self.ended;
+            let (available, ended) = self.limit().unwrap_or_default();
             let Reader { ring, spill, spilling, block, .. } = &mut *self;
             let b = block.as_mut().expect("inflated implies a block");
             if b.ready {
@@ -159,6 +158,10 @@ impl<'g, const N: usize> Reader<'g, N> {
             if b.group >= b.groups.len() {
                 b.next_block();
                 self.released = self.queue.len();
+                #[cfg(feature = "exi2")]
+                if matches!(self.queue.back(), Some((Out::ED, _))) {
+                    self.end_exi2()?;
+                }
                 return Ok(true);
             }
             let r = b.groups[b.group].clone();
@@ -184,12 +187,12 @@ impl<'g, const N: usize> Reader<'g, N> {
     fn acquire_group(&mut self) -> Result<bool> {
         let implicit = self.group_is_implicit();
         loop {
-            let available = self.available();
+            let (available, ended) = self.limit().unwrap_or_default();
             let b = self.block.as_mut().expect("values imply a block");
             if !b.inflating && (!b.ready || b.claimed) {
                 b.ready = false;
                 if implicit && available == 0 {
-                    if !self.ended {
+                    if !ended {
                         return Ok(false);
                     }
                     b.acquired = Some(b.group);
@@ -201,7 +204,7 @@ impl<'g, const N: usize> Reader<'g, N> {
                 return Ok(false);
             }
 
-            let available = self.available();
+            let (available, ended) = self.limit().unwrap_or_default();
             let b = self.block.as_mut().expect("values imply a block");
             let empty = b.z.out.is_empty();
             if implicit {
@@ -214,7 +217,7 @@ impl<'g, const N: usize> Reader<'g, N> {
                         b.claimed = true;
                         continue;
                     }
-                    if !self.ended {
+                    if !ended {
                         return Ok(false);
                     }
                     // Reading the group's values reports truncation.

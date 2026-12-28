@@ -53,6 +53,10 @@ impl<'g, S: Sink> Writer<'g, S> {
         if self.st.stack.is_empty() && self.st.top == Top::End {
             return Err(state("a second document element"));
         }
+        #[cfg(feature = "exi2")]
+        if let Some(production) = self.embed(n)? {
+            return Ok(production);
+        }
         let (term, code) =
             self.match_name(n.uri(), n.local_name(), true)?.ok_or_else(
                 || unencodable("no production for this element here"),
@@ -256,6 +260,10 @@ impl<'g, S: Sink> Writer<'g, S> {
                     self.tables.end_self_contained()?;
                     self.name_cache = NameCache::new();
                     self.st.end_sc()?;
+                }
+                #[cfg(feature = "exi2")]
+                if self.st.embedded_done() {
+                    self.end_embedded()?;
                 }
                 let depth = self.st.depth();
                 self.bindings.retain(|(_, _, d)| *d <= depth);

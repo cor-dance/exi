@@ -865,6 +865,27 @@ impl<'g, const N: usize> XmlReader<'g, N> {
     pub fn position(&self) -> Position {
         self.pos_now()
     }
+    /// Whether the document is XML 1.1, known once the event after
+    /// `StartDocument` has been returned. Give it to
+    /// [`XmlWriterConfig::xml_1_1`](crate::xml::XmlWriterConfig::xml_1_1)
+    /// to write the document as it was.
+    ///
+    /// ```
+    /// use exi::xml::{XmlConfig, XmlReader};
+    /// # use exi::{grammar::GrammarSet, strings::{GlobalConfig, GlobalStrings}};
+    /// # let strings = GlobalStrings::new(GlobalConfig::new())?;
+    /// # let set = GrammarSet::schemaless();
+    /// # let grammars = set.attach(&strings)?;
+    /// let mut r = XmlReader::<64>::new(XmlConfig::new(), &grammars);
+    /// r.feed(b"<?xml version='1.1'?><a>&#8;</a>");
+    /// r.next()?;                                               // StartDocument
+    /// r.next()?;
+    /// assert!(r.is_xml_1_1());
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn is_xml_1_1(&self) -> bool {
+        self.dtd.xml11
+    }
     ///
     /// ```
     /// use exi::{Step, xml::{XmlConfig, XmlReader}};

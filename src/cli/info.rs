@@ -111,6 +111,7 @@ pub(crate) fn features() {
             cfg!(feature = "json"),
             "EXI for JSON (EXI4JSON): --json",
         ),
+        ("exi2", cfg!(feature = "exi2"), "EXI 2 streams (preview, library)"),
         ("capi", cfg!(feature = "capi"), "the C ABI (libexi.so)"),
     ];
     for (name, on, what) in f {

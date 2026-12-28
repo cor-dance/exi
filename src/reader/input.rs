@@ -298,6 +298,14 @@ impl<'g, const N: usize> Reader<'g, N> {
     /// (frames only).
     pub(super) fn limit(&self) -> Option<(usize, bool)> {
         let avail = self.available();
+        #[cfg(feature = "exi2")]
+        if let Some(end) = self.exi2.as_ref().and_then(|x| x.end) {
+            let left = end - self.pos;
+            return Some(match usize::try_from(left) {
+                Ok(left) if left <= avail => (left, true),
+                _ => (avail, self.ended),
+            });
+        }
         if self.cfg.sequence != Sequence::Frames {
             return Some((avail, self.ended));
         }

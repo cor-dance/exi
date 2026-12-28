@@ -242,6 +242,9 @@ pub struct Reader<'g, const N: usize = 4096> {
     pub(super) sc_se: bool,
     pub(super) sc_ed: bool,
     pub(super) suppress: bool,
+    /// Reading the documents of an EXI 2 stream.
+    #[cfg(feature = "exi2")]
+    pub(super) exi2: Option<super::exi2::Item<'g>>,
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -311,6 +314,8 @@ impl<'g, const N: usize> Reader<'g, N> {
             sc_se: false,
             sc_ed: false,
             suppress: false,
+            #[cfg(feature = "exi2")]
+            exi2: None,
         })
     }
 
@@ -344,16 +349,22 @@ impl<'g, const N: usize> Reader<'g, N> {
         self.spill.clear();
         self.spilling = false;
         self.ended = false;
+        self.pos = 0;
+        self.fed = 0;
+        self.frame_ends.clear();
+        self.events = 0;
+        self.clear();
+    }
+
+    /// Forgets the stream being read, and keeps its input and where
+    /// that is.
+    pub(super) fn clear(&mut self) {
         self.poisoned = false;
         self.phase = Phase::Header;
         self.sess = None;
         self.dec.clear();
         self.out = Out::None;
-        self.pos = 0;
         self.bit = 0;
-        self.fed = 0;
-        self.frame_ends.clear();
-        self.events = 0;
         self.depth_out = 0;
         self.skip_to = None;
         self.queue.clear();

@@ -107,6 +107,8 @@ mod canonical;
 mod config;
 mod deviations;
 mod dynamic;
+#[cfg(feature = "exi2")]
+pub(crate) mod exi2;
 mod output;
 mod setup;
 mod tag;

@@ -73,6 +73,9 @@ bit-packed = []
 compression = ["std", "dep:flate2"]
 # W3C EXI for JSON (EXI4JSON, https://www.w3.org/TR/exi-for-json/).
 json = []
+# A preview of EXI 2 (exi::exi2): streams of numbered grammars and documents. The format is a
+# draft and will change without a new major version.
+exi2 = ["exig", "bit-packed"]
 # W3C EXI Profile for limiting dynamic memory usage (https://www.w3.org/TR/exi-profile/).
 profile = []
 

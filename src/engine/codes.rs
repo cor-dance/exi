@@ -41,6 +41,19 @@ fn pruned(full: &[(Terminal, EventCode)], keep: Keep) -> CodeTable {
     CodeTable::pruned(full, crate::grammar::builtin::keeps(keep))
 }
 
+/// SE(\*) or SE(uri:\*).
+#[cfg(feature = "exi2")]
+fn is_wildcard(p: &IProd) -> bool {
+    matches!(p.term, Terminal::SeAny | Terminal::SeUri(_))
+}
+
+fn embedded(_keep: Keep) -> u16 {
+    #[cfg(feature = "exi2")]
+    return _keep.fr as u16;
+    #[cfg(not(feature = "exi2"))]
+    0
+}
+
 /// Code and part widths from the same grammar lookup. A pending SE
 /// keeps both until its attributes arrive.
 #[derive(Clone, Copy)]
@@ -315,19 +328,30 @@ impl<'g> State<'g> {
                     }));
                 }
                 let prods = td.state(state);
-                if state == 0 && fresh && (td.castable || nillable) {
+                #[cfg(feature = "exi2")]
+                let fr = self.keep.fr && prods.iter().any(is_wildcard);
+                #[cfg(not(feature = "exi2"))]
+                let fr = false;
+                if fr || state == 0 && fresh && (td.castable || nillable) {
                     return Ok(self.cached(key, || {
                         let mut t =
                             CodeTable::flat(prods.iter().map(|p| p.term));
                         let n = prods.len() as u32;
                         let mut k = 0;
-                        if td.castable {
+                        let fresh = state == 0 && fresh;
+                        if fresh && td.castable {
                             t.push(Terminal::AT(XSI_TYPE), &[n, k]);
                             k += 1;
                         }
-                        if nillable {
+                        if fresh && nillable {
                             t.push(Terminal::AT(XSI_NIL), &[n, k]);
+                            k += 1;
                         }
+                        #[cfg(feature = "exi2")]
+                        if fr {
+                            t.push(Terminal::FR, &[n + (k > 0) as u32]);
+                        }
+                        let _ = k;
                         t
                     }));
                 }
@@ -345,6 +369,7 @@ impl<'g> State<'g> {
             | (k.dtd as u16) << 3
             | (k.comments as u16) << 4
             | (k.pis as u16) << 5
+            | embedded(k) << 6
     }
 
     /// The table for `key`, cached per stream and shared across streams
@@ -446,6 +471,17 @@ impl<'g> State<'g> {
         second(&mut full, &mut k, Terminal::ER);
         full.push((Terminal::CM, EventCode::new(&[n, k, 0])));
         full.push((Terminal::PI, EventCode::new(&[n, k, 1])));
+        // After the last code as long as that of the state's own
+        // wildcard, or of the SE(*) added above.
+        #[cfg(feature = "exi2")]
+        full.push((
+            Terminal::FR,
+            if !empty && prods.iter().any(is_wildcard) {
+                EventCode::new(&[n + 1])
+            } else {
+                EventCode::new(&[n, k + 1])
+            },
+        ));
         pruned(&full, self.keep)
     }
 }

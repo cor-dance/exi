@@ -74,14 +74,14 @@ impl SessionTables<'_> {
         self.cur.slots.get(n as usize).map(|s| s.id)
     }
     pub(crate) fn local_values(&self, name: NameId) -> Option<&LocalPart> {
-        self.cur.local.get(&name)
+        self.cur.local.get(&self.partition(name)?)
     }
     /// The value's local number if it has one, else its global number
     /// (R10).
     pub fn find_value(&self, name: NameId, id: ValueId) -> ValueHit {
         if self.rules.local_partitions {
             if let Some(&n) =
-                self.cur.local.get(&name).and_then(|lp| lp.rev.get(&id))
+                self.local_values(name).and_then(|lp| lp.rev.get(&id))
             {
                 return ValueHit::Local(n);
             }
@@ -132,6 +132,7 @@ impl SessionTables<'_> {
             return Ok(None);
         }
         self.check_value(s.len())?;
+        let name = self.new_partition(name)?;
         let id = self.initial.global.values().intern_id(s)?;
         self.place_value(name, id, s.len() as u32);
         Ok(Some(id))
@@ -154,6 +155,19 @@ impl SessionTables<'_> {
             ));
         }
         Ok(())
+    }
+
+    /// The key of the local value partition of `name`. Only a document
+    /// with embedded fragments (EXI 2) has other keys.
+    #[cfg(not(feature = "exi2"))]
+    #[inline]
+    fn partition(&self, name: NameId) -> Option<NameId> {
+        Some(name)
+    }
+    #[cfg(not(feature = "exi2"))]
+    #[inline]
+    fn new_partition(&mut self, name: NameId) -> Result<NameId> {
+        Ok(name)
     }
 
     /// Checks the value limits for adding `len` bytes; the bytes of the

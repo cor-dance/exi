@@ -206,6 +206,8 @@
 use crate::Limits;
 
 mod cache;
+#[cfg(feature = "exi2")]
+mod embed;
 mod initial;
 mod names;
 mod partitions;
@@ -221,4 +223,5 @@ pub(crate) use self::initial::XSD_TYPES;
 pub use self::initial::{Initial, InitialEntries, UriEntry};
 pub use self::rules::ValueRules;
 pub use self::session::SessionTables;
+pub(crate) use self::values::LocalPart;
 pub use self::values::ValueHit;

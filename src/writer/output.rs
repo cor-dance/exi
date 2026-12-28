@@ -220,7 +220,7 @@ impl<'g, S: Sink> Writer<'g, S> {
     }
 
     /// The sink, for the C API's accumulating writer.
-    #[cfg(feature = "capi")]
+    #[cfg(any(feature = "capi", feature = "exi2"))]
     pub(crate) fn sink_mut(&mut self) -> &mut S {
         &mut self.enc.sink_mut().sink
     }

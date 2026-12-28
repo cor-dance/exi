@@ -41,6 +41,8 @@ use rustc_hash::FxBuildHasher;
 use crate::{Error, ErrorKind, NameId};
 
 mod codes;
+#[cfg(feature = "exi2")]
+mod embed;
 mod moves;
 mod probe;
 mod setup;

@@ -191,6 +191,7 @@ The defaults are `std`, `xml`, `bit-packed`, `compression` and `exig`.
 | `html`, `html5ever`, `xhtml5` | HTML in and out, HTML parsing, the XHTML5 profile |
 | `json` | JSON in and out (EXI for JSON) |
 | `profile` | the EXI Profile: limits on learned grammars and local string tables |
+| `exi2` | a preview of EXI 2: streams of numbered grammars and documents. The format is a draft and will change |
 | `capi` | the C ABI (`libexi.so`) |
 
 ## Fixed grammar in firmware

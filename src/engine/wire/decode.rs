@@ -56,6 +56,9 @@ pub(crate) struct Decoded {
     /// (pre-compression and compression decode a block's values after
     /// its structure).
     pub deferred: bool,
+    /// The grammar of an embedded fragment.
+    #[cfg(feature = "exi2")]
+    pub grammar: u64,
 }
 
 impl Decoded {
@@ -198,6 +201,11 @@ pub(crate) fn decode<D: Decoder, T: ReadTables + ?Sized>(
             }
         }
         Terminal::SC | Terminal::EE | Terminal::ED => {}
+        #[cfg(feature = "exi2")]
+        Terminal::FR => {
+            let octets = limits.get_max_integer_octets();
+            out.grammar = read_uint(d, Channel::Structure, octets)?;
+        }
     }
     Ok(())
 }

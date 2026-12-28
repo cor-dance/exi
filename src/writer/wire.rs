@@ -77,7 +77,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         let id = self
             .st
             .schema
-            .and_then(|_| self.cfg.grammars.set().name_id(uri, local));
+            .and_then(|_| self.st.grammars.set().name_id(uri, local));
         #[cfg(not(feature = "std"))]
         let id: Option<NameId> = None;
         let u = id.map(|n| n.uri).or_else(|| self.tables.find_uri_str(uri));

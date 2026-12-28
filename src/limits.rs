@@ -29,6 +29,8 @@
 //! | `max_entity_depth` | 8 | 2 | entity references being expanded inside each other | XML reader |
 //! | `max_block_events` | 4 194 304 | 4 096 | events of one pre-compression or compression block, which the reader holds until the block's values are read | reader |
 //! | `max_block_bytes` | 67 108 864 | 65 536 | octets one DEFLATE stream inflates to | reader |
+//! | `max_grammars` | 256 | 16 | grammars one EXI 2 stream adds (feature `exi2`) | EXI 2 reader |
+//! | `max_grammar_bytes` | 1 048 576 | 16 384 | octets of the `.exig` files inside one EXI 2 stream (feature `exi2`) | EXI 2 reader |
 //!
 //! The defaults are placeholders until the benchmark suite tunes them
 //! against real documents. A limit of 0 is allowed and means
@@ -64,6 +66,10 @@ pub struct Limits {
     max_entity_depth: u32,
     max_block_events: u64,
     max_block_bytes: u64,
+    #[cfg(feature = "exi2")]
+    max_grammars: u32,
+    #[cfg(feature = "exi2")]
+    max_grammar_bytes: u64,
 }
 
 impl Limits {
@@ -89,6 +95,10 @@ impl Limits {
             max_entity_depth: 8,
             max_block_events: 4194304,
             max_block_bytes: 67108864,
+            #[cfg(feature = "exi2")]
+            max_grammars: 256,
+            #[cfg(feature = "exi2")]
+            max_grammar_bytes: 1048576,
         }
     }
     /// Small limits for microcontrollers with a heap (table above).
@@ -113,6 +123,10 @@ impl Limits {
             max_entity_depth: 2,
             max_block_events: 4096,
             max_block_bytes: 65536,
+            #[cfg(feature = "exi2")]
+            max_grammars: 16,
+            #[cfg(feature = "exi2")]
+            max_grammar_bytes: 16384,
         }
     }
     /// Sets the maximum element nesting depth.
@@ -397,6 +411,48 @@ impl Limits {
     /// ```
     pub const fn get_max_block_bytes(&self) -> u64 {
         self.max_block_bytes
+    }
+    /// Sets the maximum number of grammars one EXI 2 stream adds.
+    ///
+    /// ```
+    /// use exi::limits::Limits;
+    /// assert_eq!(Limits::new().max_grammars(8).get_max_grammars(), 8);
+    /// ```
+    #[cfg(feature = "exi2")]
+    pub const fn max_grammars(self, n: u32) -> Self {
+        Limits { max_grammars: n, ..self }
+    }
+    /// Returns the maximum number of grammars one EXI 2 stream adds.
+    ///
+    /// ```
+    /// use exi::limits::Limits;
+    /// assert!(Limits::device().get_max_grammars() < Limits::new().get_max_grammars());
+    /// ```
+    #[cfg(feature = "exi2")]
+    pub const fn get_max_grammars(&self) -> u32 {
+        self.max_grammars
+    }
+    /// Sets the maximum number of octets of the `.exig` files inside
+    /// one EXI 2 stream.
+    ///
+    /// ```
+    /// use exi::limits::Limits;
+    /// assert_eq!(Limits::new().max_grammar_bytes(8).get_max_grammar_bytes(), 8);
+    /// ```
+    #[cfg(feature = "exi2")]
+    pub const fn max_grammar_bytes(self, n: u64) -> Self {
+        Limits { max_grammar_bytes: n, ..self }
+    }
+    /// Returns the maximum number of octets of the `.exig` files inside
+    /// one EXI 2 stream.
+    ///
+    /// ```
+    /// use exi::limits::Limits;
+    /// assert!(Limits::device().get_max_grammar_bytes() < Limits::new().get_max_grammar_bytes());
+    /// ```
+    #[cfg(feature = "exi2")]
+    pub const fn get_max_grammar_bytes(&self) -> u64 {
+        self.max_grammar_bytes
     }
 }
 

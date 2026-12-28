@@ -6,7 +6,7 @@
 set -eu
 c=fuzz/corpus
 mkdir -p $c/xml $c/exi $c/exig $c/xsd $c/roundtrip $c/learn $c/cdom $c/csax $c/cexi \
-    $c/json $c/validate $c/profile
+    $c/json $c/validate $c/profile $c/exi2
 
 # $1 target, $2 first bytes (octal, or "" for none), then files.
 add() {
@@ -44,8 +44,14 @@ add xsd "" $(find fixtures/input -name '*.xsd') $(find fixtures/w3c/data -name '
 add xsd "" fuzz/fuzz_targets/support/xsd_1_1.xsd
 add json 0 fixtures/input/json/*.json
 add json 005 fixtures/exificient/json/*.exi
+add exi2 0 $xml
+# The streams in the last column, as octets.
+grep -v '^#' fixtures/exi2-stream/kilo.tsv | while IFS='	' read -r name _ _ _ _ xml hex; do
+    printf '\001%s' "$xml" > $c/exi2/$name.xml
+    { printf '\200'; printf '%s' "${hex:-$xml}" | xxd -r -p; } > $c/exi2/$name
+done
 add validate 0 fuzz/fuzz_targets/support/validate.xml
 
-for t in xml exi exig xsd roundtrip learn cdom csax cexi json validate profile; do
+for t in xml exi exig xsd roundtrip learn cdom csax cexi json validate profile exi2; do
     printf '%-10s %s\n' $t "$(ls $c/$t | wc -l)"
 done

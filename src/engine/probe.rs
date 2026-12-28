@@ -9,12 +9,14 @@
 // communicating that changes are made under these same conditions.
 //
 
+#[cfg(feature = "exi2")]
+use alloc::string::String;
 use alloc::vec::Vec;
 
 use super::err;
 use crate::coding::names::{ReadTables, ValueRead};
 use crate::strings::ValueId;
-use crate::tables::SessionTables;
+use crate::tables::{LocalPart, SessionTables};
 use crate::{ErrorKind, NameId, Result};
 
 /// [`ReadTables`] over session tables that changes nothing: additions
@@ -29,6 +31,10 @@ pub(crate) struct Probe<'p, 'a> {
     /// Values added: in all, and by name for the local partitions.
     values: u32,
     local_values: Vec<(NameId, u32)>,
+    /// With embedded fragments a new name can have values already: the
+    /// URIs added, and the local names with their URI numbers.
+    #[cfg(feature = "exi2")]
+    texts: (Vec<String>, Vec<(u32, String)>),
 }
 
 impl<'p, 'a> Probe<'p, 'a> {
@@ -40,7 +46,30 @@ impl<'p, 'a> Probe<'p, 'a> {
             prefixes: Vec::new(),
             values: 0,
             local_values: Vec::new(),
+            #[cfg(feature = "exi2")]
+            texts: Default::default(),
         }
+    }
+
+    fn local_part(&self, name: NameId) -> Option<&LocalPart> {
+        #[cfg(feature = "exi2")]
+        if self.t.embeds() {
+            let (uris, locals) = &self.texts;
+            let before = self.t.local_count(name.uri);
+            let local = match name.local.checked_sub(before) {
+                None => self.t.local_str(name.uri, name.local)?,
+                Some(i) => {
+                    let mut new = locals.iter().filter(|l| l.0 == name.uri);
+                    &new.nth(i as usize)?.1
+                }
+            };
+            let uri = match name.uri.checked_sub(self.t.uri_count()) {
+                None => self.t.uri_str(name.uri)?,
+                Some(i) => uris.get(i as usize)?,
+            };
+            return self.t.local_values_of(uri, local);
+        }
+        self.t.local_values(name)
     }
 }
 
@@ -59,16 +88,24 @@ impl ReadTables for Probe<'_, '_> {
     fn uri_count(&self) -> u32 {
         self.t.uri_count() + self.uris
     }
-    fn add_uri(&mut self, _: &str) -> Result<u32> {
+    fn add_uri(&mut self, _s: &str) -> Result<u32> {
         let n = self.uri_count();
+        #[cfg(feature = "exi2")]
+        if self.t.embeds() {
+            self.texts.0.push(_s.into());
+        }
         self.uris += 1;
         Ok(n)
     }
     fn local_count(&self, uri: u32) -> u32 {
         self.t.local_count(uri) + added(&self.locals, uri)
     }
-    fn add_local(&mut self, uri: u32, _: &str) -> Result<u32> {
+    fn add_local(&mut self, uri: u32, _s: &str) -> Result<u32> {
         let n = self.local_count(uri);
+        #[cfg(feature = "exi2")]
+        if self.t.embeds() {
+            self.texts.1.push((uri, _s.into()));
+        }
         bump(&mut self.locals, uri);
         Ok(n)
     }
@@ -98,7 +135,8 @@ impl ReadTables for Probe<'_, '_> {
         self.t.global_value_count_after(self.values)
     }
     fn local_value_count(&self, name: NameId) -> u32 {
-        self.t.local_value_count(name) + added(&self.local_values, name)
+        self.local_part(name).map_or(0, LocalPart::count)
+            + added(&self.local_values, name)
     }
     // A value added in this event has no text yet: its hit reads as an
     // empty literal. Only the bits read matter here.
@@ -115,7 +153,7 @@ impl ReadTables for Probe<'_, '_> {
         };
         let t = self.t;
         let id = if local {
-            t.local_values(name).and_then(|p| p.get(n))
+            self.local_part(name).and_then(|p| p.get(n))
         } else {
             t.global_value(n)
         };
