@@ -1598,6 +1598,31 @@ fn wide_states_stop_at_a_limit() {
     assert!(!fits(&set, "<r><b/><b/></r>"));
 }
 
+/// Each copy of a wildcard matches every namespace it lists, so a short
+/// schema can need copies times namespaces of work.
+#[test]
+fn namespace_lists_count_as_work() {
+    let compile = |copies: usize, uris: usize| {
+        let list: Vec<_> = (0..uris).map(|i| format!("u{i}")).collect();
+        let body = format!(
+            r#"<xs:element name="r"><xs:complexType>
+              <xs:choice minOccurs="{copies}" maxOccurs="{copies}">
+                <xs:any namespace="{}" processContents="lax"/>
+              </xs:choice></xs:complexType></xs:element>"#,
+            list.join(" ")
+        );
+        XsdCompiler::new()
+            .document("s.xsd", &schema("", &body))
+            .compile("s.xsd")
+    };
+    let start = std::time::Instant::now();
+    let err = compile(20_000, 2_000).unwrap_err();
+    assert_eq!(err.kind(), ErrorKind::Limit);
+    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    // Smaller, it compiles.
+    compile(20, 50).unwrap();
+}
+
 /// `xs:decimal` has no largest value. One that does not fit `Decimal`
 /// is a `BigDecimal`.
 #[cfg(feature = "bit-packed")]

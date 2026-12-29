@@ -78,6 +78,9 @@ pub(super) fn content_states(
                 }
             }
         }
+        let more = |n: usize| n.saturating_sub(1);
+        let keys: usize = follows.iter().map(|&q| more(g.keys[q].len())).sum();
+        g.spend(keys + more(between.len()) * set.len())?;
         // Group by what each position matches. Groups are ordered by
         // rank, then by the first leaf particle in schema order that
         // gives this state the terminal (EXI §8.5.4.3).
@@ -112,6 +115,8 @@ pub(super) fn content_states(
                 .range((2, 0)..)
                 .flat_map(|(_, any)| any.target.iter().copied())
                 .collect();
+            let uris = groups.range((1, 0)..(2, 0)).count();
+            g.spend(uris.saturating_mul(any.len()))?;
             for (_, uri) in groups.range_mut((1, 0)..(2, 0)) {
                 uri.target.extend(&any);
             }

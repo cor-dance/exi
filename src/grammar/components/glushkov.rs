@@ -191,9 +191,9 @@ impl Glushkov {
                     .iter()
                     .map(|(e, n)| TermKey::Elem(*e, n.clone()))
                     .collect();
-                Ok(self.position(keys))
+                self.position(keys)
             }
-            Term::Any(wild) => Ok(self.position(TermKey::of(wild))),
+            Term::Any(wild) => self.position(TermKey::of(wild)),
             Term::Seq(items) => {
                 let mut out = Self::empty();
                 for it in items {
@@ -222,20 +222,23 @@ impl Glushkov {
         self.seen.entry(k.order_key()).or_insert(next);
     }
 
-    pub(super) fn position(&mut self, keys: Vec<TermKey>) -> Frag {
+    pub(super) fn position(&mut self, keys: Vec<TermKey>) -> Result<Frag> {
+        self.spend(keys.len().saturating_sub(1))?;
         let p = self.keys.len();
         for k in &keys {
             self.name(k);
         }
         self.keys.push(keys);
         self.follow.push(BTreeSet::new());
-        Frag { nullable: false, first: [p].into(), last: [p].into() }
+        Ok(Frag { nullable: false, first: [p].into(), last: [p].into() })
     }
 }
 
 /// Work allowed per state, in follow entries: positions added to
 /// follow sets and positions read from them. A model with few states
-/// can still have thousands of positions in each one.
+/// can still have thousands of positions in each one. A position that
+/// matches many names or namespaces also costs one for each past the
+/// first, every time it is made or read.
 pub(super) const WORK_PER_STATE: usize = 64;
 
 pub(super) fn too_many_states() -> Error {
