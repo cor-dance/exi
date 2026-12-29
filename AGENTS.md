@@ -222,6 +222,7 @@ python3 benches/xmpp/gen_sessions.py          # regenerate the synthetic XMPP se
 cargo bench --bench throughput --features dom,xsd     # main paths, tree and learning cases
 cargo bench --bench codecs --features dom,xhtml5,html5ever [-- --quick | -- stanzas]
 cargo bench --bench xhtml5 --features xhtml5,html5ever [-- pages...]
+cargo bench --bench exi2 --features dom,exi2 [-- --quick | chat]   # small messages on one connection
 cargo bench --bench device --no-default-features --features std,bit-packed,exig [-- --server]
 benches/compare.sh [files...]                 # against xmllint, gzip, xz, zstd, EXIficient
 ```
@@ -244,6 +245,11 @@ Findings so far (synthetic XMPP data):
 - Per stanza, zstd with a trained dictionary is smallest: about 18–29 % of the text with
   strict pre-compression. XML text with the same dictionary comes close.
 - Session-wide zlib gives 10–22 %.
+- EXI 2 with a known grammar takes 27–51 % of the text for small messages (`benches/exi2.rs`),
+  about 2 octets a message more than EXI 1 with everything agreed, and 13 fewer than EXI 1
+  that names its schema. gzip or zstd on each message alone gives 55–71 %, XML text with a
+  zstd dictionary 34–43 %, session-wide zstd 9–20 %. A zstd dictionary over EXI 2 (not in the
+  draft) gives 19–30 %.
 - For whole documents, pre-compression + LZ4 (7.1 %) beats bit-packing (22.1 %).
 - Resetting compression per stanza stops one stanza's content from changing another's
   size. Within a stanza, the compressed length still leaks content (CRIME-style).

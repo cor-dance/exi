@@ -250,11 +250,12 @@ cargo test --all-features --test w3c -- --nocapture
 ```sh
 cargo bench --features dom,xsd
 cargo bench --bench codecs --features dom,xhtml5,html5ever
+cargo bench --bench exi2 --features dom,exi2          # small messages, EXI 2 preview
 benches/compare.sh            # against xmllint, gzip, xz, zstd and EXIficient
 ```
 
 `compare.sh` uses hyperfine for times when it is installed. The XMPP sessions the
-`codecs` bench reads are made by `python3 benches/xmpp/gen_sessions.py`.
+`codecs` and `exi2` benches read are made by `python3 benches/xmpp/gen_sessions.py`.
 
 ## Status
 

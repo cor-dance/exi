@@ -149,6 +149,7 @@ fn features() -> Vec<&'static str> {
         ("html5ever", cfg!(feature = "html5ever")),
         ("xhtml5", cfg!(feature = "xhtml5")),
         ("capi", cfg!(feature = "capi")),
+        ("exi2", cfg!(feature = "exi2")),
     ];
     all.iter().filter(|(_, on)| *on).map(|(n, _)| *n).collect()
 }
