@@ -37,7 +37,11 @@ fn read<const N: usize>(
     size: usize,
     skip: bool,
 ) -> (Vec<OwnedEvent>, Option<ErrorKind>) {
-    let limits = Limits::new().max_grammar_bytes(8192).max_grammars(16);
+    // The writer has no limit on integers.
+    let limits = Limits::new()
+        .max_grammar_bytes(8192)
+        .max_grammars(16)
+        .max_integer_octets(1 << 20);
     let mut cfg = StreamConfig::new().limits(limits).skip_missing(skip);
     for f in files() {
         cfg = cfg.known(f.clone());
