@@ -109,3 +109,10 @@ path = "fuzz_targets/exi2.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "cexi2"
+path = "fuzz_targets/cexi2.rs"
+test = false
+doc = false
+bench = false

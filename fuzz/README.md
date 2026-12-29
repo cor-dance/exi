@@ -37,6 +37,7 @@ doing the same thing agree:
 | `validate` | flags byte, XML text | `Document::validate` and `Validator` agree; a strict stream holds every document that is valid. Comments and PIs are not kept: a strict stream refuses a typed value cut in two by one |
 | `profile` | flags byte, limits byte, XML text or an EXI stream | a stream within the EXI Profile's limits keeps the content, and a reader without the profile reads the same; `next` and `decode_all` agree on any stream |
 | `exi2` | flags byte, XML text or an EXI 2 stream | a document written with and without embedded elements reads back with its content, in any pieces; any stream gives the same events and end in any pieces |
+| `cexi2` | an EXI 2 stream, or config bytes and calls | EXI 2 through the C API: any stream gives the same events and end in any pieces; writer calls in any order, with good and bad arguments: each finished document reads back with what was accepted, also after others were refused or taken back. `CEXI2_TRACE=1` prints the calls when replaying |
 
 The first byte of the targets with flags chooses the options: the
 XML reader's reporting, the schema, the size of the pieces, the coding,
