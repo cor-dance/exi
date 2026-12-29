@@ -6,7 +6,9 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
-## Unreleased
+## 0.7.0 (2026-12-29)
+
+The C ABI is still 0.14.
 
 ### Added
 
@@ -22,6 +24,12 @@ ABI. Versions follow [Semantic Versioning]; before
   the same configuration: 4 to 9 % faster for small messages.
   `DocumentConfig` is `PartialEq`.
 
+### Changed
+
+- C readers and writers that share an `exi_strings` attach each grammar
+  set to it once. With the XHTML5 grammars, a new reader takes 0.5 µs in
+  place of 28 µs.
+
 ### Fixed
 
 - `GrammarSet::from_exig`, and Rust from `compile_to_rust`, keep the
@@ -30,6 +38,10 @@ ABI. Versions follow [Semantic Versioning]; before
   event codes in streams that are not strict. The octets of `.exig`
   files stay the same, except where a type's states are all written out
   and the file had left that state out or numbered it too late.
+  Make the Rust again for a schema with `xs:anyAttribute`.
+- The XSD compiler counts each namespace a wildcard lists toward its
+  work limit. A small schema with many long lists took minutes or ran out
+  of memory; it fails with `ErrorKind::Limit`.
 
 ## 0.6.0 (2026-12-28)
 
