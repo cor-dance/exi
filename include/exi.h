@@ -297,7 +297,8 @@ typedef struct exi_reader_config {
     exi_grammar_set *grammars;  /* NULL: schema-less */
     const exi_limits *limits;
     exi_strings *strings;   /* NULL: private tables, with their own copy of the
-                               schema's strings; share one to save memory */
+                               schema's strings; share one to save memory and
+                               attach each grammar set only once */
     uint32_t input_buffer_size; /* 0 (4096), 64, 256, 1024, 4096, 16384 or 65536 */
     uint32_t _pad;
 } exi_reader_config;
@@ -345,7 +346,8 @@ typedef struct exi_writer_config {
     void *write_user;
     const exi_limits *limits;
     exi_strings *strings;   /* NULL: private tables, with their own copy of the
-                               schema's strings; share one to save memory */
+                               schema's strings; share one to save memory and
+                               attach each grammar set only once */
 } exi_writer_config;
 
 /* ----- functions ----- */

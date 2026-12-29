@@ -9,10 +9,16 @@
 // communicating that changes are made under these same conditions.
 //
 
+use std::vec::Vec;
+
 use super::*;
 
 /// New global string tables; NULL config: defaults. NULL on a bad
 /// config.
+///
+/// The tables keep each grammar set used with them attached, so the
+/// next reader or writer starts sooner. A set the caller has released
+/// is let go when another is attached, or with the tables.
 ///
 /// # Safety
 ///
@@ -67,6 +73,7 @@ pub unsafe extern "C" fn exi_strings_new(
         match crate::strings::GlobalStrings::new(g) {
             Ok(strings) => Box::into_raw(Box::new(StringsObj {
                 magic: MAGIC_STRINGS,
+                attached: Vec::new(),
                 strings,
             })) as *mut exi_strings,
             Err(_) => core::ptr::null_mut(),
@@ -98,13 +105,16 @@ pub unsafe extern "C" fn exi_strings_new(
 pub unsafe extern "C" fn exi_strings_free(s: *mut exi_strings) {
     let p = s as *mut StringsObj;
     // SAFETY: the caller guarantees NULL or a live handle.
-    if let Some(o) = unsafe { p.as_mut() } {
-        if o.magic == MAGIC_STRINGS {
-            o.magic = 0;
-            guard((), || {
-                // SAFETY: from Box::into_raw in `exi_strings_new`.
-                drop(unsafe { Box::from_raw(p) })
-            });
-        }
+    if !p.is_null() && unsafe { (*p).magic } == MAGIC_STRINGS {
+        guard((), || {
+            // SAFETY: from Box::into_raw in `exi_strings_new`. The
+            // grammars borrow the strings, so they go before the box
+            // is made again.
+            unsafe {
+                (*p).magic = 0;
+                drop(core::mem::take(&mut (*p).attached));
+                drop(Box::from_raw(p));
+            }
+        });
     }
 }

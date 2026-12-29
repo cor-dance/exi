@@ -34,7 +34,7 @@
 //! none. Inside the block the Rust lifetimes are erased; that is sound
 //! because the block is created and freed as a unit, and fields drop in
 //! the order listed. Given an `exi_strings`, the block borrows it
-//! instead.
+//! instead, and shares the attached grammar set it keeps.
 //!
 //! # Reader behaviour
 //!

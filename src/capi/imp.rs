@@ -11,9 +11,11 @@
 //! # Ownership and lifetimes
 //!
 //! A reader or writer block owns, and drops in this order: the Rust
-//! reader or writer, the `Grammars` (the grammar set attached to string
-//! tables), then its private `GlobalStrings` when the config gave none,
-//! and finally its reference to the grammar set. The Rust types borrow
+//! reader or writer, its share of an `Attached` (a grammar set attached
+//! to string tables, with a reference to the set), then its private
+//! `GlobalStrings` when the config gave none. An `exi_strings` keeps
+//! its `Attached`, so a server attaches a schema once and not for each
+//! connection. The Rust types borrow
 //! each other with lifetimes; inside the block those lifetimes
 //! are erased to `'static`. That is sound because every borrowed part
 //! lives in its own heap allocation that the block creates, never
@@ -23,8 +25,10 @@
 //! borrowed.
 
 use std::boxed::Box;
+use std::rc::Rc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::vec::Vec;
 
 use super::*;
 use crate::ErrorKind;
@@ -221,7 +225,81 @@ pub(super) unsafe fn grammar_set<'a>(
 
 pub(super) struct StringsObj {
     pub magic: u32,
+    /// The grammar sets attached to `strings`, which they borrow: they
+    /// drop first.
+    pub attached: Vec<Rc<Attached>>,
     pub strings: GlobalStrings,
+}
+
+/// A grammar set attached to string tables. Holds a reference to the
+/// set.
+pub(super) struct Attached {
+    set: *mut GrammarSetObj,
+    grammars: core::mem::ManuallyDrop<Grammars<'static>>,
+}
+
+impl Attached {
+    /// # Safety
+    ///
+    /// `strings` and `set` are live, and `strings` outlives the result.
+    unsafe fn new(
+        strings: *const GlobalStrings,
+        set: *mut GrammarSetObj,
+    ) -> crate::Result<Rc<Attached>> {
+        // SAFETY: the caller's contract; the reference taken below
+        // keeps the set.
+        let g = unsafe { (*set).set.attach(&*strings) }?;
+        // SAFETY: the set is live.
+        unsafe { retain(set) };
+        let grammars = core::mem::ManuallyDrop::new(g);
+        Ok(Rc::new(Attached { set, grammars }))
+    }
+
+    /// Whether this holds the only reference to its set, so no later
+    /// reader or writer can ask for it.
+    fn is_last(&self) -> bool {
+        // SAFETY: this holds a reference to the set.
+        let set = unsafe { &*self.set };
+        !set.is_static && set.refs.load(Ordering::Acquire) == 1
+    }
+}
+
+impl Drop for Attached {
+    fn drop(&mut self) {
+        // SAFETY: dropped once, before the set it borrows.
+        unsafe {
+            core::mem::ManuallyDrop::drop(&mut self.grammars);
+            release(self.set);
+        }
+    }
+}
+
+/// `set` attached to the strings of `s`, attached now if it was not.
+///
+/// # Safety
+///
+/// `s` and `set` are live, and `s` outlives the result.
+unsafe fn attached(
+    s: *mut StringsObj,
+    set: *mut GrammarSetObj,
+) -> crate::Result<Rc<Attached>> {
+    // SAFETY: one thread at a time uses the handle, and nothing keeps a
+    // reference to this field.
+    let all = unsafe { &mut (*s).attached };
+    if let Some(a) = all.iter().find(|a| a.set == set) {
+        return Ok(a.clone());
+    }
+    let unused = |a: &Rc<Attached>| Rc::strong_count(a) == 1;
+    all.retain(|a| !(unused(a) && a.is_last()));
+    // SAFETY: the caller's contract.
+    let make = || unsafe { Attached::new(&raw const (*s).strings, set) };
+    let a = make().or_else(|_| {
+        // The tables may be full of the names of sets not in use.
+        all.retain(|a| !unused(a));
+        make()
+    })?;
+    all.push(a.clone());
+    Ok(a)
 }
 
 pub(super) struct GrammarSetObj {
@@ -288,38 +366,21 @@ pub(super) unsafe fn release(g: *mut GrammarSetObj) {
 /// The parts a reader or writer block owns besides the Rust reader or
 /// writer.
 pub(super) struct Parts {
-    /// From `Box::into_raw`, or borrowed from an `exi_strings` handle.
-    strings: *mut GlobalStrings,
-    owns_strings: bool,
-    set: *mut GrammarSetObj,
-    grammars: *mut Grammars<'static>,
+    /// Dropped before `private`, which it may borrow.
+    attached: core::mem::ManuallyDrop<Rc<Attached>>,
+    /// From `Box::into_raw`; NULL when an `exi_strings` was given.
+    private: *mut GlobalStrings,
 }
 
 impl Parts {
     /// # Safety
     ///
     /// `strings` is NULL or a live `exi_strings` handle; `set` is NULL
-    /// or a live grammar set. Both outlive the block.
+    /// or a live grammar set. `strings` outlives the block.
     pub unsafe fn new(
         strings: *mut exi_strings,
         set: *mut exi_grammar_set,
     ) -> Option<Parts> {
-        let (strings, owns) = if strings.is_null() {
-            (
-                Box::into_raw(Box::new(
-                    GlobalStrings::new(GlobalConfig::new()).ok()?,
-                )),
-                true,
-            )
-        } else {
-            let s = strings as *mut StringsObj;
-            // SAFETY: the caller guarantees a live handle.
-            if unsafe { (*s).magic } != MAGIC_STRINGS {
-                return None;
-            }
-            // SAFETY: as above.
-            (unsafe { &mut (*s).strings } as *mut GlobalStrings, false)
-        };
         let set = if set.is_null() {
             schemaless()
         } else {
@@ -328,41 +389,35 @@ impl Parts {
         // SAFETY: the caller guarantees a live set; the static one is
         // always live.
         if unsafe { (*set).magic } != MAGIC_GRAMMARS {
-            if owns {
-                // SAFETY: created above.
-                drop(unsafe { Box::from_raw(strings) });
-            }
             return None;
         }
-        // SAFETY: as above.
-        unsafe { retain(set) };
-        // SAFETY: both pointees live until `Drop for Parts` frees them,
-        // after the reader or writer that borrows them (the block drops
-        // that first).
-        let (s_ref, g_ref): (&'static GlobalStrings, &'static GrammarSet) =
-            unsafe { (&*strings, &(*set).set) };
-        match g_ref.attach(s_ref) {
-            Ok(g) => Some(Parts {
-                strings,
-                owns_strings: owns,
-                set,
-                grammars: Box::into_raw(Box::new(g)),
-            }),
-            Err(_) => {
-                // SAFETY: undo what was done above.
-                unsafe { release(set) };
-                if owns {
-                    // SAFETY: created above, and nothing borrows it.
-                    drop(unsafe { Box::from_raw(strings) });
-                }
-                None
+        let (attached, private) = if strings.is_null() {
+            let g = GlobalStrings::new(GlobalConfig::new()).ok()?;
+            let private = Box::into_raw(Box::new(g));
+            // SAFETY: `Drop for Parts` frees `private` last.
+            let a = unsafe { Attached::new(private, set) };
+            if a.is_err() {
+                // SAFETY: created above, and nothing borrows it.
+                drop(unsafe { Box::from_raw(private) });
             }
-        }
+            (a, private)
+        } else {
+            let s = strings as *mut StringsObj;
+            // SAFETY: the caller guarantees a live handle.
+            if unsafe { (*s).magic } != MAGIC_STRINGS {
+                return None;
+            }
+            // SAFETY: as above.
+            (unsafe { attached(s, set) }, core::ptr::null_mut())
+        };
+        let attached = core::mem::ManuallyDrop::new(attached.ok()?);
+        Some(Parts { attached, private })
     }
 
     pub fn grammars(&self) -> &'static Grammars<'static> {
+        let g: *const Grammars<'static> = &*self.attached.grammars;
         // SAFETY: see the module documentation.
-        unsafe { &*self.grammars }
+        unsafe { &*g }
     }
 }
 
@@ -371,11 +426,87 @@ impl Drop for Parts {
         // SAFETY: created in `new`; the reader or writer using them is
         // already dropped.
         unsafe {
-            drop(Box::from_raw(self.grammars));
-            if self.owns_strings {
-                drop(Box::from_raw(self.strings));
+            core::mem::ManuallyDrop::drop(&mut self.attached);
+            if !self.private.is_null() {
+                drop(Box::from_raw(self.private));
             }
-            release(self.set);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn set() -> *mut exi_grammar_set {
+        let set = GrammarSet::builtin_types().unwrap();
+        Box::into_raw(Box::new(GrammarSetObj {
+            magic: MAGIC_GRAMMARS,
+            refs: AtomicUsize::new(1),
+            is_static: false,
+            set,
+        }))
+        .cast()
+    }
+
+    fn refs(g: *mut exi_grammar_set) -> usize {
+        unsafe { (*g.cast::<GrammarSetObj>()).refs.load(Ordering::Relaxed) }
+    }
+
+    #[test]
+    fn strings_attach_a_set_once() {
+        unsafe {
+            let t = exi_strings_new(core::ptr::null());
+            let (g, h) = (set(), set());
+            let a = Parts::new(t, g).unwrap();
+            let b = Parts::new(t, g).unwrap();
+            assert!(core::ptr::eq(a.grammars(), b.grammars()));
+            let first: *const _ = a.grammars();
+            drop((a, b));
+            // Kept with no reader left, and still the same one.
+            let c = Parts::new(t, g).unwrap();
+            assert!(core::ptr::eq(first, c.grammars()));
+            assert_eq!(refs(g), 2);
+            // Private tables attach their own.
+            let own = Parts::new(core::ptr::null_mut(), g).unwrap();
+            assert!(!core::ptr::eq(first, own.grammars()));
+            drop(own);
+            // A released set stays while a reader uses it.
+            exi_grammar_set_release(g);
+            let d = Parts::new(t, h).unwrap();
+            assert_eq!(refs(g), 1);
+            let all = &raw const (*t.cast::<StringsObj>()).attached;
+            assert_eq!((&*all).len(), 2);
+            // Then it goes when another is attached.
+            drop(c);
+            let e = Parts::new(t, core::ptr::null_mut()).unwrap();
+            assert_eq!((&*all).len(), 2);
+            drop((d, e));
+            exi_strings_free(t);
+            assert_eq!(refs(h), 1);
+            exi_grammar_set_release(h);
+        }
+    }
+
+    #[test]
+    fn full_tables_let_go_of_sets_not_in_use() {
+        unsafe {
+            let entries = GrammarSet::builtin_types().unwrap();
+            let count = entries.stats().names;
+            let mut c = core::mem::zeroed::<exi_strings_config>();
+            c.size = size_of::<exi_strings_config>() as u32;
+            c.max_strings = 20;
+            assert!(count as u64 > c.max_strings);
+            let t = exi_strings_new(&c);
+            let g = set();
+            drop(Parts::new(t, core::ptr::null_mut()).unwrap());
+            // Too large even alone: refused, and nothing is held.
+            assert!(Parts::new(t, g).is_none());
+            assert_eq!(refs(g), 1);
+            assert!((*t.cast::<StringsObj>()).attached.is_empty());
+            Parts::new(t, core::ptr::null_mut()).unwrap();
+            exi_strings_free(t);
+            exi_grammar_set_release(g);
         }
     }
 }
