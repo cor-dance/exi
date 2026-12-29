@@ -18,6 +18,9 @@ ABI. Versions follow [Semantic Versioning]; before
   `capi` and `exi2`. It changes with the draft, without a new ABI
   version. The C ABI is still 0.14.
 - `exi2::StreamReader::buffer` and `commit`, as `Reader` has.
+- `exi2::StreamWriter` uses its writer again for the next document with
+  the same configuration: 4 to 9 % faster for small messages.
+  `DocumentConfig` is `PartialEq`.
 
 ### Fixed
 

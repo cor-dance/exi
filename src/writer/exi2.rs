@@ -104,7 +104,10 @@ impl<'g, K: Sink> Writer<'g, K> {
 pub struct StreamWriter<K: Sink> {
     // Freed before the grammars it refers to. The lifetime is really
     // that of `grammars`, so nothing here gives it out.
+    /// The open document, or the last one: the next with the same
+    /// configuration uses its writer again.
     document: Option<Document>,
+    open: bool,
     grammars: GrammarList,
     sink: K,
     limits: Limits,
@@ -119,11 +122,25 @@ unsafe impl<K: Sink + Send> Send for StreamWriter<K> {}
 
 struct Document {
     writer: Writer<'static, Vec<u8>>,
-    streamed: bool,
+    cfg: DocumentConfig,
     /// The item's first octet, and its options.
     tag: u8,
     options: Vec<u8>,
 }
+
+impl Document {
+    /// What a writer needs that is new or was reset.
+    fn prepare(&mut self) {
+        self.writer.started = true; // the item stands for the header
+        let embeds = core::mem::take(&mut self.writer.embeds);
+        if !embeds.is_empty() {
+            self.writer.allow_embedded(embeds);
+        }
+    }
+}
+
+/// The largest buffer kept for the next document.
+const KEEP: usize = 4096;
 
 impl<K: Sink> StreamWriter<K> {
     /// Starts a stream: writes the version octet.
@@ -136,6 +153,7 @@ impl<K: Sink> StreamWriter<K> {
     pub fn new(sink: K) -> Result<StreamWriter<K>> {
         let mut w = StreamWriter {
             document: None,
+            open: false,
             grammars: GrammarList::new(strings()?)?,
             sink,
             limits: Limits::new(),
@@ -227,6 +245,22 @@ impl<K: Sink> StreamWriter<K> {
     /// ```
     pub fn start_document(&mut self, cfg: DocumentConfig) -> Result<()> {
         self.between()?;
+        let same =
+            |d: &Document| d.cfg == cfg && d.writer.cfg.limits == self.limits;
+        if !self.document.as_ref().is_some_and(same) {
+            self.document = Some(self.make(cfg)?);
+        }
+        let Some(d) = &mut self.document else { return Ok(()) };
+        d.prepare();
+        if d.cfg.streamed {
+            let start = [&[d.tag], &d.options[..]].concat();
+            self.send(&start)?;
+        }
+        self.open = true;
+        Ok(())
+    }
+
+    fn make(&self, cfg: DocumentConfig) -> Result<Document> {
         let embed = !cfg.embed.is_empty();
         check(&cfg.options, embed, !cfg.streamed)?;
         let numbered = |n: u32| {
@@ -239,8 +273,8 @@ impl<K: Sink> StreamWriter<K> {
         let grammars = numbered(cfg.grammar)?;
         let embeds = cfg
             .embed
-            .into_iter()
-            .map(|(name, n)| Ok((name, n, numbered(n)?)))
+            .iter()
+            .map(|(name, n)| Ok((name.clone(), *n, numbered(*n)?)))
             .collect::<Result<Embeds<'static>>>()?;
         let exi2 = Exi2 { grammar: cfg.grammar, xml_1_1: cfg.xml_1_1, embed };
         let mut tag = item::DOCUMENT;
@@ -251,22 +285,14 @@ impl<K: Sink> StreamWriter<K> {
             write_options(&mut e, &cfg.options, Some(&exi2))?;
             options = e.into_sink();
         }
-        let config =
-            WriterConfig::new(cfg.options, grammars).limits(self.limits);
-        let mut writer = Writer::new(Vec::new(), config)?;
-        writer.started = true; // the item stands for the header
-        if embed {
-            writer.allow_embedded(embeds);
-        }
-        if cfg.streamed {
-            self.send(&[tag])?;
-            self.send(&options)?;
-        } else {
+        if !cfg.streamed {
             tag |= item::LENGTH;
         }
-        self.document =
-            Some(Document { writer, streamed: cfg.streamed, tag, options });
-        Ok(())
+        let config = WriterConfig::new(cfg.options.clone(), grammars)
+            .limits(self.limits);
+        let mut writer = Writer::new(Vec::new(), config)?;
+        writer.embeds = embeds;
+        Ok(Document { writer, cfg, tag, options })
     }
 
     /// Ends the document and sends what is left of it.
@@ -306,8 +332,11 @@ impl<K: Sink> StreamWriter<K> {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn cancel_document(&mut self) -> Result<()> {
-        let d = self.document.take().ok_or_else(no_document)?;
-        self.broken |= d.streamed;
+        let d = self.document.as_mut().filter(|_| self.open);
+        let d = d.ok_or_else(no_document)?;
+        self.open = false;
+        self.broken |= d.cfg.streamed;
+        d.writer.reset(Vec::new());
         self.usable()
     }
 
@@ -357,7 +386,7 @@ impl<K: Sink> StreamWriter<K> {
 
     fn between(&self) -> Result<()> {
         self.usable()?;
-        if self.document.is_some() {
+        if self.open {
             return Err(state("a document is open"));
         }
         Ok(())
@@ -373,7 +402,7 @@ impl<K: Sink> StreamWriter<K> {
     fn item(&mut self, tag: u8, parts: &[&[u8]]) -> Result<()> {
         self.between()?;
         let len: usize = parts.iter().map(|p| p.len()).sum();
-        let mut e = BitEncoder::new(Vec::new());
+        let mut e = BitEncoder::new(Vec::with_capacity(11));
         e.octets(S, &[tag])?;
         write_uint(&mut e, S, len as u64)?;
         self.send(&e.into_sink())?;
@@ -388,26 +417,37 @@ fn no_document() -> Error {
 impl<K: Sink> EventSink for StreamWriter<K> {
     fn event(&mut self, ev: &Event<'_>) -> Result<()> {
         self.usable()?;
-        let d = self.document.as_mut().ok_or_else(no_document)?;
+        let d = self.document.as_mut().filter(|_| self.open);
+        let d = d.ok_or_else(no_document)?;
         if matches!(ev, Event::StartDocument) && d.writer.events == 0 {
             return Ok(());
         }
         d.writer.event(ev)?;
         let done = d.writer.st.top == Top::Done;
-        if d.streamed {
-            let part = core::mem::take(d.writer.sink_mut());
-            if done {
-                self.document = None;
+        if !done && !d.cfg.streamed {
+            return Ok(());
+        }
+        let mut body = match done {
+            // Lets go of the document's strings too.
+            true => d.writer.reset(Vec::new()),
+            false => core::mem::take(d.writer.sink_mut()),
+        };
+        self.open = !done;
+        if d.cfg.streamed {
+            if !body.is_empty() {
+                self.send(&body)?;
             }
-            if !part.is_empty() {
-                self.send(&part)?;
-            }
-        } else if done {
-            if let Some(d) = self.document.take() {
-                let body = d.writer.into_sink();
-                self.item(d.tag, &[&d.options, &body])?;
+            return Ok(());
+        }
+        let (tag, options) = (d.tag, core::mem::take(&mut d.options));
+        let sent = self.item(tag, &[&options, &body]);
+        if let Some(d) = &mut self.document {
+            d.options = options;
+            if body.capacity() <= KEEP {
+                body.clear();
+                *d.writer.sink_mut() = body;
             }
         }
-        Ok(())
+        sent
     }
 }

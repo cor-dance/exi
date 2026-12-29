@@ -325,7 +325,7 @@ impl StreamConfig {
 /// assert_eq!(w.sink()[..3], [0x91, 0x12, 0x03]);           // with its length
 /// # Ok::<(), exi::Error>(())
 /// ```
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct DocumentConfig {
     pub(crate) options: Options,
     pub(crate) grammar: u32,

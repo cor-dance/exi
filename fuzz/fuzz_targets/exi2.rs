@@ -117,7 +117,12 @@ fuzz_target!(|data: &[u8]| {
         }
     }
     let mut written = 0;
-    for cfg in [cfg, embedded] {
+    // Each twice: the second uses the writer of the first again.
+    let mut last = Vec::new();
+    for (i, cfg) in
+        [cfg.clone(), cfg, embedded.clone(), embedded].into_iter().enumerate()
+    {
+        let start = w.sink().len();
         w.start_document(cfg).unwrap();
         match doc.write(&mut w) {
             Ok(()) => written += 1,
@@ -129,6 +134,9 @@ fuzz_target!(|data: &[u8]| {
                 }
             }
         }
+        let sent = w.sink()[start..].to_vec();
+        assert!(i % 2 == 0 || sent == last, "used again, other octets");
+        last = sent;
     }
     let (whole, error) = read::<4096>(w.sink(), usize::MAX, false);
     assert_eq!(error, None);

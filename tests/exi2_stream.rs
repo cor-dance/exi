@@ -390,6 +390,58 @@ fn a_document_can_be_taken_back() {
     assert_eq!(w.padding().unwrap_err().kind(), ErrorKind::State);
 }
 
+/// The next document with the same configuration uses the writer again:
+/// it gives the same octets, whatever happened to the last one.
+#[test]
+fn a_writer_used_again_writes_the_same() {
+    for case in cases() {
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        for g in &case.grammars {
+            w.grammar(&file(g.trim_end_matches('#'))).unwrap();
+        }
+        let events = xml_events(case.xml);
+        let write = |w: &mut StreamWriter<Vec<u8>>, upto: usize| {
+            w.sink_mut().clear();
+            w.start_document(case.config.clone()).unwrap();
+            events[..upto].iter().for_each(|e| {
+                w.event(&e.as_event()).unwrap();
+            });
+            w.sink().clone()
+        };
+        let first = write(&mut w, events.len());
+        assert!(!first.is_empty());
+        assert!(write(&mut w, events.len()) == first, "{}", case.name);
+        // Another configuration, then a grammar added.
+        w.start_document(DocumentConfig::new(Options::default())).unwrap();
+        w.cancel_document().unwrap();
+        w.grammar(&file("states")).unwrap();
+        assert!(write(&mut w, events.len()) == first, "{}", case.name);
+        for upto in 0..events.len() {
+            if !write(&mut w, upto).is_empty() {
+                break; // streamed: it cannot be taken back
+            }
+            w.cancel_document().unwrap();
+        }
+        if !w.sink().is_empty() {
+            continue;
+        }
+        assert!(write(&mut w, events.len()) == first, "{}", case.name);
+    }
+}
+
+#[test]
+fn a_writer_used_again_has_the_new_limits() {
+    let cfg = DocumentConfig::new(Options::default());
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    w.start_document(cfg.clone()).unwrap();
+    w.start_element("a").unwrap();
+    let mut w = w.limits(Limits::new().max_depth(0));
+    w.end_element().unwrap();
+    w.end_document().unwrap();
+    w.start_document(cfg).unwrap();
+    assert_eq!(w.start_element("a").unwrap_err().kind(), ErrorKind::Limit);
+}
+
 #[test]
 fn embedded_elements_nest_to_max_depth() {
     let mut w = StreamWriter::new(Vec::new()).unwrap();
