@@ -1,5 +1,5 @@
 .claude
-/benches/xmpp
+/benches/xmpp/*.xml
 /target
 /fixtures/jars
 /xep-*.xml

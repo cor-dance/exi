@@ -235,8 +235,7 @@ Rust benches for library times. HTML pages come from `target/html-corpus` or
 `EXI_HTML_CORPUS`. That corpus (31 pages) is not in the repo. A missing corpus is
 skipped with a message.
 
-`.gitignore` ignores all of `benches/xmpp`, so `gen_sessions.py` is not in the repo
-either. Ignoring only the generated `*.xml` would fix that (Arc to decide).
+The sessions `gen_sessions.py` writes are ignored by git. It writes the same ones each time.
 
 Findings so far (synthetic XMPP data):
 
