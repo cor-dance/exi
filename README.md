@@ -91,7 +91,7 @@ left to the program that uses it:
 ## The `exi` tool
 
 ```sh
-cargo build --release --features dom,xsd,xhtml5,html5ever,json
+cargo build --release --features dom,xsd,xhtml5,html5ever,json,exi2
 target/release/exi encode logo.svg -o logo.exi
 target/release/exi decode logo.exi
 target/release/exi compile schema.xsd -o schema.exig
@@ -99,6 +99,7 @@ target/release/exi encode -s schema.exig data.xml -o data.exi
 target/release/exi learn data.xml -d xsd -o learned.exig
 target/release/exi encode --html --xhtml5 page.html -o page.exi
 target/release/exi encode --json data.json -o data.exi
+target/release/exi encode --exi2 one.xml two.xml -o both.exi     # EXI 2 preview, with a learned grammar
 ```
 
 `exi help` lists every command. A command that needs a feature the build lacks says

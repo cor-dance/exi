@@ -12,13 +12,17 @@
 use std::io::Read;
 
 use exi::header::parse_header;
-use exi::{Coding, Limits, Preserve, SchemaId};
+use exi::{Coding, Limits, Options, Preserve, SchemaId};
 
 use crate::{Args, Res};
 
 pub(crate) fn info(a: &Args) -> Res<()> {
     let mut data = Vec::new();
-    a.input()?.take(1 << 16).read_to_end(&mut data)?;
+    let mut input = a.input()?;
+    input.by_ref().take(1 << 16).read_to_end(&mut data)?;
+    if crate::exi2::starts(&data) {
+        return crate::exi2::info(a, data, input);
+    }
     let h = parse_header(&data, &Limits::new())?
         .ok_or("the input ends inside the EXI header")?;
     println!("cookie: {}", if h.cookie { "yes" } else { "no" });
@@ -26,26 +30,7 @@ pub(crate) fn info(a: &Args) -> Res<()> {
     match &h.options {
         None => println!("options: not in the stream (agreed out of band)"),
         Some(o) => {
-            println!("coding: {:?}", o.coding());
-            println!("strict: {}", o.strict());
-            println!("fragment: {}", o.fragment());
-            println!("self-contained: {}", o.self_contained());
-            let p = o.preserve();
-            let names: Vec<&str> = [
-                (Preserve::COMMENTS, "comments"),
-                (Preserve::PIS, "pis"),
-                (Preserve::DTD, "dtd"),
-                (Preserve::PREFIXES, "prefixes"),
-                (Preserve::LEXICAL_VALUES, "lexical"),
-            ]
-            .iter()
-            .filter(|(f, _)| p.contains(*f))
-            .map(|(_, n)| *n)
-            .collect();
-            println!(
-                "preserve: {}",
-                if names.is_empty() { "none".into() } else { names.join(",") }
-            );
+            options(o);
             match o.schema_id() {
                 SchemaId::Absent => println!("schema: not named"),
                 SchemaId::Nil => println!("schema: none (schema-less)"),
@@ -54,21 +39,42 @@ pub(crate) fn info(a: &Args) -> Res<()> {
                 }
                 SchemaId::Id(id) => println!("schema: {id}"),
             }
-            if matches!(
-                o.coding(),
-                Coding::Compression | Coding::PreCompression
-            ) {
-                println!("block size: {}", o.block_size());
-            }
-            if let Some(n) = o.value_max_length() {
-                println!("value max length: {n}");
-            }
-            if let Some(n) = o.value_partition_capacity() {
-                println!("value partition capacity: {n}");
-            }
         }
     }
     Ok(())
+}
+
+/// The options, except the schema.
+pub(crate) fn options(o: &Options) {
+    println!("coding: {:?}", o.coding());
+    println!("strict: {}", o.strict());
+    println!("fragment: {}", o.fragment());
+    println!("self-contained: {}", o.self_contained());
+    let p = o.preserve();
+    let names: Vec<&str> = [
+        (Preserve::COMMENTS, "comments"),
+        (Preserve::PIS, "pis"),
+        (Preserve::DTD, "dtd"),
+        (Preserve::PREFIXES, "prefixes"),
+        (Preserve::LEXICAL_VALUES, "lexical"),
+    ]
+    .iter()
+    .filter(|(f, _)| p.contains(*f))
+    .map(|(_, n)| *n)
+    .collect();
+    println!(
+        "preserve: {}",
+        if names.is_empty() { "none".into() } else { names.join(",") }
+    );
+    if matches!(o.coding(), Coding::Compression | Coding::PreCompression) {
+        println!("block size: {}", o.block_size());
+    }
+    if let Some(n) = o.value_max_length() {
+        println!("value max length: {n}");
+    }
+    if let Some(n) = o.value_partition_capacity() {
+        println!("value partition capacity: {n}");
+    }
 }
 
 pub(crate) fn features() {
@@ -111,7 +117,7 @@ pub(crate) fn features() {
             cfg!(feature = "json"),
             "EXI for JSON (EXI4JSON): --json",
         ),
-        ("exi2", cfg!(feature = "exi2"), "EXI 2 streams (preview, library)"),
+        ("exi2", cfg!(feature = "exi2"), "EXI 2 streams (preview): --exi2"),
         ("capi", cfg!(feature = "capi"), "the C ABI (libexi.so)"),
     ];
     for (name, on, what) in f {

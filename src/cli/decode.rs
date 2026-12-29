@@ -39,6 +39,9 @@ pub(crate) fn decode(a: &Args) -> Res<()> {
     let header = loop {
         let n = input.read(&mut buf)?;
         data.extend_from_slice(&buf[..n]);
+        if crate::exi2::starts(&data) {
+            return crate::exi2::decode(a, data, input);
+        }
         match parse_header(&data, &Limits::new())? {
             Some(h) => break h,
             None if n == 0 => {

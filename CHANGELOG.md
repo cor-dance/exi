@@ -8,6 +8,13 @@ ABI. Versions follow [Semantic Versioning]; before
 
 ## Unreleased
 
+### Added
+
+- `exi encode --exi2` writes EXI 2 streams (preview): one or more
+  documents and the grammar they share, learned from them or given with
+  `-s`. `exi decode` and `exi info` read them. It needs the `exi2`
+  feature, and `dom` to learn.
+
 ### Fixed
 
 - `GrammarSet::from_exig`, and Rust from `compile_to_rust`, keep the

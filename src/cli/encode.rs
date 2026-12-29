@@ -22,6 +22,12 @@ use crate::schema::load_schema;
 use crate::{Args, CHUNK, Res};
 
 pub(crate) fn encode(a: &Args) -> Res<()> {
+    if a.exi2 {
+        return crate::exi2::encode(a);
+    }
+    if a.by_digest || a.no_schema {
+        return Err("--by-digest and --no-schema need --exi2".into());
+    }
     if a.html || a.xhtml5 {
         return encode_html(a);
     }

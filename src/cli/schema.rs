@@ -21,15 +21,17 @@ use exi::{Reader, ReaderConfig};
 use crate::needs;
 use crate::{Args, Res};
 
+/// Whether a file is `.exig`, by its name or first octets.
+pub(crate) fn is_exig(f: &str, b: &[u8]) -> bool {
+    f.ends_with(".exig")
+        || b.starts_with(b"$EXI")
+        || b.first().is_some_and(|x| x & 0xC0 == 0x80)
+}
+
 /// Grammars from `-s` files: one `.exig`, or `.xsd` files with the
 /// first as the main one.
 pub(crate) fn load_schema(files: &[String]) -> Res<GrammarSet> {
     let read = |f: &String| std::fs::read(f).map_err(|e| format!("{f}: {e}"));
-    let is_exig = |f: &String, b: &[u8]| {
-        f.ends_with(".exig")
-            || b.starts_with(b"$EXI")
-            || b.first().is_some_and(|x| x & 0xC0 == 0x80)
-    };
     let docs: Vec<(&String, Vec<u8>)> =
         files.iter().map(|f| Ok((f, read(f)?))).collect::<Res<_>>()?;
     match docs.as_slice() {
@@ -93,18 +95,25 @@ pub(crate) fn write_exig(set: &GrammarSet, out: &str) -> Res<()> {
     Ok(())
 }
 
+/// A learner with the fit the flags ask for.
+#[cfg(feature = "dom")]
+pub(crate) fn learner(a: &Args) -> exi::dom::learn::Learner {
+    use exi::dom::learn::{Fit, Learner};
+    let learn =
+        Learner::new().fit(if a.exact { Fit::Exact } else { Fit::General });
+    match a.max_enum {
+        Some(n) => learn.max_enumeration(n),
+        None => learn,
+    }
+}
+
 #[cfg(feature = "dom")]
 pub(crate) fn learn(a: &Args) -> Res<()> {
-    use exi::dom::learn::{Fit, Learner};
     use std::path::Path;
     if a.files.is_empty() {
         return Err("give one or more example documents".into());
     }
-    let mut learn =
-        Learner::new().fit(if a.exact { Fit::Exact } else { Fit::General });
-    if let Some(n) = a.max_enum {
-        learn = learn.max_enumeration(n);
-    }
+    let mut learn = learner(a);
     for f in &a.files {
         let mut b = Vec::new();
         if f == "-" {

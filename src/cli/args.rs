@@ -27,6 +27,9 @@ pub(crate) struct Args {
     pub(crate) html: bool,
     pub(crate) xhtml5: bool,
     pub(crate) json: bool,
+    pub(crate) exi2: bool,
+    pub(crate) by_digest: bool,
+    pub(crate) no_schema: bool,
     pub(crate) top: Option<usize>,
     pub(crate) cookie: bool,
     pub(crate) coding: Option<Coding>,
@@ -65,6 +68,9 @@ impl Args {
                 "--html" => a.html = true,
                 "--xhtml5" => a.xhtml5 = true,
                 "--json" => a.json = true,
+                "--exi2" => a.exi2 = true,
+                "--by-digest" => a.by_digest = true,
+                "--no-schema" => a.no_schema = true,
                 "--top" => {
                     a.top = Some(
                         value(x)?

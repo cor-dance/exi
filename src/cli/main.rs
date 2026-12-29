@@ -24,6 +24,7 @@ use std::process::ExitCode;
 mod args;
 mod decode;
 mod encode;
+mod exi2;
 mod html;
 mod info;
 mod schema;
@@ -42,6 +43,8 @@ exi: Efficient XML Interchange (W3C EXI 1.0) from the command line
 
 usage:
   exi encode [options] [IN.xml] [-o OUT.exi]     XML text to EXI
+  exi encode --exi2 [options] [IN.xml ...] [-o OUT.exi]
+                                                 XML text to EXI 2   (feature exi2)
   exi decode [options] [IN.exi] [-o OUT.xml]     EXI to XML text
   exi info IN.exi                                the header: options and schema
   exi compile MAIN.xsd [MORE.xsd ...] -o OUT.exig    XSD to grammars      (feature xsd)
@@ -92,6 +95,18 @@ and says so when the header has them.
                                                                    (feature xhtml5)
       --json           encode: the input is JSON text (W3C EXI for JSON).
                        decode: write JSON text.                    (feature json)
+
+EXI 2 is a draft: a file written today may not be readable later.  (feature exi2)
+      --exi2           encode: write EXI 2. One stream can hold several inputs, one
+                       document each, and the grammar they share. Without -s the
+                       grammar is learned from the inputs       (feature dom), and
+                       --exact and --max-enum work as for learn. Indentation is
+                       dropped and 120.00 comes back as 120.0; -p all keeps both.
+                       decode and info see by themselves that a stream is EXI 2.
+                       Several documents are written one after another.
+      --by-digest      with --exi2 -s: name the grammar instead of sending it. decode
+                       needs it with -s then.
+      --no-schema      with --exi2: no grammar. Smaller for one short document.
 
 The default body is byte-aligned: ready for zstd, xz or gzip, which do better on it
 than on bit-packed EXI or on the XML text. `-c pre` groups values by name first, which
