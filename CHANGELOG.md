@@ -14,6 +14,10 @@ ABI. Versions follow [Semantic Versioning]; before
   documents and the grammar they share, learned from them or given with
   `-s`. `exi decode` and `exi info` read them. It needs the `exi2`
   feature, and `dom` to learn.
+- `include/exi2.h`: EXI 2 streams from C (preview), with the features
+  `capi` and `exi2`. It changes with the draft, without a new ABI
+  version. The C ABI is still 0.14.
+- `exi2::StreamReader::buffer` and `commit`, as `Reader` has.
 
 ### Fixed
 

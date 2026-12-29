@@ -239,7 +239,9 @@ pub(super) fn sequence_from(sequence: u32) -> Option<Sequence> {
 /// # Safety
 ///
 /// As `read_optional` for the limits pointer.
-pub(super) unsafe fn read_limits(p: *const exi_limits) -> Option<Limits> {
+pub(in crate::capi) unsafe fn read_limits(
+    p: *const exi_limits,
+) -> Option<Limits> {
     // SAFETY: the caller guarantees NULL or a readable config.
     Some(
         unsafe { read_optional(p) }?

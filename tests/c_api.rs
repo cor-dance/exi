@@ -8,11 +8,11 @@
 // are welcome only if this notice remains unchanged clearly
 // communicating that changes are made under these same conditions.
 //
-//! `include/exi.h` is written by hand. These tests hold it to
-//! `src/capi/`: the same functions with the same C types, the
-//! same `#define` values, the same struct sizes, alignments and field
-//! offsets, and it compiles as strict C and C++ with `exi_dom.h` in
-//! either order.
+//! `include/exi.h` and `include/exi2.h` are written by hand. These
+//! tests hold them to `src/capi/`: the same functions with the same C
+//! types, the same `#define` values, the same struct sizes, alignments
+//! and field offsets, and they compile as strict C and C++ with
+//! `exi_dom.h` in either order.
 //!
 //! The checks that need a C compiler are skipped without one.
 #![cfg(feature = "capi")]
@@ -34,12 +34,21 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn header() -> String {
-    std::fs::read_to_string(root().join("include/exi.h")).unwrap()
+/// Each header: its name, its text, and the Rust source it declares.
+fn headers() -> [(&'static str, String, String); 2] {
+    [("exi.h", "mod.rs"), ("exi2.h", "exi2.rs")].map(|(header, module)| {
+        let text = root().join("include").join(header);
+        let source = root().join("src/capi").join(module);
+        (
+            header,
+            std::fs::read_to_string(text).unwrap(),
+            capi::module_source(&source),
+        )
+    })
 }
 
 fn rust() -> String {
-    capi::module_source(&root().join("src/capi/mod.rs"))
+    headers().map(|h| h.2).concat()
 }
 
 fn tmp(name: &str) -> PathBuf {
@@ -148,7 +157,7 @@ fn c_type(t: &str) -> String {
         "c_int" => "int",
         "c_void" | "()" => "void",
         _ => {
-            assert!(t.starts_with("exi_"), "no C form for `{t}`");
+            assert!(t.starts_with("exi"), "no C form for `{t}`");
             t
         }
     }
@@ -221,9 +230,14 @@ fn exports(src: &str) -> Vec<(String, String, Vec<String>)> {
 /// compile.
 #[test]
 fn functions_match() {
-    let ex = exports(&rust());
-    assert!(ex.len() > 30, "{} exports", ex.len());
-    let h = header();
+    for (name, text, source) in headers() {
+        functions_match_in(name, &text, &source);
+    }
+}
+
+fn functions_match_in(header: &str, h: &str, source: &str) {
+    let ex = exports(source);
+    assert!(ex.len() > 8, "{} exports", ex.len());
     let declared: Vec<&str> = h
         .lines()
         .filter_map(|l| l.strip_prefix("EXI_API "))
@@ -235,19 +249,19 @@ fn functions_match() {
     d.sort_unstable();
     assert_eq!(
         d, names,
-        "the functions exi.h declares and the ones the Rust API exports"
+        "the functions {header} declares and the ones the Rust API exports"
     );
     if !have("cc") {
         eprintln!("no cc: types not checked");
         return;
     }
-    let mut c = String::from("#include \"exi.h\"\n");
+    let mut c = format!("#include \"{header}\"\n");
     for (name, ret, params) in &ex {
         let p =
             if params.is_empty() { "void".into() } else { params.join(", ") };
         c.push_str(&format!("{ret} (*const check_{name})({p}) = {name};\n"));
     }
-    let dir = tmp("functions");
+    let dir = tmp(&format!("functions-{header}"));
     let file = dir.join("functions.c");
     std::fs::write(&file, c).unwrap();
     cc("cc", "-std=c11", "c", &file, None);
@@ -258,26 +272,31 @@ fn functions_match() {
 /// every constant is defined.
 #[test]
 fn defines_match() {
-    let rust = consts(&rust());
-    let h = header();
+    for (name, text, source) in headers() {
+        defines_match_in(name, &text, &source);
+    }
+}
+
+fn defines_match_in(header: &str, h: &str, source: &str) {
+    let rust = consts(source);
     let mut defined: Vec<&str> = h
         .lines()
         .filter_map(|l| l.strip_prefix("#define "))
         .map(|l| l.split_whitespace().next().unwrap())
-        .filter(|n| !matches!(*n, "EXI_H" | "EXI_API"))
+        .filter(|n| !matches!(*n, "EXI_H" | "EXI2_H" | "EXI_API"))
         .collect();
     defined.sort_unstable();
     let mut names: Vec<&str> = rust.iter().map(|c| c.0.as_str()).collect();
     names.sort_unstable();
     assert_eq!(
         defined, names,
-        "the defines of exi.h and the constants of src/capi/"
+        "the defines of {header} and the constants of src/capi/"
     );
     if !have("cc") {
         eprintln!("no cc: values not checked");
         return;
     }
-    let mut c = String::from("#include \"exi.h\"\n");
+    let mut c = format!("#include \"{header}\"\n");
     for (name, value) in &rust {
         let v = value
             .replace("u32::MAX", "UINT32_MAX")
@@ -286,7 +305,7 @@ fn defines_match() {
             "_Static_assert((unsigned long long)({name}) == (unsigned long long)({v}), \"{name}\");\n"
         ));
     }
-    let dir = tmp("defines");
+    let dir = tmp(&format!("defines-{header}"));
     let file = dir.join("defines.c");
     std::fs::write(&file, c).unwrap();
     cc("cc", "-std=c11", "c", &file, None);
@@ -309,7 +328,8 @@ fn layouts_match() {
             )),*]
         };
     }
-    let layout = layouts! {
+    #[allow(unused_mut)]
+    let mut layout = layouts! {
         exi_str { ptr, len }
         exi_bytes { ptr, len }
         exi_name { uri, local, prefix, uri_id, local_id, global_uri, global_local }
@@ -337,6 +357,17 @@ fn layouts_match() {
         exi_writer_config { size, flags, header, sequence, format, _pad, options, grammars,
             write, write_user, limits, strings }
     };
+    #[cfg(feature = "exi2")]
+    {
+        use exi::capi::exi2::*;
+        layout.extend(layouts! {
+            exi2_reader_config { size, flags, limits, grammars, grammar_count,
+                max_grammar_bytes, max_grammars, _pad }
+            exi2_writer_config { size, _pad, write, write_user, limits }
+            exi2_embed { uri, local, grammar, _pad }
+            exi2_document_config { size, flags, grammar, _pad, options, embed, embed_count }
+        });
+    }
     // The list above has every struct of src/capi/, field for
     // field.
     let mut listed: Vec<(String, Vec<String>)> = layout
@@ -346,6 +377,9 @@ fn layouts_match() {
         })
         .collect();
     let mut parsed = structs(&rust());
+    if !cfg!(feature = "exi2") {
+        parsed.retain(|(name, _)| !name.starts_with("exi2_"));
+    }
     listed.sort();
     parsed.sort();
     assert_eq!(listed, parsed, "add new structs and fields to layouts_match");
@@ -355,7 +389,7 @@ fn layouts_match() {
         return;
     }
     let mut c = String::from(
-        "#include <stdio.h>\n#include <stddef.h>\n#include \"exi.h\"\nint main(void) {\n",
+        "#include <stdio.h>\n#include <stddef.h>\n#include \"exi2.h\"\nint main(void) {\n",
     );
     for (t, _, _, fields) in &layout {
         c.push_str(&format!(
@@ -391,10 +425,14 @@ fn layouts_match() {
 #[test]
 fn headers_compile() {
     let dir = tmp("compile");
-    for (i, order) in
-        [&["exi.h"][..], &["exi.h", "exi_dom.h"], &["exi_dom.h", "exi.h"]]
-            .iter()
-            .enumerate()
+    for (i, order) in [
+        &["exi.h"][..],
+        &["exi2.h"],
+        &["exi2.h", "exi_dom.h"],
+        &["exi_dom.h", "exi2.h", "exi.h"],
+    ]
+    .iter()
+    .enumerate()
     {
         let mut src: String =
             order.iter().map(|h| format!("#include \"{h}\"\n")).collect();

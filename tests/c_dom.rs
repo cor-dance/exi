@@ -48,7 +48,7 @@ fn libexi() -> PathBuf {
             "--crate-type",
             "cdylib",
             "--features",
-            "capi",
+            if cfg!(feature = "exi2") { "capi,exi2" } else { "capi" },
             "--target-dir",
         ])
         .arg(&target)
@@ -135,6 +135,27 @@ fn c_programs() {
         ],
     );
     run(&layer1);
+
+    #[cfg(feature = "exi2")]
+    {
+        let exi2 = tmp.join("exi2");
+        cc(
+            &exi2,
+            &[
+                &inc_s,
+                c.join("exi2.c").to_str().unwrap(),
+                &format!("-L{lib_s}"),
+                "-lexi",
+                &rpath,
+            ],
+        );
+        let grammar = |name: &str| root().join("fixtures/exi2-stream").join(name);
+        let o = program(&exi2)
+            .args([grammar("client.exig"), grammar("receipts.exig")])
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    }
 
     // The layouts: C and Rust agree.
     let layout = tmp.join("layout");

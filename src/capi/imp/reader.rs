@@ -43,6 +43,8 @@ macro_rules! any_reader {
                 $exi(Box<Reader<'static, $size>>),
                 $xml(Box<XmlReader<'static, $size>>),
             )*
+            #[cfg(feature = "exi2")]
+            Exi2(Box<crate::exi2::StreamReader>),
         }
 
         impl AnyReader {
@@ -74,6 +76,8 @@ macro_rules! any_reader {
                         AnyReader::$exi($b) => $e,
                         AnyReader::$xml($b) => $e,
                     )*
+                    #[cfg(feature = "exi2")]
+                    AnyReader::Exi2($b) => $e,
                 }
             };
             ($r:expr, $b:ident => $e:expr, xml => $fallback:expr) => {
@@ -121,15 +125,23 @@ impl AnyReader {
     }
 
     pub fn options(&self) -> Option<&Options> {
+        #[cfg(feature = "exi2")]
+        if let AnyReader::Exi2(r) = self {
+            return r.options();
+        }
         with_reader!(self, r => r.options(), xml => None)
     }
 
     /// EXI readers only.
     pub fn skip_element(&mut self) -> Option<crate::Result<crate::Status>> {
+        #[cfg(feature = "exi2")]
+        if let AnyReader::Exi2(r) = self {
+            return Some(r.skip_element());
+        }
         with_reader!(self, r => Some(r.skip_element()), xml => None)
     }
 
-    /// EXI readers only; `false` for XML text.
+    /// EXI 1 readers only; `false` for others.
     pub fn reset(&mut self) -> bool {
         with_reader!(self, r => { r.reset(); true }, xml => false)
     }
@@ -139,7 +151,8 @@ pub(in crate::capi) struct ReaderObj {
     pub magic: u32,
     /// Dropped before `parts`, which it borrows.
     pub reader: core::mem::ManuallyDrop<AnyReader>,
-    pub parts: core::mem::ManuallyDrop<Parts>,
+    /// `None` for EXI 2, whose reader owns them.
+    pub parts: core::mem::ManuallyDrop<Option<Parts>>,
     pub poisoned: bool,
     pub last: Option<Error>,
     pub last_msg: CString,
@@ -169,6 +182,20 @@ impl Block for ReaderObj {
 }
 
 impl ReaderObj {
+    pub fn new(reader: AnyReader, parts: Option<Parts>) -> ReaderObj {
+        ReaderObj {
+            magic: MAGIC_READER,
+            reader: core::mem::ManuallyDrop::new(reader),
+            parts: core::mem::ManuallyDrop::new(parts),
+            poisoned: false,
+            last: None,
+            last_msg: CString::default(),
+            scratch: Scratch::default(),
+            options: None,
+            options_keep: Vec::new(),
+        }
+    }
+
     pub fn fail(&mut self, e: Error) -> exi_status {
         self.last_msg = CString::new(e.detail()).unwrap_or_default();
         let s = status_of(e.kind());
@@ -277,15 +304,5 @@ pub(in crate::capi) unsafe fn reader_new(
     let reader =
         AnyReader::new(size, c.format == EXI_FORMAT_XML, cfg, xcfg, g)?
             .ok()?;
-    Some(ReaderObj {
-        magic: MAGIC_READER,
-        reader: core::mem::ManuallyDrop::new(reader),
-        parts: core::mem::ManuallyDrop::new(parts),
-        poisoned: false,
-        last: None,
-        last_msg: CString::default(),
-        scratch: Scratch::default(),
-        options: None,
-        options_keep: Vec::new(),
-    })
+    Some(ReaderObj::new(reader, Some(parts)))
 }

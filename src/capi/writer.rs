@@ -327,7 +327,7 @@ pub unsafe extern "C" fn exi_writer_flush(
         let mut bits = 0;
         let s = o.run(|w| match w {
             AnyWriter::Exi(x) => x.flush().map(|b| bits = b as u32),
-            AnyWriter::Xml(_) => Ok(()),
+            _ => Ok(()),
         });
         if !pending_bits.is_null() {
             // SAFETY: the caller guarantees `pending_bits` is writable.
@@ -382,9 +382,9 @@ pub unsafe extern "C" fn exi_writer_end_frame(
             AnyWriter::Exi(x) => {
                 x.end_frame().map(|f| out = (f.as_ptr(), f.len()))
             }
-            AnyWriter::Xml(_) => Err(crate::Error::new(
+            _ => Err(crate::Error::new(
                 crate::ErrorKind::State,
-                "frames are EXI only",
+                "frames are EXI 1 only",
             )),
         });
         // SAFETY: the caller guarantees writable outputs.

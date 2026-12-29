@@ -214,6 +214,9 @@ reader, writer and grammar API. `include/exi_dom.h` declares the document tree,
 and `include/exi_libxml_compat.h` maps libxml2's tree API onto it. The C ABI is
 at version 0.14 and is not frozen.
 
+With the features `capi,exi2`, `include/exi2.h` declares readers and writers for EXI 2
+streams. It is a preview: it changes with the draft, without a new ABI version.
+
 ## Building and testing
 
 ```sh

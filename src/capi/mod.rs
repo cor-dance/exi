@@ -12,6 +12,8 @@
 //! `tests/c_api.rs` checks it against the code.
 //! Names, numbers and layouts here are the ABI. Layer 2, the document
 //! tree, is [`dom`], declared by the hand-written `include/exi_dom.h`.
+//! With the feature `exi2`, the module `exi2` and `include/exi2.h` make
+//! readers and writers of EXI 2 streams (preview).
 //!
 //! # Conventions
 //!
@@ -64,6 +66,8 @@ use std::boxed::Box;
 
 #[cfg(feature = "dom")]
 pub mod dom;
+#[cfg(feature = "exi2")]
+pub mod exi2;
 mod grammars;
 mod imp;
 mod reader;

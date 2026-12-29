@@ -31,6 +31,15 @@ pub(in crate::capi) enum CSink {
     Buffer(Vec<u8>),
 }
 
+impl CSink {
+    pub fn new(write: exi_write_fn, user: *mut c_void) -> CSink {
+        match write {
+            Some(f) => CSink::Callback(f, user, None),
+            None => CSink::Buffer(Vec::new()),
+        }
+    }
+}
+
 impl Sink for CSink {
     fn write(&mut self, octets: &[u8]) -> crate::Result<()> {
         match self {
@@ -58,6 +67,8 @@ impl Sink for CSink {
 pub(in crate::capi) enum AnyWriter {
     Exi(Writer<'static, CSink>),
     Xml(XmlWriter<CSink>),
+    #[cfg(feature = "exi2")]
+    Exi2(crate::exi2::StreamWriter<CSink>),
 }
 
 impl AnyWriter {
@@ -66,20 +77,35 @@ impl AnyWriter {
         match self {
             AnyWriter::Exi(w) => w.event(ev),
             AnyWriter::Xml(w) => w.event(ev),
+            #[cfg(feature = "exi2")]
+            AnyWriter::Exi2(w) => w.event(ev),
         }
     }
     pub fn sink(&mut self) -> &mut CSink {
         match self {
             AnyWriter::Exi(w) => w.sink_mut(),
             AnyWriter::Xml(w) => w.sink_mut(),
+            #[cfg(feature = "exi2")]
+            AnyWriter::Exi2(w) => w.sink_mut(),
         }
+    }
+    /// Whether nothing works after an error like this one. An EXI 2
+    /// stream goes on without the document, and knows itself when it
+    /// cannot.
+    fn stops_at(&self, e: &Error) -> bool {
+        #[cfg(feature = "exi2")]
+        if let AnyWriter::Exi2(_) = self {
+            return false;
+        }
+        e.is_fatal()
     }
 }
 
 pub(in crate::capi) struct WriterObj {
     pub magic: u32,
     pub writer: core::mem::ManuallyDrop<AnyWriter>,
-    pub parts: core::mem::ManuallyDrop<Parts>,
+    /// `None` for EXI 2, whose writer owns them.
+    pub parts: core::mem::ManuallyDrop<Option<Parts>>,
     pub poisoned: bool,
     pub last: Option<Error>,
     pub last_msg: CString,
@@ -104,6 +130,18 @@ impl Block for WriterObj {
 }
 
 impl WriterObj {
+    pub fn new(writer: AnyWriter, parts: Option<Parts>) -> WriterObj {
+        WriterObj {
+            magic: MAGIC_WRITER,
+            writer: core::mem::ManuallyDrop::new(writer),
+            parts: core::mem::ManuallyDrop::new(parts),
+            poisoned: false,
+            last: None,
+            last_msg: CString::default(),
+            taken: Vec::new(),
+        }
+    }
+
     /// A new stream with the same configuration (`Writer::reset`).
     /// Output not yet taken is dropped.
     pub fn reset(&mut self) -> exi_status {
@@ -142,7 +180,7 @@ impl WriterObj {
                 } else {
                     status_of(e.kind())
                 };
-                if e.is_fatal() {
+                if self.writer.stops_at(&e) {
                     self.poisoned = true;
                 }
                 self.last = Some(e);
@@ -172,10 +210,7 @@ pub(in crate::capi) unsafe fn writer_new(
     // SAFETY: the caller guarantees the pointers.
     let parts = unsafe { Parts::new(c.strings, c.grammars) }?;
     let g = parts.grammars();
-    let sink = match c.write {
-        Some(f) => CSink::Callback(f, c.write_user, None),
-        None => CSink::Buffer(Vec::new()),
-    };
+    let sink = CSink::new(c.write, c.write_user);
     let writer = if c.format == EXI_FORMAT_XML {
         // Of the options, XML text uses only the fragment flag: several
         // top-level elements.
@@ -211,13 +246,5 @@ pub(in crate::capi) unsafe fn writer_new(
             .utc_time(c.flags & EXI_WR_UTC_TIME != 0);
         AnyWriter::Exi(Writer::new(sink, cfg).ok()?)
     };
-    Some(WriterObj {
-        magic: MAGIC_WRITER,
-        writer: core::mem::ManuallyDrop::new(writer),
-        parts: core::mem::ManuallyDrop::new(parts),
-        poisoned: false,
-        last: None,
-        last_msg: CString::default(),
-        taken: Vec::new(),
-    })
+    Some(WriterObj::new(writer, Some(parts)))
 }

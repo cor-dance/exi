@@ -194,6 +194,39 @@ impl<const N: usize> StreamReader<N> {
         self.reader.feed(data)
     }
 
+    /// Free space to read input into, as [`Reader::buffer`].
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// use exi::{Event, Step};
+    /// let mut r: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// r.buffer()[..6].copy_from_slice(&[0x91, 0x12, 0x03, 0x40, 0x98, 0x40]);
+    /// assert!(matches!(r.next()?, Step::NeedInput));           // not committed
+    /// r.commit(6);
+    /// assert!(matches!(r.next()?, Step::Event(Event::StartDocument, _)));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn buffer(&mut self) -> &mut [u8] {
+        self.reader.buffer()
+    }
+
+    /// Makes `n` octets written into [`buffer`](Self::buffer) visible to
+    /// `next`.
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// use exi::Step;
+    /// let mut r: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// r.buffer()[0] = 0x91;
+    /// r.commit(1);
+    /// r.end_input();
+    /// assert!(matches!(r.next()?, Step::End));
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn commit(&mut self, n: usize) {
+        self.reader.commit(n);
+    }
+
     /// No more input will come.
     ///
     /// ```
