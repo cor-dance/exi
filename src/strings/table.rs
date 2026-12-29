@@ -14,7 +14,7 @@ use core::cell::{Cell, UnsafeCell};
 use core::marker::PhantomData;
 
 use super::inner::Inner;
-use super::{GlobalConfig, Held, Kind, PendingStr, StrId, TableStats, hash};
+use super::{GlobalConfig, Held, Kind, PendingStr, StrId, TableStats};
 use crate::Result;
 
 /// One global table of strings of kind `K` (see the module
@@ -62,8 +62,8 @@ impl<K: Kind> GlobalTable<K> {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn get(&self, s: &str) -> Option<StrId<K>> {
-        let h = hash::hash32(s.as_bytes());
-        let id = self.inner_ref().find(s.as_bytes(), h)?;
+        let inner = self.inner_ref();
+        let id = inner.find(s.as_bytes(), inner.hash.of(s.as_bytes()))?;
         Some(StrId(id, PhantomData))
     }
 

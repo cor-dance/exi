@@ -10,13 +10,12 @@
 //
 
 use super::super::arena::{NO_CHUNK, Slot};
-use super::super::hash;
 use super::{Entry, Inner, NO_ID, limit};
 use crate::Result;
 
 impl Inner {
     pub(in crate::strings) fn intern(&mut self, s: &str) -> Result<u32> {
-        let h = hash::hash32(s.as_bytes());
+        let h = self.hash.of(s.as_bytes());
         if let Some(id) = self.find(s.as_bytes(), h) {
             self.retain(id);
             return Ok(id);

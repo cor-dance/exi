@@ -10,7 +10,6 @@
 //
 
 use super::super::arena::Slot;
-use super::super::hash;
 use super::{Inner, limit};
 use crate::Result;
 
@@ -46,7 +45,7 @@ impl Inner {
         len: u32,
     ) -> Result<u32> {
         let bytes = self.arena.bytes(slot, len);
-        let h = hash::hash32(bytes);
+        let h = self.hash.of(bytes);
         if let Some(id) = self.find(bytes, h) {
             self.retain(id);
             self.give_back(slot);

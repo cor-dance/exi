@@ -10,27 +10,61 @@
 //
 //! The string hash of the global tables.
 //!
-//! The hash only spreads strings over index keys. It is not
-//! cryptographic, and a wrong guess costs a byte comparison, never a
-//! wrong answer.
+//! The hash only spreads strings over index keys. A wrong guess costs a
+//! byte comparison, never a wrong answer. But whoever can choose many
+//! strings with one key makes every lookup search a long list, so with
+//! `std` each table has a [`TableHash`] with a random key of its own.
 //!
-//! [`hash32`] is chosen at compile time:
+//! # Without `std`
+//!
+//! There is no source of randomness, so the tables use [`hash32`],
+//! which is chosen at compile time:
 //!
 //! | Build | `hash32` is | Cost |
 //! |---|---|---|
 //! | `target_feature = "sse4.2"` (x86_64) or `"crc"` (AArch64) | [`crc32c`] | One instruction per 8 bytes |
 //! | anything else | [`xorshift32`] | A few shifts and XORs per 4 bytes, with no multiply, so it suits Cortex-M0 and RV32 cores without one |
 //!
-//! Both functions are always compiled, so tests check each against
-//! fixed vectors.
+//! Tests check both functions against fixed vectors.
 //!
 //! **No seed.** Both functions are linear over bits: for strings of one
 //! length, which strings collide does not depend on any starting value.
 //! A seed would therefore give no protection against strings crafted to
 //! collide. Hostile input is bounded instead by the session limits ([`Limits`](crate::Limits)) and the table limits
-//! ([`GlobalConfig`](super::GlobalConfig)); a collision costs a longer scan of one key's
-//! list, never a wrong result. A keyed hash for servers with 32-bit
-//! keys is an open question for the benchmark suite.
+//! ([`GlobalConfig`](super::GlobalConfig)).
+
+/// Builds the hasher of any map keyed by text from the input. With
+/// `std` it is SipHash with a random key, so nobody can work out which
+/// strings collide.
+#[cfg(feature = "std")]
+pub(crate) type InputHash = std::hash::RandomState;
+#[cfg(not(feature = "std"))]
+#[allow(dead_code)] // Only the DOM and `visit` use it.
+pub(crate) type InputHash = rustc_hash::FxBuildHasher;
+
+/// The hash of one table, always over the string's UTF-8 bytes.
+#[derive(Default)]
+pub(super) struct TableHash {
+    #[cfg(feature = "std")]
+    key: InputHash,
+}
+
+impl TableHash {
+    #[inline]
+    pub(super) fn of(&self, bytes: &[u8]) -> u32 {
+        #[cfg(feature = "std")]
+        {
+            use core::hash::{BuildHasher, Hasher};
+            // `hash_one` would also hash the length, which SipHash
+            // adds.
+            let mut hasher = self.key.build_hasher();
+            hasher.write(bytes);
+            hasher.finish() as u32
+        }
+        #[cfg(not(feature = "std"))]
+        hash32(bytes)
+    }
+}
 
 /// xor-shift over 32-bit words of `bytes`. Exactly:
 ///
@@ -76,6 +110,7 @@ pub const fn xorshift32(bytes: &[u8]) -> u32 {
 /// value `0xFFFF_FFFF`, final XOR `0xFFFF_FFFF`) of `bytes`. With the
 /// hardware feature it uses the CRC32 instruction; without it, a
 /// table-free bitwise loop, used only by tests on other targets.
+#[cfg(any(test, not(feature = "std")))]
 pub fn crc32c(bytes: &[u8]) -> u32 {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse4.2"))]
     {
@@ -135,12 +170,14 @@ pub fn crc32c(bytes: &[u8]) -> u32 {
     }
 }
 
-/// The table hash: [`crc32c`] where the hardware has it, otherwise
-/// [`xorshift32`]. Always computed over the string's UTF-8 bytes.
+/// The table hash without `std`: [`crc32c`] where the hardware has it,
+/// otherwise [`xorshift32`]. Always computed over the string's UTF-8
+/// bytes.
 ///
 /// The condition is the one `crc32c` uses for its instructions: 32-bit
 /// x86 with SSE4.2, or 32-bit Arm with `crc`, would otherwise get its
 /// bitwise loop, eight steps a byte.
+#[cfg(any(test, not(feature = "std")))]
 pub fn hash32(bytes: &[u8]) -> u32 {
     if cfg!(any(
         all(target_arch = "x86_64", target_feature = "sse4.2"),

@@ -36,13 +36,13 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use hashbrown::HashMap;
-use rustc_hash::FxBuildHasher;
 
 use crate::chars::{is_ncname, is_space};
 use super::reader::{self, AttrSpan, Cur, Enc, XML_NS, XMLNS_NS};
 use super::scan;
 use crate::error::Position;
 use crate::Limits;
+use crate::strings::hash::InputHash;
 
 mod events;
 #[cfg(all(test, feature = "std"))]
@@ -283,11 +283,11 @@ struct Parser<'s, 't, T: Target<'s>> {
     opts: Options,
     stack: Vec<Open<'s, T::El>>,
     scopes: Vec<Scope<'s, T::Ns>>,
-    names: HashMap<&'s [u8], Qname<'s, T::Name>, FxBuildHasher>,
+    names: HashMap<&'s str, Qname<'s, T::Name>, InputHash>,
     /// The bytes of the spellings in `names`.
     name_bytes: usize,
     /// The URIs declared, and their bytes.
-    uris: HashMap<String, (), FxBuildHasher>,
+    uris: HashMap<String, (), InputHash>,
     uri_bytes: usize,
     attrs: Vec<AttrSpan>,
     value: String,
@@ -405,7 +405,7 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
     /// A QName, made by the target once per document.
     #[inline]
     fn name(&mut self, q: &'s str) -> Option<Qname<'s, T::Name>> {
-        if let Some(n) = self.names.get(q.as_bytes()) {
+        if let Some(n) = self.names.get(q) {
             return Some(*n);
         }
         if !q.is_ascii() {
@@ -417,7 +417,7 @@ impl<'s, T: Target<'s>> Parser<'s, '_, T> {
         }
         let (prefix, local) = reader::split_qname(q).ok()?;
         let n = Qname { prefix, local, t: self.t.name(prefix, local)? };
-        self.names.insert(q.as_bytes(), n);
+        self.names.insert(q, n);
         Some(n)
     }
 

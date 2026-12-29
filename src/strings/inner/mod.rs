@@ -17,7 +17,8 @@ use rustc_hash::FxBuildHasher;
 
 use super::arena::{Arena, Slot};
 use super::freed::Freed;
-use super::{GlobalConfig, TableStats, hash};
+use super::hash::{TableHash, key16};
+use super::{GlobalConfig, TableStats};
 use crate::{Error, ErrorKind};
 
 mod add;
@@ -40,6 +41,7 @@ struct Entry {
 
 pub(super) struct Inner {
     cfg: GlobalConfig,
+    pub(super) hash: TableHash,
     pub(super) arena: Arena,
     entries: Vec<Entry>,
     index: HashMap<u32, u32, FxBuildHasher>,
@@ -56,6 +58,7 @@ impl Inner {
     pub(super) fn new(cfg: GlobalConfig) -> Inner {
         Inner {
             cfg,
+            hash: TableHash::default(),
             arena: Arena::new(cfg.get_chunk_bytes()),
             entries: Vec::new(),
             index: HashMap::with_hasher(FxBuildHasher),
@@ -66,7 +69,7 @@ impl Inner {
     }
 
     fn key(&self, h: u32) -> u32 {
-        if self.cfg.get_hash_bits() == 16 { hash::key16(h) as u32 } else { h }
+        if self.cfg.get_hash_bits() == 16 { key16(h) as u32 } else { h }
     }
 
     fn live_entry(&self, id: u32) -> &Entry {

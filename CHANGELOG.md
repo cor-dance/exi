@@ -6,6 +6,17 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
+## Unreleased
+
+### Security
+
+- Names and values chosen to collide could make each lookup in the
+  string tables search a long list: a document of 950 KB took ten times
+  as long to read. With `std`, the tables and the whole-document XML
+  reader now use SipHash with a random key. Without `std` there is no
+  source of randomness, so set `Limits` and `GlobalConfig` for hostile
+  input.
+
 ## 0.7.0 (2026-12-29)
 
 The C ABI is still 0.14.

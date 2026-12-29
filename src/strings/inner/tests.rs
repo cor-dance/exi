@@ -31,15 +31,15 @@ fn identical_hashes_survive_batch_removal() -> crate::Result<()> {
 
 #[test]
 fn colliding_strings_stay_distinct() -> crate::Result<()> {
+    let g = GlobalStrings::new(GlobalConfig::new())?; // 16-bit keys
     let mut seen = alloc::collections::BTreeMap::new();
     let (x, y) = (0..)
         .map(|i| alloc::format!("s{i}"))
         .find_map(|s| {
-            seen.insert(hash::key16(hash::hash32(s.as_bytes())), s.clone())
-                .map(|o| (o, s))
+            let key = key16(g.values().inner().hash.of(s.as_bytes()));
+            seen.insert(key, s.clone()).map(|o| (o, s))
         })
         .unwrap();
-    let g = GlobalStrings::new(GlobalConfig::new())?; // 16-bit keys
     let (hx, hy) = (g.values().intern(&x)?, g.values().intern(&y)?);
     assert_ne!(hx.id(), hy.id());
     assert_eq!(
@@ -56,5 +56,31 @@ fn colliding_strings_stay_distinct() -> crate::Result<()> {
     assert_eq!(g.values().stats().longest_list, 1);
     drop(hy);
     assert_eq!(g.values().stats().longest_list, 0);
+    Ok(())
+}
+
+/// Strings chosen to share a key of the unkeyed hash, or of one table,
+/// are ordinary strings to any other table.
+#[cfg(feature = "std")]
+#[cfg_attr(miri, ignore = "searches a million strings")]
+#[test]
+fn chosen_strings_do_not_collide() -> crate::Result<()> {
+    use crate::strings::hash::hash32;
+    let other = Inner::new(GlobalConfig::new());
+    let unkeyed = |s: &str| key16(hash32(s.as_bytes()));
+    let theirs = |s: &str| key16(other.hash.of(s.as_bytes()));
+    for key in [&unkeyed as &dyn Fn(&str) -> u16, &theirs] {
+        let g = GlobalStrings::new(GlobalConfig::new())?;
+        // Few of the 65,536 keys: enough strings without a long search.
+        let chosen = (0..)
+            .map(|i| alloc::format!("s{i}"))
+            .filter(|s| key(s) < 64)
+            .take(1000);
+        let _held = chosen
+            .map(|s| g.locals().intern(&s))
+            .collect::<crate::Result<alloc::vec::Vec<_>>>()?;
+        // About 16 under the hash they were chosen for.
+        assert!(g.locals().stats().longest_list < 6);
+    }
     Ok(())
 }
