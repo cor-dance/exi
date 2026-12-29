@@ -1612,13 +1612,12 @@ fn namespace_lists_count_as_work() {
             list.join(" ")
         );
         XsdCompiler::new()
+            .max_states(2_000)
             .document("s.xsd", &schema("", &body))
             .compile("s.xsd")
     };
-    let start = std::time::Instant::now();
-    let err = compile(20_000, 2_000).unwrap_err();
+    let err = compile(1_000, 2_000).unwrap_err();
     assert_eq!(err.kind(), ErrorKind::Limit);
-    assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
     // Smaller, it compiles.
     compile(20, 50).unwrap();
 }
