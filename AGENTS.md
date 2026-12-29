@@ -84,7 +84,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/dom/learn.rs`, `src/dom/learn/` | Schemas learned from example trees (with `xml`): `observe.rs`, `stats.rs`, then `plan.rs`, `decls.rs`, then `xsd.rs` and `build.rs` |
 | `src/dom/raw.rs`, `src/dom/arena.rs`, `src/dom/slots.rs`, `src/dom/links.rs`, `src/dom/held.rs` | C structs and the memory behind them |
 | `src/capi/` | C ABI (feature `capi`). `mod.rs` defines layouts and re-exports the stream API. `imp/` holds config, event and handle conversions. `dom.rs` and `dom/` expose the libxml2-style C DOM |
-| `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs` and `xhtml5.rs` |
+| `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs`, `xhtml5.rs` and `exi2.rs` (`--exi2`) |
 | `include/` | Generated `exi.h` and hand-written `exi_dom.h` and `exi_libxml_compat.h` |
 | `schemas/` | `exig-1.xsd`, `exi4json.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
 | `fixtures/` | EXIficient reference fixtures and the program that makes them |
@@ -174,7 +174,8 @@ options are listed at the top of `fixtures/MakeFixtures.java`. Fixtures left out
 of EXIficient bugs are noted in the manifest.
 
 `fixtures/exi2-stream/kilo.tsv` holds EXI 2 streams that kilo wrote, and
-`tests/exi2_stream.rs` compares libexi with them octet for octet.
+`tests/exi2_stream.rs` compares libexi with them octet for octet. `make.py` beside it
+writes them again with the kilo in `KILO_DIR`.
 
 `tests/w3c.rs` runs the interoperability cases of the W3C EXI test suite against the
 encodings EXIficient made of them in 2013. `fixtures/fetch-w3c.sh` puts both in
