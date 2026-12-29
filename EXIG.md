@@ -357,7 +357,13 @@ its attribute uses are not in pool order.
 ### The final numbering
 
 The type's grammar is numbered breadth-first from its first state, following
-productions in order. States nothing reaches are left out.
+productions in order. States nothing reaches are left out, except the content start.
+
+With a wildcard, the last attribute state stands in for the content start, so there may
+be no production that leads to it. It is still needed: in non-strict streams, undeclared
+content in the start tag leads there (EXI §8.5.4.4.1). If the numbering above leaves it
+out, or gives another content state a lower number, then the attribute states come first,
+the content start next, and the other states follow breadth-first.
 
 In the example, `reading` has uses `at` (optional) and `unit` (required):
 

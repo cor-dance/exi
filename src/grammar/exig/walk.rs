@@ -41,21 +41,59 @@ impl Numbered {
     }
 }
 
-/// States in breadth-first order from state 0, following productions in
-/// order.
-pub(super) fn state_order(td: &TypeDef) -> Numbered {
-    let mut out = Numbered::new(td.ends.len());
-    out.add(0);
-    let mut i = 0;
-    while i < out.order.len() {
-        for p in td.state(out.order[i] as u32) {
-            if p.term != Terminal::EE {
-                out.add(p.next as usize);
+/// Numbers `n` states breadth-first from state 0, following productions
+/// in order. The content start gets a number before every other state
+/// without attributes, which is how a builder finds it. After an
+/// attribute wildcard no production need lead to it, but undeclared
+/// content in the start tag does (EXI §8.5.4.4.1).
+///
+/// `targets` gives, for each production of a state that has a next
+/// state, that state and whether the production is an attribute.
+/// `content` is `n` when every state has attributes.
+pub(super) fn number_states<I: Iterator<Item = (usize, bool)>>(
+    n: usize,
+    content: usize,
+    targets: impl Fn(usize) -> I,
+) -> Numbered {
+    let follow = |out: &mut Numbered, attributes: bool| {
+        let mut i = 0;
+        while i < out.order.len() {
+            for (to, at) in targets(out.order[i]) {
+                if at || !attributes {
+                    out.add(to);
+                }
             }
+            i += 1;
         }
-        i += 1;
+    };
+    let mut out = Numbered::new(n);
+    out.add(0);
+    follow(&mut out, false);
+    let first =
+        out.order.iter().find(|&&st| !targets(st).any(|(_, at)| at)).copied();
+    if content < n && first != Some(content) {
+        out = Numbered::new(n);
+        out.add(0);
+        follow(&mut out, true);
+        out.add(content);
+        follow(&mut out, false);
     }
     out
+}
+
+/// The states of a type in canonical order.
+pub(super) fn state_order(td: &TypeDef) -> Numbered {
+    number_states(td.ends.len(), td.content as usize, |st| {
+        td.state(st as u32).iter().filter(|p| p.term != Terminal::EE).map(
+            |p| {
+                let at = matches!(
+                    p.term,
+                    Terminal::AT(_) | Terminal::AtUri(_) | Terminal::AtAny
+                );
+                (p.next as usize, at)
+            },
+        )
+    })
 }
 
 /// The canonical walk: first-reach numbers of types, elements and

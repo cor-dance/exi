@@ -321,6 +321,47 @@ mod tests {
         assert_eq!(set.digest().unwrap(), again.digest().unwrap());
     }
 
+    /// After an attribute wildcard, the content start can be a state that
+    /// no production leads to, or one that others come before. Undeclared
+    /// content in the start tag still goes there, so a file has to give
+    /// it back.
+    #[cfg(feature = "xsd")]
+    #[test]
+    fn content_start_after_a_wildcard() {
+        for content in [
+            r#"<xs:sequence><xs:element name="a"/></xs:sequence>"#,
+            r#"<xs:sequence minOccurs="0" maxOccurs="unbounded">
+              <xs:element name="a"/><xs:element name="b"/></xs:sequence>"#,
+            r#"<xs:choice maxOccurs="unbounded">
+              <xs:element name="a"/><xs:element name="b"/></xs:choice>"#,
+            "",
+        ] {
+            for uses in ["", r#"<xs:attribute name="x"/>"#] {
+                let xsd = alloc::format!(
+                    r#"<xs:schema xmlns:xs="{XS}"><xs:element name="r">
+                    <xs:complexType>{content}{uses}<xs:anyAttribute/>
+                    </xs:complexType></xs:element></xs:schema>"#
+                );
+                let set = GrammarSet::from_xsd(xsd.as_bytes()).unwrap();
+                let file = set.to_exig().unwrap();
+                let back = GrammarSet::from_exig(&file).unwrap();
+                assert_eq!(back.to_exig().unwrap(), file);
+                assert_eq!(back.stats(), set.stats(), "{xsd}");
+                let starts = |set: &GrammarSet| -> Vec<Vec<Terminal>> {
+                    let types = &set.schema.as_ref().unwrap().types;
+                    let of = |t: &TypeDef| {
+                        t.state(t.content).iter().map(|p| p.term).collect()
+                    };
+                    let mut all: Vec<Vec<Terminal>> =
+                        types.iter().map(of).collect();
+                    all.sort_by_key(|s| alloc::format!("{s:?}"));
+                    all
+                };
+                assert_eq!(starts(&back), starts(&set), "{xsd}");
+            }
+        }
+    }
+
     /// The production count is known before a type is expanded.
     #[test]
     fn productions_are_counted() {
@@ -338,9 +379,7 @@ mod tests {
                 s.attrs[2].2 = required;
                 let made: usize =
                     expand(&s).unwrap().iter().map(Vec::len).sum();
-                // No state leads back to the first content state when
-                // the wildcard's state stands in for it.
-                assert_eq!(s.productions(), made + usize::from(wild));
+                assert_eq!(s.productions(), made);
             }
             if wild {
                 s.wild.clear();

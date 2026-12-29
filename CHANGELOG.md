@@ -6,6 +6,17 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
+## Unreleased
+
+### Fixed
+
+- `GrammarSet::from_exig`, and Rust from `compile_to_rust`, keep the
+  state after the attributes of a type with `xs:anyAttribute`. Without
+  it, undeclared content in such a start tag was coded with the wrong
+  event codes in streams that are not strict. The octets of `.exig`
+  files stay the same, except where a type's states are all written out
+  and the file had left that state out or numbered it too late.
+
 ## 0.6.0 (2026-12-28)
 
 The C ABI is still 0.14.

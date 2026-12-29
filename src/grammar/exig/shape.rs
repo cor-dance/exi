@@ -10,7 +10,7 @@
 //
 //! A type grammar as attribute uses, wildcards and content states.
 
-use super::walk::Numbered;
+use super::walk::number_states;
 use super::*;
 
 fn is_at(p: &Prod) -> bool {
@@ -57,8 +57,8 @@ impl Shape {
     }
 }
 
-/// The states of a shape, numbered breadth-first from state 0 (the
-/// schema's rules for attribute states).
+/// The states of a shape (the schema's rules for attribute states),
+/// numbered by [`number_states`].
 pub(super) fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
     #[derive(Clone, Copy)]
     pub(super) enum Node {
@@ -118,7 +118,6 @@ pub(super) fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
             }
         }
     };
-    let first = if nattr > 0 { Node::A(0) } else { Node::C(0) };
     // Attribute states, then content states: a schema can have many.
     let slot = |n: Node| match n {
         Node::A(i) => i,
@@ -126,17 +125,17 @@ pub(super) fn expand(s: &Shape) -> Result<Vec<Vec<Prod>>> {
     };
     let node =
         |i: usize| if i < nattr { Node::A(i) } else { Node::C(i - nattr) };
-    let mut order = Numbered::new(nattr + s.content.len());
-    order.add(slot(first));
-    let mut i = 0;
-    while i < order.order.len() {
-        for (_, to) in prods(node(order.order[i])) {
-            if let Some(to) = to {
-                order.add(slot(to));
-            }
-        }
-        i += 1;
-    }
+    // The content start: written out, it is the first state without
+    // attributes.
+    let content = match nattr {
+        0 => (s.content.iter().position(|st| !st.iter().any(is_at)))
+            .unwrap_or(s.content.len()),
+        _ => nattr,
+    };
+    let order = number_states(nattr + s.content.len(), content, |i| {
+        (prods(node(i)).into_iter())
+            .filter_map(|(p, to)| to.map(|to| (slot(to), is_at(&p))))
+    });
     let num = |n: Node| order.get(slot(n) as u32);
     Ok(order
         .order
