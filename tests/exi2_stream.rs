@@ -19,6 +19,9 @@ use exi::exi2::{
     DocumentConfig, GrammarFile, StreamConfig, StreamReader, StreamWriter,
 };
 use exi::grammar::GrammarSet;
+use exi::grammar::informed::{
+    Piece, Pieces, Prod, Representation, SimpleTypeId,
+};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader};
 use exi::{
@@ -33,7 +36,7 @@ const RECEIPTS: &str = "urn:xmpp:receipts";
 fn file(name: &str) -> GrammarFile {
     static FILES: OnceLock<Vec<(&str, GrammarFile)>> = OnceLock::new();
     let files = FILES.get_or_init(|| {
-        ["reading", "client", "receipts", "states"]
+        ["reading", "client", "receipts", "states", "path", "union", "typed"]
             .map(|n| (n, read_file(n)))
             .into()
     });
@@ -46,6 +49,9 @@ fn read_file(name: &str) -> GrammarFile {
         "client" => include_bytes!("../fixtures/exi2-stream/client.exig"),
         "receipts" => include_bytes!("../fixtures/exi2-stream/receipts.exig"),
         "states" => include_bytes!("../fixtures/exi2-stream/states.exig"),
+        "path" => include_bytes!("../fixtures/exi2-stream/path.exig"),
+        "union" => include_bytes!("../fixtures/exi2-stream/union.exig"),
+        "typed" => include_bytes!("../fixtures/exi2-stream/typed.exig"),
         _ => panic!("no grammar {name}"),
     };
     GrammarFile::new(octets).unwrap()
@@ -84,6 +90,7 @@ fn cases() -> impl Iterator<Item = Case> {
                 "value_partition_capacity" => {
                     b = b.value_partition_capacity(Some(n))
                 }
+                "lexical_values" => keep |= Preserve::LEXICAL_VALUES,
                 "xml11" => xml_1_1 = true,
                 "streamed" => streamed = true,
                 _ => panic!("{key}"),
@@ -137,7 +144,7 @@ fn xml_events(xml: &str) -> Vec<OwnedEvent> {
 }
 
 fn config() -> StreamConfig {
-    ["reading", "client", "receipts", "states"]
+    ["reading", "client", "receipts", "states", "path", "union", "typed"]
         .into_iter()
         .fold(StreamConfig::new(), |c, name| c.known(file(name)))
 }
@@ -491,5 +498,166 @@ fn compressed_documents() {
         assert_eq!(e.kind(), ErrorKind::Unsupported);
         let streamed = w.start_document(cfg.streamed());
         assert_eq!(streamed.is_ok(), coding == Coding::PreCompression);
+    }
+}
+
+/// A file of EXIG 2 with these simple types, from type 46.
+fn exig_2(types: Vec<Representation>) -> Result<GrammarFile> {
+    let mut b = GrammarSet::builder();
+    let types: Vec<_> =
+        types.into_iter().map(|r| b.simple_type(None, r)).collect();
+    let ty = b.reserve_type(None);
+    let ch = Prod::Ch { ty: types[0], next: 1 };
+    b.set_states(ty, vec![vec![ch], vec![Prod::EE]]);
+    let e = b.element(OwnedName::new("", "v"), ty, false);
+    b.global(e);
+    GrammarFile::new(&b.build()?.to_exig()?)
+}
+
+/// The simple types numbered 0 to `n`.
+fn ids(n: usize) -> Vec<SimpleTypeId> {
+    let mut b = GrammarSet::builder();
+    (0..n).map(|_| b.simple_type(None, Representation::Decimal)).collect()
+}
+
+fn strict() -> Options {
+    let b = Options::builder().coding(Coding::ByteAligned);
+    b.strict(true).build().unwrap()
+}
+
+/// A stream with a value of the first type.
+fn value(file: &GrammarFile, v: &str) -> Result<Vec<u8>> {
+    let mut w = StreamWriter::new(Vec::new())?;
+    let n = w.grammar_by_digest(file)?;
+    w.start_document(DocumentConfig::new(strict()).grammar(n).streamed())?;
+    w.start_element(Name::local("v"))?;
+    w.text(v)?;
+    w.end_element()?;
+    w.end_document()?;
+    let config = StreamConfig::new().known(file.clone());
+    let events = read::<64>(config, w.sink(), 1)?;
+    assert!(matches!(events[2], OwnedEvent::Characters(_)));
+    Ok(w.into_sink())
+}
+
+#[test]
+fn grammar_files_of_exig_2_are_the_same_again() {
+    for name in ["path", "union", "typed"] {
+        let set = file(name).grammars().clone();
+        let again = GrammarFile::new(&set.to_exig().unwrap()).unwrap();
+        assert_eq!(again.grammars().stats(), set.stats());
+        assert_eq!(
+            again.grammars().to_exig().unwrap(),
+            again.octets(),
+            "{name}"
+        );
+        let e = set.to_rust().unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Unsupported);
+    }
+}
+
+#[test]
+fn a_union_takes_the_first_member_that_fits() {
+    use Representation::*;
+    let id = ids(3);
+    let of = |members: &[usize]| {
+        let members = members.iter().map(|&i| id[i]).collect();
+        exig_2(vec![
+            Union(members),
+            Boolean { pattern: false },
+            String { charset: None },
+        ])
+        .unwrap()
+    };
+    let ends = |f: &GrammarFile, v, end: &[u8]| {
+        assert!(value(f, v).unwrap().ends_with(end))
+    };
+    ends(&of(&[1, 2]), "true", &[0, 1]);
+    ends(&of(&[1, 2]), "blue", b"\x01\x06blue");
+    ends(&of(&[2, 1]), "true", b"\x00\x06true");
+    // One member needs no number, and without a string some fail.
+    ends(&of(&[1]), "true", &[1]);
+    let e = value(&of(&[1]), "blue").unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unencodable);
+}
+
+#[test]
+fn simple_types_may_not_nest_without_end() {
+    use Representation::*;
+    let id = ids(100);
+    let kind = |types| exig_2(types).unwrap_err().kind();
+    assert_eq!(kind(vec![Union(vec![])]), ErrorKind::Schema);
+    assert_eq!(kind(vec![Union(vec![id[0]])]), ErrorKind::Schema);
+    assert_eq!(kind(vec![Union(vec![id[9]])]), ErrorKind::Schema);
+    let circle = vec![Union(vec![id[1]]), List(id[0])];
+    assert_eq!(kind(circle), ErrorKind::Schema);
+    // A chain of unions, and unions of two that double each time.
+    let chain = |n: usize, width: usize| {
+        let mut types: Vec<_> =
+            (1..n).map(|i| Union(vec![id[i]; width])).collect();
+        types.push(Boolean { pattern: false });
+        exig_2(types)
+    };
+    assert!(chain(65, 1).is_ok());
+    assert!(chain(90, 1).is_err());
+    assert!(chain(12, 2).is_ok());
+    assert!(chain(13, 2).is_err());
+}
+
+/// These pieces take no bits, so only the limits end the value.
+#[test]
+fn pieces_without_bits_meet_a_limit() {
+    use Representation::Pieces as P;
+    let id = ids(2);
+    let pieces = |states| P(Pieces { exact: false, states });
+    let text = |s: &str| vec![vec![Piece::Text { text: s.into(), next: 0 }]];
+    let nested = vec![vec![Piece::Value { ty: id[1], next: 0 }]];
+    for types in [
+        vec![pieces(text(""))],
+        vec![pieces(text("long text"))],
+        vec![pieces(nested), pieces(vec![vec![Piece::End]])],
+    ] {
+        let file = exig_2(types).unwrap();
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        let n = w.grammar_by_digest(&file).unwrap();
+        w.start_document(DocumentConfig::new(strict()).grammar(n).streamed())
+            .unwrap();
+        w.start_element(Name::local("v")).unwrap();
+        let mut stream = w.sink().clone();
+        stream.extend([0; 9]);
+        let config = StreamConfig::new().known(file);
+        let e = read::<64>(config, &stream, 1).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Limit);
+    }
+}
+
+#[test]
+fn a_file_says_which_exig_it_is() {
+    // The id of the draft is in the header, bit-packed.
+    let octets = file("union").octets().to_vec();
+    let plain = file("path").octets().to_vec();
+    let bits = |o: &[u8]| -> String {
+        o.iter().map(|b| format!("{b:08b}")).collect()
+    };
+    let id: String = bits(b"urn:exig:draft-2");
+    let at = bits(&plain).find(&id).unwrap();
+    let mut other = plain.clone();
+    let last = at + id.len() - 1;
+    other[last / 8] ^= 1 << (7 - last % 8);
+    let kind = |o: &[u8]| GrammarFile::new(o).unwrap_err().kind();
+    assert_eq!(kind(&other), ErrorKind::Unsupported);
+    assert!(bits(&octets).contains(&bits(b"urn:exig:draft-2:union-1")));
+}
+
+#[cfg(feature = "xsd")]
+#[test]
+fn the_schemas_of_exig_2_are_current() {
+    for name in ["exig-2", "exig-2-union"] {
+        let path = |end| {
+            format!("{}/schemas/{name}.{end}", env!("CARGO_MANIFEST_DIR"))
+        };
+        let xsd = std::fs::read(path("xsd")).unwrap();
+        let file = GrammarSet::from_xsd(&xsd).unwrap().to_exig().unwrap();
+        assert!(file == std::fs::read(path("exig")).unwrap(), "{name}");
     }
 }

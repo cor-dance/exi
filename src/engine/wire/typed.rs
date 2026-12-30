@@ -146,6 +146,18 @@ pub(super) fn prepare_typed<'a>(
             }
             Ok(Prepared::List(out))
         }
+        #[cfg(feature = "exi2")]
+        Representation::Number { places, signed } => {
+            super::exig2::prepare_number(&text()?, *places, *signed)
+        }
+        #[cfg(feature = "exi2")]
+        Representation::Pieces(p) => {
+            super::exig2::prepare_pieces(schema, p, &text()?)
+        }
+        #[cfg(feature = "exi2")]
+        Representation::Union(members) => {
+            super::exig2::prepare_union(schema, members, &text()?)
+        }
         Representation::Enumeration { values, base } => {
             let n = values.len() as u32;
             match v {
@@ -162,7 +174,7 @@ pub(super) fn prepare_typed<'a>(
                         .or_else(|| {
                             let s = s.trim_matches([' ', '\t', '\n', '\r']);
                             find(s).or_else(|| {
-                                enum_value(schema.rep(*base), values, s)
+                                enum_value(schema, *base, values, s)
                             })
                         });
                     match ordinal {
@@ -177,7 +189,8 @@ pub(super) fn prepare_typed<'a>(
 
 // Different lexical forms can name the same enumeration value.
 fn enum_value(
-    base: &Representation,
+    schema: &Schema,
+    base: SimpleTypeId,
     values: &[Cow<'static, str>],
     s: &str,
 ) -> Option<usize> {
@@ -189,7 +202,7 @@ fn enum_value(
         let v = parse(s)?;
         values.iter().position(|x| parse(x).is_some_and(|t| t == v))
     }
-    match base {
+    match schema.rep(base) {
         Representation::Integer(_) => find(values, s, lexical::parse_int),
         Representation::Float => {
             find(values, s, |s| lexical::parse_float(s).ok())
@@ -200,6 +213,13 @@ fn enum_value(
         Representation::Boolean { .. } => {
             find(values, s, |s| lexical::parse_bool(s).map(|(b, _)| b))
         }
+        #[cfg(feature = "exi2")]
+        Representation::Number { .. }
+        | Representation::Pieces(_)
+        | Representation::Union(_) => find(values, s, |s| {
+            let v = prepare_typed(schema, base, &Value::Str(s)).ok()?;
+            Some(v.into_owned())
+        }),
         _ => None,
     }
 }

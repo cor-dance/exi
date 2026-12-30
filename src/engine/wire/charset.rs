@@ -50,6 +50,10 @@ pub(super) fn lexical_charset(
             }
         }
         DateTime(_) => &const { chars(b"\t\n\r +-.0123456789:TZ") },
+        #[cfg(feature = "exi2")]
+        Union(_) | Pieces(_) => return None,
+        #[cfg(feature = "exi2")]
+        Number { .. } => &const { chars(b"\t\n\r +-.0123456789") },
         List(item) | Enumeration { base: item, .. } => {
             return lexical_charset(schema, *item);
         }

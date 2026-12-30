@@ -187,6 +187,14 @@ impl Schema {
     /// The `whiteSpace` facet of a simple type. All but strings and
     /// their enumerations collapse (XML Schema Part 2 §4.3.6).
     pub fn white_space(&self, t: SimpleTypeId) -> WhiteSpace {
+        // Their members and pieces decide.
+        #[cfg(feature = "exi2")]
+        if matches!(
+            self.rep(t),
+            Representation::Pieces(_) | Representation::Union(_)
+        ) {
+            return WhiteSpace::Preserve;
+        }
         match is_text(self.rep(t), |t| self.rep(t)) {
             true => self.white_space[t.0 as usize],
             false => WhiteSpace::Collapse,

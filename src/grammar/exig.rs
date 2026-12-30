@@ -74,6 +74,7 @@
 
 mod decode;
 mod doc;
+mod draft;
 mod encode;
 mod model;
 mod read;
@@ -92,8 +93,10 @@ use crate::grammar::informed::{
     ElementId, IProd, IntegerRep, Prod, Representation, Schema, SimpleTypeId,
     TypeDef, TypeId, WhiteSpace, local_first, schema_err, simple_states,
 };
+#[cfg(feature = "exi2")]
+use crate::grammar::informed::{Piece, Pieces};
 use crate::grammar::{GrammarSet, Terminal};
-use crate::header::Header;
+use crate::header::{Header, parse_header};
 use crate::reader::{Reader, ReaderConfig};
 use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::tables::InitialEntries;
@@ -101,13 +104,14 @@ use crate::value::{BinaryKind, DateTimeKind, OwnedValue};
 use crate::writer::{Writer, WriterConfig};
 use crate::{
     Coding, Error, ErrorKind, EventSink, Limits, NameId, Options, OwnedEvent,
-    OwnedName, Result, Step,
+    OwnedName, Result, SchemaId, Step,
 };
 
 use doc::{
     AttrUse, DContent, DProd, DType, Doc, Names, PLAIN, bases, builtins,
     descendants, global_order,
 };
+use draft::Draft;
 pub(crate) use model::{Model, TypeModel};
 use read::read_doc;
 use rust::rust_of;
@@ -155,27 +159,18 @@ pub(super) fn builtin_types() -> Result<GrammarSet> {
     doc.to_model()?.build()
 }
 
-#[cfg(feature = "std")]
-fn with_exig<T>(f: impl FnOnce(&GrammarSet) -> Result<T>) -> Result<T> {
-    static SET: std::sync::OnceLock<GrammarSet> = std::sync::OnceLock::new();
-    if let Some(s) = SET.get() {
-        return f(s);
-    }
-    let built = exig_grammars()?;
-    f(SET.get_or_init(|| built))
-}
-
-#[cfg(not(feature = "std"))]
-fn with_exig<T>(f: impl FnOnce(&GrammarSet) -> Result<T>) -> Result<T> {
-    f(&exig_grammars()?)
-}
-
-fn exig_options() -> Options {
-    Options::builder()
-        .coding(Coding::ByteAligned)
-        .strict(true)
-        .build()
-        .expect("valid options")
+/// The grammars that read an `.exig` file as a document: those of the
+/// EXIG schema it is written with. Files of EXIG 2 need the feature
+/// `exi2`.
+///
+/// ```
+/// use exi::grammar::exig::{exig_grammars, grammars_of};
+/// let set = exig_grammars()?;
+/// assert_eq!(grammars_of(&set.to_exig()?)?.digest()?, set.digest()?);
+/// # Ok::<(), exi::Error>(())
+/// ```
+pub fn grammars_of(exig: &[u8]) -> Result<GrammarSet> {
+    Draft::of(exig, &Limits::new())?.grammars()
 }
 
 impl GrammarSet {
@@ -195,7 +190,8 @@ impl GrammarSet {
     /// ```
     pub fn to_exig(&self) -> Result<Vec<u8>> {
         let d = Doc::from_model(&Model::from_set(self)?)?;
-        with_exig(|g| write_doc(g, &d))
+        let draft = Draft::needed(&d.simple);
+        draft.with(|g| write_doc(g, draft, &d))
     }
 
     /// Reads an `.exig` file and checks it under default limits.
@@ -218,7 +214,15 @@ impl GrammarSet {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn from_exig_with(exig: &[u8], limits: Limits) -> Result<GrammarSet> {
-        let d = with_exig(|g| read_doc(g, exig, limits))?;
+        let draft = Draft::of(exig, &limits)?;
+        let d = draft.with(|g| read_doc(g, exig, limits))?;
+        // A union needs its own id, and the id needs a union.
+        #[cfg(feature = "exi2")]
+        if (draft == Draft::Union)
+            != (Draft::needed(&d.simple) == Draft::Union)
+        {
+            return Err(schema_err("an .exig with the schemaId of another"));
+        }
         d.to_model()?.build()
     }
 
@@ -488,7 +492,7 @@ mod tests {
         assert!(back.to_rust().unwrap().contains("WhiteSpace::Replace,"));
 
         doc.simple[0].1 = Collapse;
-        let wire = write_doc(&grammar, &doc).unwrap();
+        let wire = write_doc(&grammar, Draft::One, &doc).unwrap();
         let error = GrammarSet::from_exig(&wire).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Schema);
     }
@@ -594,7 +598,7 @@ mod tests {
         let bytes = include_bytes!("../../fixtures/input/complex.exig");
         let mut doc = read_doc(&grammar, bytes, Limits::new()).unwrap();
         edit(&mut doc);
-        let wire = write_doc(&grammar, &doc).unwrap();
+        let wire = write_doc(&grammar, Draft::One, &doc).unwrap();
         let error = GrammarSet::from_exig(&wire).unwrap_err();
         assert_eq!(error.kind(), ErrorKind::Schema);
         assert!(error.detail().contains(detail), "{error}");

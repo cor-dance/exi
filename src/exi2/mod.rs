@@ -73,6 +73,25 @@
 //!    name of the element or attribute. The reader returns the same
 //!    events either way.
 //!
+//! # Grammar files
+//!
+//! A grammar item holds a file of EXIG 1 or EXIG 2, which its
+//! `schemaId` tells apart. EXIG 2 adds simple types:
+//!
+//! | Element | Representation | `schemaId` |
+//! |---|---|---|
+//! | `number`, `pieces` | [`Number`], [`Pieces`] | `urn:exig:draft-2` |
+//! | `union` | [`Union`]: the first member that takes the text codes it | `urn:exig:draft-2:union-1` |
+//!
+//! A member takes the values XSD 1.0 allows, so `+INF` is not a float
+//! in a union. With `Preserve.lexicalValues`, unions and pieces are
+//! plain strings. EXI 1 streams have none of these types: use such
+//! grammars only here.
+//!
+//! [`Number`]: crate::grammar::informed::Representation::Number
+//! [`Pieces`]: crate::grammar::informed::Representation::Pieces
+//! [`Union`]: crate::grammar::informed::Representation::Union
+//!
 //! A reader and a writer can move between threads, for servers. Each
 //! has its own string pool.
 //!
@@ -82,9 +101,12 @@
 //! |---|---|
 //! | `embed` with self-contained elements, pre-compression or compression | `ErrorKind::Unsupported` |
 //! | Compression without a length: the end of its last DEFLATE stream can look like the start of an item | `ErrorKind::Unsupported` |
+//! | EXIG 2 with `dateTimeStamp`, `dayTimeDuration` or `yearMonthDuration`, and kilo's `xsd11` option | `ErrorKind::Unsupported` |
+//! | EXIG 2 with a list whose items are lists, which XSD does not have | `ErrorKind::Schema` |
 //!
-//! `max_depth` limits how deep embedded elements nest, since each is an
-//! open element.
+//! `max_list_items` and `max_value_chars` count over all pieces of a
+//! value. `max_depth` limits how deep embedded elements nest, since
+//! each is an open element.
 //!
 //! # Example
 //!

@@ -25,7 +25,7 @@ use crate::{Error, ErrorKind, Result};
 
 /// A value checked against its slot and ready to write: nothing about
 /// it can be refused any more.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Prepared<'a> {
     Str(Cow<'a, str>, Option<Cow<'static, [char]>>),
     /// A name: URI, local name, prefix.
@@ -48,6 +48,21 @@ pub(crate) enum Prepared<'a> {
     DateTime(crate::DateTime),
     List(Vec<Prepared<'static>>),
     Enum(u32, u32),
+    /// A number with the `places` and `signed` of its type.
+    #[cfg(feature = "exi2")]
+    Number(super::exig2::Number, u32, bool),
+    /// The text, and for each piece its place among how many, and its
+    /// value.
+    #[cfg(feature = "exi2")]
+    Pieces(String, Vec<(u32, u32, Option<Prepared<'static>>)>),
+    /// A member's number among how many, its type and the value.
+    #[cfg(feature = "exi2")]
+    Union(
+        u32,
+        u32,
+        crate::grammar::informed::SimpleTypeId,
+        alloc::boxed::Box<Prepared<'static>>,
+    ),
 }
 
 impl Prepared<'_> {
@@ -57,6 +72,10 @@ impl Prepared<'_> {
             Self::Str(s, _) => s.is_empty(),
             Self::List(items) => items.is_empty(),
             Self::Binary(octets) => octets.is_empty(),
+            #[cfg(feature = "exi2")]
+            Self::Pieces(text, _) => text.is_empty(),
+            #[cfg(feature = "exi2")]
+            Self::Union(.., v) => v.is_empty(),
             _ => false,
         }
     }
@@ -78,6 +97,12 @@ impl Prepared<'_> {
             Self::DateTime(d) => Prepared::DateTime(d),
             Self::List(v) => Prepared::List(v),
             Self::Enum(i, n) => Prepared::Enum(i, n),
+            #[cfg(feature = "exi2")]
+            Self::Number(n, p, s) => Prepared::Number(n, p, s),
+            #[cfg(feature = "exi2")]
+            Self::Pieces(s, v) => Prepared::Pieces(s, v),
+            #[cfg(feature = "exi2")]
+            Self::Union(i, n, ty, v) => Prepared::Union(i, n, ty, v),
         }
     }
 
@@ -145,6 +170,12 @@ impl Prepared<'_> {
                         .collect(),
                 )
             }
+            #[cfg(feature = "exi2")]
+            Self::Number(n, ..) => n.into_value(),
+            #[cfg(feature = "exi2")]
+            Self::Pieces(text, _) => OwnedValue::Str(text.into()),
+            #[cfg(feature = "exi2")]
+            Self::Union(_, _, ty, v) => v.into_value(schema, ty),
             Self::Enum(ord, _) => {
                 let text = match rep {
                     Representation::Enumeration { values, .. } => {

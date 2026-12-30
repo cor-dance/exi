@@ -155,7 +155,7 @@ pub(crate) fn learn(_: &Args) -> Res<()> {
 pub(crate) fn exig_xml(a: &Args) -> Res<()> {
     let mut file = Vec::new();
     a.input()?.read_to_end(&mut file)?;
-    let set = exi::grammar::exig::exig_grammars()?;
+    let set = exi::grammar::exig::grammars_of(&file)?;
     let strings = GlobalStrings::new(GlobalConfig::new())?;
     let g = set.attach(&strings)?;
     let mut r: Reader = Reader::new(ReaderConfig::new(&g))?;

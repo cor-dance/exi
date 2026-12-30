@@ -110,7 +110,7 @@ use crate::tables::InitialEntries;
 use crate::value::{BinaryKind, DateTimeKind};
 use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 
-use check::{check_rep, check_state};
+use check::{check_nesting, check_rep, check_state};
 use fragment::fragment;
 use minimize::minimize;
 use schema::is_text;
@@ -252,6 +252,102 @@ pub enum Representation {
         values: Cow<'static, [Cow<'static, str>]>,
         base: SimpleTypeId,
     },
+    /// EXI 2 preview: a decimal as one integer and its number of
+    /// decimal places, at most `places`. Without `signed` there are no
+    /// negative ones.
+    #[cfg(feature = "exi2")]
+    Number {
+        places: u32,
+        signed: bool,
+    },
+    /// EXI 2 preview: text in typed pieces.
+    #[cfg(feature = "exi2")]
+    Pieces(Pieces),
+    /// EXI 2 preview: the first member that takes the value codes it.
+    #[cfg(feature = "exi2")]
+    Union(Vec<SimpleTypeId>),
+}
+
+/// Text in typed pieces, from state 0 to an end (EXI 2 preview).
+///
+/// ```
+/// use exi::grammar::{GrammarSet, informed::{Piece, Pieces, Representation}};
+/// let mut b = GrammarSet::builder();
+/// let ty = b.simple_type(None, Representation::Number { places: 2, signed: true });
+/// // One state: numbers, until the end.
+/// let states = vec![vec![Piece::Value { ty, next: 0 }, Piece::End]];
+/// b.simple_type(None, Representation::Pieces(Pieces { exact: true, states }));
+/// assert_eq!(b.build()?.stats().simple_types, 2);
+/// # Ok::<(), exi::Error>(())
+/// ```
+#[cfg(feature = "exi2")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Pieces {
+    /// Whether only the numbers that come back as they were spelled are
+    /// numbers. The others are text.
+    pub exact: bool,
+    /// What may come next in each state: each text once at most, one
+    /// [`Number`](Representation::Number), one other type and one end.
+    pub states: Vec<Vec<Piece>>,
+}
+
+/// What may come next in [`Pieces`]. `next` is the state after it.
+///
+/// ```
+/// use exi::grammar::informed::Piece;
+/// assert_ne!(Piece::Text { text: "M ".into(), next: 1 }, Piece::End);
+/// ```
+#[cfg(feature = "exi2")]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Piece {
+    /// This text, as it is. It goes before a type that takes it too.
+    Text {
+        text: Box<str>,
+        next: u32,
+    },
+    /// A value of a simple type. One space between two numbers is not
+    /// written.
+    Value {
+        ty: SimpleTypeId,
+        next: u32,
+    },
+    End,
+}
+
+impl Representation {
+    /// The simple types this one refers to.
+    pub(crate) fn refs(&self) -> Vec<SimpleTypeId> {
+        let mut out = Vec::new();
+        self.clone().renumber(|t| {
+            out.push(t);
+            t
+        });
+        out
+    }
+
+    /// This one with each simple type it refers to replaced.
+    pub(crate) fn renumber(
+        mut self,
+        mut f: impl FnMut(SimpleTypeId) -> SimpleTypeId,
+    ) -> Representation {
+        match &mut self {
+            Self::List(t) | Self::Enumeration { base: t, .. } => *t = f(*t),
+            #[cfg(feature = "exi2")]
+            Self::Union(members) => {
+                members.iter_mut().for_each(|t| *t = f(*t))
+            }
+            #[cfg(feature = "exi2")]
+            Self::Pieces(p) => {
+                for piece in p.states.iter_mut().flatten() {
+                    if let Piece::Value { ty, .. } = piece {
+                        *ty = f(*ty);
+                    }
+                }
+            }
+            _ => {}
+        }
+        self
+    }
 }
 
 /// A production of a schema-informed state. `next` is a state number in

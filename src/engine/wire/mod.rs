@@ -14,6 +14,8 @@
 mod charset;
 mod decode;
 mod emit;
+#[cfg(feature = "exi2")]
+mod exig2;
 mod prepare;
 mod typed;
 mod values;

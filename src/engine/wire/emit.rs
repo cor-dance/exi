@@ -46,6 +46,17 @@ pub(crate) fn emit_value<E: Encoder>(
             }
             Ok(())
         }
+        #[cfg(feature = "exi2")]
+        Prepared::Number(n, places, signed) => n.emit(e, ch, *places, *signed),
+        #[cfg(feature = "exi2")]
+        Prepared::Pieces(_, pieces) => {
+            super::exig2::emit_pieces(e, t, name, pieces, prefixes)
+        }
+        #[cfg(feature = "exi2")]
+        Prepared::Union(i, n, _, v) => {
+            write_enum(e, ch, *i, *n)?;
+            emit_value(e, t, name, v, prefixes)
+        }
         other => emit_typed(e, ch, other),
     }
 }
@@ -54,6 +65,10 @@ fn emit_typed<E: Encoder>(e: &mut E, ch: Channel, v: &Prepared) -> Result<()> {
     match v {
         Prepared::Str(..) | Prepared::List(..) | Prepared::QName(..) => {
             Err(internal("emit_value writes strings, lists and QNames"))
+        }
+        #[cfg(feature = "exi2")]
+        Prepared::Number(..) | Prepared::Pieces(..) | Prepared::Union(..) => {
+            Err(internal("emit_value writes the types of EXIG 2"))
         }
         Prepared::Bool(b) => write_bool(e, ch, *b),
         Prepared::BoolPattern(b, digit) => {

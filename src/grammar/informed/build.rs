@@ -44,6 +44,7 @@ impl GrammarBuilder {
         for (_, rep) in &b.simple {
             check_rep(rep, &b.simple)?;
         }
+        check_nesting(&b.simple)?;
         for ((_, rep), facet) in b.simple.iter().zip(&b.white_space) {
             if *facet != WhiteSpace::Preserve
                 && !is_text(rep, |t| &b.simple[t.0 as usize].1)

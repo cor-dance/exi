@@ -20,6 +20,12 @@ fn rep_name(r: &Representation) -> &'static str {
         }
         Representation::List(_) => "list",
         Representation::Enumeration { .. } => "enumeration",
+        #[cfg(feature = "exi2")]
+        Representation::Number { .. } => "number",
+        #[cfg(feature = "exi2")]
+        Representation::Pieces(_) => "pieces",
+        #[cfg(feature = "exi2")]
+        Representation::Union(_) => "union",
         r => PLAIN.iter().find(|(_, p)| p == r).expect("listed").0,
     }
 }
@@ -28,15 +34,20 @@ pub(super) fn numbers(v: &[u32]) -> OwnedValue {
     OwnedValue::List(v.iter().map(|&x| OwnedValue::Int(x as i64)).collect())
 }
 
-/// Writes the EXIG document `d` with the EXIG grammars `g`.
-pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
+/// Writes the EXIG document `d` with the EXIG grammars `g` of `draft`.
+pub(super) fn write_doc(
+    g: &GrammarSet,
+    draft: Draft,
+    d: &Doc,
+) -> Result<Vec<u8>> {
     let strings = GlobalStrings::new(GlobalConfig::new().chunk_bytes(1_024))?;
     let grammars = g.attach(&strings)?;
-    let cfg = WriterConfig::new(exig_options(), &grammars)
+    let cfg = WriterConfig::new(draft.options(), &grammars)
         .header(Header::WithOptions { cookie: false });
     let mut w = Writer::new(Vec::new(), cfg)?;
+    let ns = draft.namespace();
     type W<'a> = Writer<'a, Vec<u8>>;
-    let el = |w: &mut W<'_>, local: &str| w.start_element((EXIG_NS, local));
+    let el = |w: &mut W<'_>, local: &str| w.start_element((ns, local));
     let int = |w: &mut W<'_>, name: &str, v: u32| {
         w.attribute(name, OwnedValue::Int(v as i64).as_value())
     };
@@ -52,7 +63,7 @@ pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
         w.end_element()
     };
     let leaf = |w: &mut W<'_>, local: &str, v: OwnedValue| -> Result<()> {
-        w.start_element((EXIG_NS, local))?;
+        w.start_element((ns, local))?;
         w.text(v.as_value())?;
         w.end_element()
     };
@@ -101,6 +112,48 @@ pub(super) fn write_doc(g: &GrammarSet, d: &Doc) -> Result<Vec<u8>> {
                 "charset",
                 OwnedValue::Str(cs.iter().collect::<String>().into()),
             )?,
+            #[cfg(feature = "exi2")]
+            Representation::Number { places, signed } => {
+                int(&mut w, "places", *places)?;
+                if *signed {
+                    w.attribute("signed", true)?;
+                }
+            }
+            #[cfg(feature = "exi2")]
+            Representation::Union(members) => {
+                for m in members {
+                    ints(&mut w, "member", &[("type", Some(m.0))])?;
+                }
+            }
+            #[cfg(feature = "exi2")]
+            Representation::Pieces(p) => {
+                if p.exact {
+                    w.attribute("exact", true)?;
+                }
+                for (i, state) in (0u32..).zip(&p.states) {
+                    let next = |n: u32| (n != i).then_some(n);
+                    el(&mut w, "state")?;
+                    for piece in state {
+                        match piece {
+                            Piece::Text { text, next: n } => {
+                                el(&mut w, "text")?;
+                                if let Some(n) = next(*n) {
+                                    int(&mut w, "next", n)?;
+                                }
+                                w.text(&**text)?;
+                                w.end_element()?;
+                            }
+                            Piece::Value { ty, next: n } => ints(
+                                &mut w,
+                                "piece",
+                                &[("next", next(*n)), ("type", Some(ty.0))],
+                            )?,
+                            Piece::End => ints(&mut w, "end", &[])?,
+                        }
+                    }
+                    w.end_element()?;
+                }
+            }
             _ => {}
         }
         w.end_element()?;

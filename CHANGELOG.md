@@ -8,6 +8,23 @@ ABI. Versions follow [Semantic Versioning]; before
 
 ## Unreleased
 
+### Added
+
+- EXI 2 (preview): grammar files of EXIG 2, which kilo writes.
+  `Representation` has `Number`, `Pieces` and `Union`: decimals as one
+  integer, text in typed pieces, and an ordered choice of types.
+  `GrammarSet::from_exig` and `to_exig` read and write such files with
+  the feature `exi2`. Files that need none of these stay EXIG 1, with
+  the same octets and digests.
+- `grammar::exig::grammars_of` gives the grammars that read an `.exig`
+  file as a document. `exi exig` prints files of EXIG 2.
+
+### Changed
+
+- `from_exig` refuses a file whose `schemaId` names another draft of
+  EXIG (`ErrorKind::Unsupported`), and simple types that refer to each
+  other in a circle or nest more than 66 deep (`ErrorKind::Schema`).
+
 ### Security
 
 - Names and values chosen to collide could make each lookup in the

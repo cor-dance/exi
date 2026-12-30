@@ -216,12 +216,12 @@ impl Walk {
         }
     }
 
-    pub(super) fn simple(&mut self, s: &Schema, mut t: SimpleTypeId) {
-        while self.simple.add(t.0 as usize) {
-            match s.rep(t) {
-                Representation::List(dep)
-                | Representation::Enumeration { base: dep, .. } => t = *dep,
-                _ => return,
+    /// A type before those it refers to, which building limits in
+    /// depth.
+    pub(super) fn simple(&mut self, s: &Schema, t: SimpleTypeId) {
+        if self.simple.add(t.0 as usize) {
+            for dep in s.rep(t).refs() {
+                self.simple(s, dep);
             }
         }
     }

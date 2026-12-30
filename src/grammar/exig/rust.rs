@@ -19,6 +19,12 @@ pub(super) fn rust_of(m: &Model, exi: &str) -> Result<String> {
     // Building checks the model and adds what `.exig` leaves out.
     let set = m.build()?;
     let s = set.schema.as_ref().expect("built from a model");
+    if Draft::needed(&m.simple) != Draft::One {
+        return Err(Error::new(
+            ErrorKind::Unsupported,
+            "Rust from the types of EXIG 2",
+        ));
+    }
     let mut out = String::from("{\n");
     let o = &mut out;
     line(o, format!("use {exi}::grammar::fixed::*;"));

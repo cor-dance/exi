@@ -52,8 +52,115 @@ pub(super) fn check_rep(
                 "enumeration: at least one value and a valid base type",
             ))
         }
+        #[cfg(feature = "exi2")]
+        Representation::Number { places: u32::MAX, .. } => {
+            Err(schema_err("a number with too many decimal places"))
+        }
+        #[cfg(feature = "exi2")]
+        Representation::Union(members)
+            if members.is_empty() || !members.iter().all(valid) =>
+        {
+            Err(schema_err("union: at least one member, and valid types"))
+        }
+        #[cfg(feature = "exi2")]
+        Representation::Pieces(p) => {
+            let n = p.states.len();
+            if n == 0 || p.states.iter().any(Vec::is_empty) {
+                return Err(schema_err("pieces without a state or a piece"));
+            }
+            for state in &p.states {
+                let mut texts = HashSet::with_hasher(FxBuildHasher);
+                let mut others = [false; 3];
+                for piece in state {
+                    let (new, next) = match piece {
+                        Piece::Text { text, next } => {
+                            (texts.insert(text), *next)
+                        }
+                        Piece::Value { ty, next } => {
+                            if !valid(ty) {
+                                return Err(schema_err("unknown simple type"));
+                            }
+                            let number = matches!(
+                                all[ty.0 as usize].1,
+                                Representation::Number { .. }
+                            );
+                            let kind = &mut others[usize::from(number)];
+                            (!core::mem::replace(kind, true), *next)
+                        }
+                        Piece::End => {
+                            (!core::mem::replace(&mut others[2], true), 0)
+                        }
+                    };
+                    if !new {
+                        return Err(schema_err(
+                            "a state with two ways to take one text",
+                        ));
+                    }
+                    if next as usize >= n {
+                        return Err(schema_err(
+                            "a piece names a state that does not exist",
+                        ));
+                    }
+                }
+            }
+            Ok(())
+        }
         _ => Ok(()),
     }
+}
+
+/// How deep simple types may refer to each other: 64, and two for the
+/// built-in ones, which can be a list.
+const MAX_NESTING: usize = 66;
+/// Most members a union may come to, with those of the types in it.
+const MAX_MEMBERS: usize = 4096;
+
+/// Coding a value follows the types it refers to, so they may not go in
+/// a circle, nest too deep or come to too many.
+pub(super) fn check_nesting(
+    all: &[(Option<OwnedName>, Representation)],
+) -> Result<()> {
+    // The depth and members of each type once known.
+    let mut known = alloc::vec![None; all.len()];
+    for i in 0..all.len() {
+        nesting(all, &mut known, i, 1)?;
+    }
+    Ok(())
+}
+
+fn nesting(
+    all: &[(Option<OwnedName>, Representation)],
+    known: &mut [Option<(usize, usize)>],
+    i: usize,
+    level: usize,
+) -> Result<(usize, usize)> {
+    if let Some(cost) = known[i] {
+        return Ok(cost);
+    }
+    let deep = || schema_err("simple types that nest too deep or in a circle");
+    if level > MAX_NESTING {
+        return Err(deep());
+    }
+    let rep = &all[i].1;
+    let refs = rep.refs();
+    #[cfg(feature = "exi2")]
+    let union = matches!(rep, Representation::Union(_));
+    #[cfg(not(feature = "exi2"))]
+    let union = false;
+    let (mut depth, mut members) = (1, if union { refs.len() } else { 0 });
+    for t in refs {
+        let (d, m) = nesting(all, known, t.0 as usize, level + 1)?;
+        depth = depth.max(d + 1);
+        members += m;
+        if depth > MAX_NESTING {
+            return Err(deep());
+        }
+        if members > MAX_MEMBERS {
+            return Err(schema_err("a union with too many members"));
+        }
+    }
+    known[i] = Some((depth, members));
+    Ok((depth, members))
 }
 
 pub(super) fn check_state(

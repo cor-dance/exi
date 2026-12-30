@@ -52,18 +52,7 @@ impl Model {
         let strings = added_strings(entries)?;
         let mut m = Model { strings, ..Model::default() };
         for &old in &w.simple.order {
-            let rep = match &s.simple[old] {
-                Representation::List(i) => {
-                    Representation::List(w.simple_id(*i))
-                }
-                Representation::Enumeration { values, base } => {
-                    Representation::Enumeration {
-                        values: values.clone(),
-                        base: w.simple_id(*base),
-                    }
-                }
-                r => r.clone(),
-            };
+            let rep = s.simple[old].clone().renumber(|t| w.simple_id(t));
             m.simple.push((rep, s.white_space[old]));
         }
         for &old in &w.types.order {

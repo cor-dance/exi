@@ -76,6 +76,10 @@ pub(crate) fn decode_value<D: Decoder, T: ReadTables + ?Sized>(
                         text,
                     )?))
                 }
+                #[cfg(feature = "exi2")]
+                _ if super::exig2::is_new(schema, ty) => Ok(DVal::Typed(
+                    super::exig2::read(schema, d, t, name, ty, &limits)?,
+                )),
                 Representation::List(item) => Ok(DVal::Typed(read_list(
                     schema, d, t, name, *item, &limits,
                 )?)),
@@ -122,7 +126,7 @@ fn read_list<D: Decoder, T: ReadTables + ?Sized>(
     Ok(OwnedValue::List(items))
 }
 
-fn decode_typed<D: Decoder>(
+pub(super) fn decode_typed<D: Decoder>(
     schema: &Schema,
     d: &mut D,
     ch: Channel,
@@ -133,6 +137,12 @@ fn decode_typed<D: Decoder>(
     Ok(match schema.rep(ty) {
         Representation::String { .. } | Representation::List(_) => {
             return Err(internal("decode_value reads strings and lists"));
+        }
+        #[cfg(feature = "exi2")]
+        Representation::Number { .. }
+        | Representation::Pieces(_)
+        | Representation::Union(_) => {
+            return Err(internal("exig2 reads the types of EXIG 2"));
         }
         Representation::Boolean { pattern: false } => {
             OwnedValue::Bool(read_bool(d, ch)?)

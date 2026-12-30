@@ -232,12 +232,47 @@ fn simple_of(s: &Node) -> Result<(Representation, WhiteSpace)> {
                 .collect::<Result<_>>()?,
             base: SimpleTypeId(s.uint("base")?),
         },
+        #[cfg(feature = "exi2")]
+        "number" => Representation::Number {
+            places: s.uint("places")?,
+            signed: s.flag("signed"),
+        },
+        #[cfg(feature = "exi2")]
+        "union" => Representation::Union(
+            s.each(|m| Ok(SimpleTypeId(m.uint("type")?)))?,
+        ),
+        #[cfg(feature = "exi2")]
+        "pieces" => Representation::Pieces(Pieces {
+            exact: s.flag("exact"),
+            states: (0u32..)
+                .zip(&s.kids)
+                .map(|(i, state)| state.each(|p| piece_of(p, i)))
+                .collect::<Result<_>>()?,
+        }),
+        #[cfg(feature = "exi2")]
+        "dateTimeStamp" | "dayTimeDuration" | "yearMonthDuration" => {
+            return Err(Error::new(
+                ErrorKind::Unsupported,
+                "the types of XSD 1.1 in EXIG 2",
+            ));
+        }
         name => {
             let plain = PLAIN.iter().find(|(n, _)| *n == name);
             plain.ok_or_else(bad)?.1.clone()
         }
     };
     Ok((rep, facet))
+}
+
+/// A piece of state `i`, where it stays without `next`.
+#[cfg(feature = "exi2")]
+fn piece_of(p: &Node, i: u32) -> Result<Piece> {
+    let next = p.opt("next")?.unwrap_or(i);
+    Ok(match p.name.as_str() {
+        "text" => Piece::Text { text: node_text(p)?.into(), next },
+        "piece" => Piece::Value { ty: SimpleTypeId(p.uint("type")?), next },
+        _ => Piece::End,
+    })
 }
 
 pub(super) fn type_of(t: &Node) -> Result<DType> {
