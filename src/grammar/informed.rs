@@ -276,7 +276,7 @@ pub enum Representation {
 /// let ty = b.simple_type(None, Representation::Number { places: 2, signed: true });
 /// // One state: numbers, until the end.
 /// let states = vec![vec![Piece::Value { ty, next: 0 }, Piece::End]];
-/// b.simple_type(None, Representation::Pieces(Pieces { exact: true, states }));
+/// b.simple_type(None, Representation::Pieces(Pieces { exact: true, tokens: false, states }));
 /// assert_eq!(b.build()?.stats().simple_types, 2);
 /// # Ok::<(), exi::Error>(())
 /// ```
@@ -286,8 +286,13 @@ pub struct Pieces {
     /// Whether only the numbers that come back as they were spelled are
     /// numbers. The others are text.
     pub exact: bool,
+    /// Whether each value runs up to the next text of the state after
+    /// it, whatever its type. A state with a value then has nothing
+    /// else, the state after it has none, and no text is empty.
+    pub tokens: bool,
     /// What may come next in each state: each text once at most, one
     /// [`Number`](Representation::Number), one other type and one end.
+    /// Every state has a way to an end.
     pub states: Vec<Vec<Piece>>,
 }
 

@@ -15,8 +15,6 @@ include = [
     "/schemas/exig-1.xsd",
     "/schemas/exig-2.exig",
     "/schemas/exig-2.xsd",
-    "/schemas/exig-2-union.exig",
-    "/schemas/exig-2-union.xsd",
     "/schemas/exi4json.xsd",
     "/schemas/xhtml5-1.exig",
     "/schemas/xhtml5-1.xsd",

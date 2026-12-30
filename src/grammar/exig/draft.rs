@@ -13,12 +13,12 @@
 //! | `schemaId` of the file | Schema | Adds |
 //! |---|---|---|
 //! | none, or any other | `schemas/exig-1.xsd` | |
-//! | `urn:exig:draft-2` | `schemas/exig-2.xsd` | `number`, `pieces` |
-//! | `urn:exig:draft-2:union-1` | `schemas/exig-2-union.xsd` | those and `union` |
+//! | `urn:exig:draft-3` | `schemas/exig-2.xsd` | `number`, `pieces`, `union` |
 //!
-//! The last two need the feature `exi2`. Other ids that start with
-//! `urn:exig:` are `ErrorKind::Unsupported`. The schemas of draft 2 are
-//! kilo's.
+//! The last needs the feature `exi2`. Other ids that start with
+//! `urn:exig:` are `ErrorKind::Unsupported`. The schema of EXIG 2 is
+//! kilo's. Its namespace stayed `urn:exig:draft-2` when the event codes
+//! changed, and files with that `schemaId` are the older ones.
 
 use super::*;
 
@@ -27,14 +27,12 @@ pub(super) enum Draft {
     One,
     #[cfg(feature = "exi2")]
     Two,
-    #[cfg(feature = "exi2")]
-    Union,
 }
 
 #[cfg(feature = "exi2")]
-const DRAFT_2: &str = "urn:exig:draft-2";
+const EXIG_2_NS: &str = "urn:exig:draft-2";
 #[cfg(feature = "exi2")]
-const DRAFT_2_UNION: &str = "urn:exig:draft-2:union-1";
+const EXIG_2_ID: &str = "urn:exig:draft-3";
 
 impl Draft {
     /// The draft of a file, from its header.
@@ -43,11 +41,7 @@ impl Draft {
         let options = header.and_then(|h| h.options);
         match options.as_ref().map(Options::schema_id) {
             #[cfg(feature = "exi2")]
-            Some(SchemaId::Id(id)) if &**id == DRAFT_2 => Ok(Draft::Two),
-            #[cfg(feature = "exi2")]
-            Some(SchemaId::Id(id)) if &**id == DRAFT_2_UNION => {
-                Ok(Draft::Union)
-            }
+            Some(SchemaId::Id(id)) if &**id == EXIG_2_ID => Ok(Draft::Two),
             Some(SchemaId::Id(id))
                 if id.starts_with("urn:exig:") && &**id != EXIG_NS =>
             {
@@ -65,15 +59,11 @@ impl Draft {
     #[cfg(feature = "exi2")]
     pub(super) fn needed(simple: &[(Representation, WhiteSpace)]) -> Draft {
         use Representation::{Number, Pieces, Union};
-        let mut draft = Draft::One;
-        for (rep, _) in simple {
-            match rep {
-                Union(_) => return Draft::Union,
-                Number { .. } | Pieces(_) => draft = Draft::Two,
-                _ => {}
-            }
+        let new = |r: &_| matches!(r, Number { .. } | Pieces(_) | Union(_));
+        match simple.iter().any(|(rep, _)| new(rep)) {
+            true => Draft::Two,
+            false => Draft::One,
         }
-        draft
     }
 
     #[cfg(not(feature = "exi2"))]
@@ -85,7 +75,7 @@ impl Draft {
         match self {
             Draft::One => EXIG_NS,
             #[cfg(feature = "exi2")]
-            Draft::Two | Draft::Union => DRAFT_2,
+            Draft::Two => EXIG_2_NS,
         }
     }
 
@@ -95,25 +85,19 @@ impl Draft {
         let b = match self {
             Draft::One => b.coding(Coding::ByteAligned),
             #[cfg(feature = "exi2")]
-            Draft::Two => b.schema_id(SchemaId::Id(DRAFT_2.into())),
-            #[cfg(feature = "exi2")]
-            Draft::Union => b.schema_id(SchemaId::Id(DRAFT_2_UNION.into())),
+            Draft::Two => b.schema_id(SchemaId::Id(EXIG_2_ID.into())),
         };
         b.build().expect("valid options")
     }
 
-    /// The grammars of the draft's schema. Those of draft 2 are files
-    /// of draft 1.
+    /// The grammars of the draft's schema. Those of EXIG 2 are a file
+    /// of EXIG 1.
     pub(super) fn grammars(self) -> Result<GrammarSet> {
         match self {
             Draft::One => exig_grammars(),
             #[cfg(feature = "exi2")]
             Draft::Two => GrammarSet::from_exig(include_bytes!(
                 "../../../schemas/exig-2.exig"
-            )),
-            #[cfg(feature = "exi2")]
-            Draft::Union => GrammarSet::from_exig(include_bytes!(
-                "../../../schemas/exig-2-union.exig"
             )),
         }
     }
@@ -125,8 +109,8 @@ impl Draft {
         f: impl FnOnce(&GrammarSet) -> Result<T>,
     ) -> Result<T> {
         use std::sync::OnceLock;
-        static SETS: [OnceLock<GrammarSet>; 3] =
-            [const { OnceLock::new() }; 3];
+        static SETS: [OnceLock<GrammarSet>; 2] =
+            [const { OnceLock::new() }; 2];
         let set = &SETS[self as usize];
         if let Some(s) = set.get() {
             return f(s);

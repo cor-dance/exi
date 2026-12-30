@@ -78,10 +78,14 @@
 //! A grammar item holds a file of EXIG 1 or EXIG 2, which its
 //! `schemaId` tells apart. EXIG 2 adds simple types:
 //!
-//! | Element | Representation | `schemaId` |
-//! |---|---|---|
-//! | `number`, `pieces` | [`Number`], [`Pieces`] | `urn:exig:draft-2` |
-//! | `union` | [`Union`]: the first member that takes the text codes it | `urn:exig:draft-2:union-1` |
+//! | Element | Representation |
+//! |---|---|
+//! | `number` | [`Number`]: a decimal as one integer |
+//! | `pieces` | [`Pieces`]: text in typed pieces |
+//! | `union` | [`Union`]: the first member that takes the text codes it |
+//!
+//! Its `schemaId` is `urn:exig:draft-3`. Files with `urn:exig:draft-2`
+//! are older and have other event codes: make them again.
 //!
 //! A member takes the values XSD 1.0 allows, so `+INF` is not a float
 //! in a union. With `Preserve.lexicalValues`, unions and pieces are

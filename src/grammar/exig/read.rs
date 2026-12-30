@@ -244,6 +244,11 @@ fn simple_of(s: &Node) -> Result<(Representation, WhiteSpace)> {
         #[cfg(feature = "exi2")]
         "pieces" => Representation::Pieces(Pieces {
             exact: s.flag("exact"),
+            tokens: match s.flag("tokens") {
+                // Leaving it out is the one way to say so.
+                false if s.get("tokens").is_some() => return Err(bad()),
+                tokens => tokens,
+            },
             states: (0u32..)
                 .zip(&s.kids)
                 .map(|(i, state)| state.each(|p| piece_of(p, i)))

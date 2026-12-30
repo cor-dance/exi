@@ -1,9 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!--
-  EXIG 2 (Kilo's draft): EXIG 1 with typed text. EXIG.md in cor-dance/exi describes
-  EXIG 1 and its schema has the rest of the comments. Added here: number and pieces,
-  under SimpleTypes. In an EXI 2 stream the document is strict and bit-packed.
--->
+<!-- EXIG 2 includes ordered unions, numeric pieces and delimited tokens. -->
 <xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
            xmlns:g="urn:exig:draft-2" targetNamespace="urn:exig:draft-2"
            elementFormDefault="qualified">
@@ -107,6 +103,18 @@
   <!-- One element per EXI datatype representation (EXI §7.1, §7.2). -->
   <xs:complexType name="SimpleTypes">
     <xs:choice minOccurs="0" maxOccurs="unbounded">
+      <!-- Ordered simple type references. The first accepting member wins. -->
+      <xs:element name="union">
+        <xs:complexType>
+          <xs:sequence>
+            <xs:element name="member" maxOccurs="unbounded">
+              <xs:complexType>
+                <xs:attribute name="type" type="xs:unsignedInt" use="required"/>
+              </xs:complexType>
+            </xs:element>
+          </xs:sequence>
+        </xs:complexType>
+      </xs:element>
       <xs:element name="string">
         <xs:complexType>
           <xs:sequence>
@@ -154,6 +162,8 @@
             <xs:element name="state" type="g:PieceState" maxOccurs="unbounded"/>
           </xs:sequence>
           <xs:attribute name="exact" type="xs:boolean"/>
+          <!-- In token mode, explicit literals delimit whole typed fields. -->
+          <xs:attribute name="tokens" type="xs:boolean" fixed="true"/>
         </xs:complexType>
       </xs:element>
       <xs:element name="list">

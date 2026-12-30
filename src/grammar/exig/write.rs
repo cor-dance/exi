@@ -130,6 +130,9 @@ pub(super) fn write_doc(
                 if p.exact {
                     w.attribute("exact", true)?;
                 }
+                if p.tokens {
+                    w.attribute("tokens", true)?;
+                }
                 for (i, state) in (0u32..).zip(&p.states) {
                     let next = |n: u32| (n != i).then_some(n);
                     el(&mut w, "state")?;

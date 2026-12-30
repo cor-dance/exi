@@ -20,6 +20,13 @@
 //! One space between two numbers in `pieces` is not written. Any other
 //! text between them is a piece, and so is the empty text: `10-5` is
 //! 10, "" and -5.
+//!
+//! With `tokens`, a value runs up to the first text of the state after
+//! it, or to the end, and nothing goes unwritten. The longest text that
+//! fits is taken. A value that comes back in another spelling may not
+//! be empty or hold one of those texts, and all of it must come back as
+//! itself when it is written again: `500x` as a decimal, `00` and text
+//! would be `5.000x`, then `5.0000x`.
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -225,6 +232,13 @@ pub(super) fn prepare_pieces(
     p: &Pieces,
     text: &str,
 ) -> Result<Prepared<'static>> {
+    if p.tokens {
+        let (spelled, pieces) = split(schema, p, text)?;
+        if spelled != text && split(schema, p, &spelled)?.0 != spelled {
+            return Err(unencodable("fields that would end elsewhere"));
+        }
+        return Ok(Prepared::Pieces(spelled, pieces));
+    }
     let all = tokens(text, p.exact);
     let mut spelled = String::new();
     for t in &all {
@@ -288,6 +302,78 @@ pub(super) fn prepare_pieces(
     Ok(Prepared::Pieces(spelled, out))
 }
 
+/// A piece's place among how many, and its value.
+type Placed = (u32, u32, Option<Prepared<'static>>);
+
+/// `text` as the pieces of `tokens`, and as they come back.
+fn split(
+    schema: &Schema,
+    p: &Pieces,
+    text: &str,
+) -> Result<(String, Vec<Placed>)> {
+    let mut spelled = String::new();
+    let mut out = Vec::new();
+    let (mut state, mut rest) = (0, text);
+    loop {
+        let pieces = &p.states[state];
+        if let [Piece::Value { ty, next }] = &pieces[..] {
+            state = *next as usize;
+            let end = delimiter(rest, &p.states[state]);
+            let (field, after) = rest.split_at(end.unwrap_or(rest.len()));
+            rest = after;
+            let v = prepare_typed(schema, *ty, &Value::Str(field))?;
+            if field.is_empty() || !in_xsd_1_0(&v, field) {
+                return Err(unencodable("a field its type does not take"));
+            }
+            let v = v.into_owned();
+            let back = v.clone().into_value(schema, *ty);
+            let back = lexical_string(&back.as_value())?;
+            if back != field
+                && (p.exact
+                    || back.is_empty()
+                    || delimiter(&back, &p.states[state]).is_some())
+            {
+                return Err(unencodable("a field that would change"));
+            }
+            spelled.push_str(&back);
+            out.push((0, 1, Some(v)));
+            continue;
+        }
+        let place = pieces
+            .iter()
+            .enumerate()
+            .filter_map(|(i, piece)| match piece {
+                Piece::Text { text, next } if rest.starts_with(&**text) => {
+                    Some((text.len(), i, *next))
+                }
+                Piece::End if rest.is_empty() => Some((0, i, 0)),
+                _ => None,
+            })
+            .max();
+        let (len, i, next) = place
+            .ok_or_else(|| unencodable("text its type has no piece for"))?;
+        out.push((i as u32, pieces.len() as u32, None));
+        if len == 0 {
+            return Ok((spelled, out));
+        }
+        spelled.push_str(&rest[..len]);
+        rest = &rest[len..];
+        state = next as usize;
+    }
+}
+
+/// Where the first text of `state` starts in `s`.
+fn delimiter(s: &str, state: &[Piece]) -> Option<usize> {
+    (0..s.len()).find(|&at| {
+        state.iter().any(|piece| match piece {
+            Piece::Text { text, .. } => {
+                s.as_bytes()[at..].starts_with(text.as_bytes())
+            }
+            _ => false,
+        })
+    })
+}
+
 /// The first member that takes `text`. String tables play no part.
 pub(super) fn prepare_union(
     schema: &Schema,
@@ -331,7 +417,7 @@ pub(super) fn emit_pieces<E: Encoder>(
     e: &mut E,
     t: &mut SessionTables<'_>,
     name: NameId,
-    pieces: &[(u32, u32, Option<Prepared<'static>>)],
+    pieces: &[Placed],
     prefixes: bool,
 ) -> Result<()> {
     for (place, count, value) in pieces {
@@ -484,7 +570,7 @@ impl<D: Decoder, T: ReadTables + ?Sized> Reading<'_, D, T> {
                         self.schema.rep(*ty),
                         Representation::Number { .. }
                     );
-                    if number && after_number {
+                    if number && after_number && !p.tokens {
                         out.push(' ');
                     }
                     let v = self.value(*ty)?;

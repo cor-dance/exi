@@ -86,7 +86,7 @@ works, how the code is laid out, how to build and test it, the decisions already
 | `src/capi/` | C ABI (feature `capi`). `mod.rs` defines layouts and re-exports the stream API. `imp/` holds config, event and handle conversions. `dom.rs` and `dom/` expose the libxml2-style C DOM, `exi2.rs` EXI 2 streams (with `exi2`) |
 | `src/cli/` | The `exi` command-line tool. `main.rs` holds the usage text and dispatch, `args.rs` the arguments, and one file per command: `encode.rs`, `decode.rs`, `info.rs` (also `features`), `schema.rs` (`compile`, `learn`, `exig`, `digest`), `html.rs`, `xhtml5.rs` and `exi2.rs` (`--exi2`) |
 | `include/` | Hand-written `exi.h`, `exi2.h`, `exi_dom.h` and `exi_libxml_compat.h` |
-| `schemas/` | `exig-1.xsd`, `exig-2.xsd` and `exig-2-union.xsd` (kilo's) with their `.exig`, `exi4json.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
+| `schemas/` | `exig-1.xsd`, `exig-2.xsd` (kilo's) with its `.exig`, `exi4json.xsd`, `xhtml5-1.xsd`, `xhtml5-1.exig` |
 | `fixtures/` | EXIficient reference fixtures and the program that makes them |
 | `tests/` | Integration tests; `tests/c/` holds C programs |
 | `benches/` | `exi.rs`, `codecs.rs`, `compare.sh`, XMPP session generator |

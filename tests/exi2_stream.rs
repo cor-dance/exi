@@ -36,7 +36,10 @@ const RECEIPTS: &str = "urn:xmpp:receipts";
 fn file(name: &str) -> GrammarFile {
     static FILES: OnceLock<Vec<(&str, GrammarFile)>> = OnceLock::new();
     let files = FILES.get_or_init(|| {
-        ["reading", "client", "receipts", "states", "path", "union", "typed"]
+        [
+            "reading", "client", "receipts", "states", "path", "union",
+            "typed", "tokens", "logo",
+        ]
             .map(|n| (n, read_file(n)))
             .into()
     });
@@ -51,6 +54,8 @@ fn read_file(name: &str) -> GrammarFile {
         "states" => include_bytes!("../fixtures/exi2-stream/states.exig"),
         "path" => include_bytes!("../fixtures/exi2-stream/path.exig"),
         "union" => include_bytes!("../fixtures/exi2-stream/union.exig"),
+        "tokens" => include_bytes!("../fixtures/exi2-stream/tokens.exig"),
+        "logo" => include_bytes!("../fixtures/exi2-stream/logo.exig"),
         "typed" => include_bytes!("../fixtures/exi2-stream/typed.exig"),
         _ => panic!("no grammar {name}"),
     };
@@ -144,9 +149,12 @@ fn xml_events(xml: &str) -> Vec<OwnedEvent> {
 }
 
 fn config() -> StreamConfig {
-    ["reading", "client", "receipts", "states", "path", "union", "typed"]
-        .into_iter()
-        .fold(StreamConfig::new(), |c, name| c.known(file(name)))
+    [
+        "reading", "client", "receipts", "states", "path", "union", "typed",
+        "tokens", "logo",
+    ]
+    .into_iter()
+    .fold(StreamConfig::new(), |c, name| c.known(file(name)))
 }
 
 /// Reads `stream` in pieces of `size` octets.
@@ -542,7 +550,7 @@ fn value(file: &GrammarFile, v: &str) -> Result<Vec<u8>> {
 
 #[test]
 fn grammar_files_of_exig_2_are_the_same_again() {
-    for name in ["path", "union", "typed"] {
+    for name in ["path", "union", "typed", "tokens", "logo"] {
         let set = file(name).grammars().clone();
         let again = GrammarFile::new(&set.to_exig().unwrap()).unwrap();
         assert_eq!(again.grammars().stats(), set.stats());
@@ -604,60 +612,102 @@ fn simple_types_may_not_nest_without_end() {
     assert!(chain(13, 2).is_err());
 }
 
-/// These pieces take no bits, so only the limits end the value.
+/// Items that take no bits: only the limits end the value.
 #[test]
-fn pieces_without_bits_meet_a_limit() {
-    use Representation::Pieces as P;
+fn values_without_bits_meet_a_limit() {
     let id = ids(2);
-    let pieces = |states| P(Pieces { exact: false, states });
-    let text = |s: &str| vec![vec![Piece::Text { text: s.into(), next: 0 }]];
-    let nested = vec![vec![Piece::Value { ty: id[1], next: 0 }]];
-    for types in [
-        vec![pieces(text(""))],
-        vec![pieces(text("long text"))],
-        vec![pieces(nested), pieces(vec![vec![Piece::End]])],
+    let end = pieces(false, vec![vec![Piece::End]]);
+    let file = exig_2(vec![Representation::List(id[1]), end]).unwrap();
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    let n = w.grammar_by_digest(&file).unwrap();
+    w.start_document(DocumentConfig::new(strict()).grammar(n).streamed())
+        .unwrap();
+    w.start_element(Name::local("v")).unwrap();
+    let mut stream = w.sink().clone();
+    stream.extend([0, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
+    let config = StreamConfig::new().known(file);
+    let e = read::<64>(config, &stream, 1).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Limit, "{e}");
+}
+
+fn pieces(tokens: bool, states: Vec<Vec<Piece>>) -> Representation {
+    Representation::Pieces(Pieces { exact: false, tokens, states })
+}
+
+fn text(text: &str, next: u32) -> Piece {
+    Piece::Text { text: text.into(), next }
+}
+
+#[test]
+fn every_state_of_pieces_has_a_way_to_an_end() {
+    let id = ids(2);
+    let field = |next| vec![Piece::Value { ty: id[1], next }];
+    let ok = |tokens, states| {
+        let types = vec![pieces(tokens, states), Representation::Decimal];
+        exig_2(types).is_ok()
+    };
+    for tokens in [false, true] {
+        assert!(!ok(tokens, vec![vec![text("x", 0)]]));
+        let states = vec![vec![text("x", 1), Piece::End], vec![text("y", 1)]];
+        assert!(!ok(tokens, states));
+        assert!(ok(tokens, vec![field(1), vec![text("x", 0), Piece::End]]));
+    }
+    // With tokens, a value stands alone and a text tells where it ends.
+    for states in [
+        vec![vec![text("", 0), Piece::End]],
+        vec![[field(0), vec![Piece::End]].concat()],
+        vec![field(1), field(2), vec![Piece::End]],
     ] {
-        let file = exig_2(types).unwrap();
-        let mut w = StreamWriter::new(Vec::new()).unwrap();
-        let n = w.grammar_by_digest(&file).unwrap();
-        w.start_document(DocumentConfig::new(strict()).grammar(n).streamed())
-            .unwrap();
-        w.start_element(Name::local("v")).unwrap();
-        let mut stream = w.sink().clone();
-        stream.extend([0; 9]);
-        let config = StreamConfig::new().known(file);
-        let e = read::<64>(config, &stream, 1).unwrap_err();
-        assert_eq!(e.kind(), ErrorKind::Limit);
+        assert!(ok(false, states.clone()));
+        assert!(!ok(true, states));
+    }
+}
+
+#[test]
+fn fields_that_would_end_elsewhere_are_refused() {
+    let id = ids(3);
+    let of = |by: &str| {
+        let field = |i: usize, next| vec![Piece::Value { ty: id[i], next }];
+        let states = vec![
+            field(1, 1),
+            vec![text(by, 2)],
+            field(2, 3),
+            vec![Piece::End],
+        ];
+        let string = Representation::String { charset: None };
+        exig_2(vec![pieces(true, states), Representation::Decimal, string])
+            .unwrap()
+    };
+    assert!(value(&of(":"), "5:x").is_ok());
+    for (by, v) in [(".", "5.x"), ("00", "500x"), (":", ":x"), (":", "5:")] {
+        let e = value(&of(by), v).unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Unencodable, "{v}");
     }
 }
 
 #[test]
 fn a_file_says_which_exig_it_is() {
     // The id of the draft is in the header, bit-packed.
-    let octets = file("union").octets().to_vec();
     let plain = file("path").octets().to_vec();
     let bits = |o: &[u8]| -> String {
         o.iter().map(|b| format!("{b:08b}")).collect()
     };
-    let id: String = bits(b"urn:exig:draft-2");
+    let id: String = bits(b"urn:exig:draft-3");
     let at = bits(&plain).find(&id).unwrap();
     let mut other = plain.clone();
     let last = at + id.len() - 1;
+    // Draft 2, which has other event codes.
     other[last / 8] ^= 1 << (7 - last % 8);
     let kind = |o: &[u8]| GrammarFile::new(o).unwrap_err().kind();
     assert_eq!(kind(&other), ErrorKind::Unsupported);
-    assert!(bits(&octets).contains(&bits(b"urn:exig:draft-2:union-1")));
 }
 
 #[cfg(feature = "xsd")]
 #[test]
-fn the_schemas_of_exig_2_are_current() {
-    for name in ["exig-2", "exig-2-union"] {
-        let path = |end| {
-            format!("{}/schemas/{name}.{end}", env!("CARGO_MANIFEST_DIR"))
-        };
-        let xsd = std::fs::read(path("xsd")).unwrap();
-        let file = GrammarSet::from_xsd(&xsd).unwrap().to_exig().unwrap();
-        assert!(file == std::fs::read(path("exig")).unwrap(), "{name}");
-    }
+fn the_schema_of_exig_2_is_current() {
+    let path =
+        |end| format!("{}/schemas/exig-2.{end}", env!("CARGO_MANIFEST_DIR"));
+    let xsd = std::fs::read(path("xsd")).unwrap();
+    let file = GrammarSet::from_xsd(&xsd).unwrap().to_exig().unwrap();
+    assert!(file == std::fs::read(path("exig")).unwrap());
 }

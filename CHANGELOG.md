@@ -12,7 +12,8 @@ ABI. Versions follow [Semantic Versioning]; before
 
 - EXI 2 (preview): grammar files of EXIG 2, which kilo writes.
   `Representation` has `Number`, `Pieces` and `Union`: decimals as one
-  integer, text in typed pieces, and an ordered choice of types.
+  integer, text in typed pieces, and an ordered choice of types. With
+  `tokens`, the texts between pieces tell where values of any type end.
   `GrammarSet::from_exig` and `to_exig` read and write such files with
   the feature `exi2`. Files that need none of these stay EXIG 1, with
   the same octets and digests.

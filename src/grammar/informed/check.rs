@@ -68,7 +68,15 @@ pub(super) fn check_rep(
             if n == 0 || p.states.iter().any(Vec::is_empty) {
                 return Err(schema_err("pieces without a state or a piece"));
             }
+            if !all_end(&p.states) {
+                return Err(schema_err("pieces with a state without an end"));
+            }
             for state in &p.states {
+                if p.tokens && !delimited(state, &p.states) {
+                    return Err(schema_err(
+                        "tokens: a value needs a text or an end after it",
+                    ));
+                }
                 let mut texts = HashSet::with_hasher(FxBuildHasher);
                 let mut others = [false; 3];
                 for piece in state {
@@ -107,6 +115,58 @@ pub(super) fn check_rep(
         }
         _ => Ok(()),
     }
+}
+
+/// The state after a piece, if it names one that exists.
+#[cfg(feature = "exi2")]
+fn after<'a>(p: &Piece, all: &'a [Vec<Piece>]) -> Option<&'a Vec<Piece>> {
+    match p {
+        Piece::Text { next, .. } | Piece::Value { next, .. } => {
+            all.get(*next as usize)
+        }
+        Piece::End => None,
+    }
+}
+
+/// Whether each state has a way to an end. Pieces can take no bits, so
+/// a reader would go on forever in one that has none.
+#[cfg(feature = "exi2")]
+fn all_end(states: &[Vec<Piece>]) -> bool {
+    let mut from = alloc::vec![Vec::new(); states.len()];
+    let mut ends = Vec::new();
+    for (i, state) in states.iter().enumerate() {
+        for piece in state {
+            match piece {
+                Piece::End => ends.push(i),
+                Piece::Text { next, .. } | Piece::Value { next, .. } => {
+                    if let Some(f) = from.get_mut(*next as usize) {
+                        f.push(i);
+                    }
+                }
+            }
+        }
+    }
+    let mut seen = alloc::vec![false; states.len()];
+    while let Some(i) = ends.pop() {
+        if !core::mem::replace(&mut seen[i], true) {
+            ends.append(&mut from[i]);
+        }
+    }
+    seen.iter().all(|&s| s)
+}
+
+/// Whether the texts around the values of `tokens` tell where they end.
+#[cfg(feature = "exi2")]
+fn delimited(state: &[Piece], all: &[Vec<Piece>]) -> bool {
+    let value = |p: &Piece| matches!(p, Piece::Value { .. });
+    state.iter().all(|p| match p {
+        Piece::Text { text, .. } => !text.is_empty(),
+        Piece::Value { .. } => {
+            state.len() == 1
+                && after(p, all).is_none_or(|s| !s.iter().any(value))
+        }
+        Piece::End => true,
+    })
 }
 
 /// How deep simple types may refer to each other: 64, and two for the

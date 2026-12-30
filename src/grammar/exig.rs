@@ -216,13 +216,6 @@ impl GrammarSet {
     pub fn from_exig_with(exig: &[u8], limits: Limits) -> Result<GrammarSet> {
         let draft = Draft::of(exig, &limits)?;
         let d = draft.with(|g| read_doc(g, exig, limits))?;
-        // A union needs its own id, and the id needs a union.
-        #[cfg(feature = "exi2")]
-        if (draft == Draft::Union)
-            != (Draft::needed(&d.simple) == Draft::Union)
-        {
-            return Err(schema_err("an .exig with the schemaId of another"));
-        }
         d.to_model()?.build()
     }
 
