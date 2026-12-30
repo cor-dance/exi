@@ -251,6 +251,7 @@ cargo test --all-features --test w3c -- --nocapture
 cargo bench --features dom,xsd
 cargo bench --bench codecs --features dom,xhtml5,html5ever
 cargo bench --bench exi2 --features dom,exi2          # small messages, EXI 2 preview
+cargo bench --bench exi2 --features dom,exi2 -- --grammar FILE.exig DOC.xml ...   # one grammar, your documents
 benches/compare.sh            # against xmllint, gzip, xz, zstd and EXIficient
 ```
 

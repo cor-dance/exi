@@ -38,7 +38,7 @@ fn file(name: &str) -> GrammarFile {
     let files = FILES.get_or_init(|| {
         [
             "reading", "client", "receipts", "states", "path", "union",
-            "typed", "tokens", "logo",
+            "typed", "tokens", "logo", "svg",
         ]
             .map(|n| (n, read_file(n)))
             .into()
@@ -56,6 +56,7 @@ fn read_file(name: &str) -> GrammarFile {
         "union" => include_bytes!("../fixtures/exi2-stream/union.exig"),
         "tokens" => include_bytes!("../fixtures/exi2-stream/tokens.exig"),
         "logo" => include_bytes!("../fixtures/exi2-stream/logo.exig"),
+        "svg" => include_bytes!("../fixtures/exi2-stream/svg.exig"),
         "typed" => include_bytes!("../fixtures/exi2-stream/typed.exig"),
         _ => panic!("no grammar {name}"),
     };
@@ -151,7 +152,7 @@ fn xml_events(xml: &str) -> Vec<OwnedEvent> {
 fn config() -> StreamConfig {
     [
         "reading", "client", "receipts", "states", "path", "union", "typed",
-        "tokens", "logo",
+        "tokens", "logo", "svg",
     ]
     .into_iter()
     .fold(StreamConfig::new(), |c, name| c.known(file(name)))
@@ -550,7 +551,7 @@ fn value(file: &GrammarFile, v: &str) -> Result<Vec<u8>> {
 
 #[test]
 fn grammar_files_of_exig_2_are_the_same_again() {
-    for name in ["path", "union", "typed", "tokens", "logo"] {
+    for name in ["path", "union", "typed", "tokens", "logo", "svg"] {
         let set = file(name).grammars().clone();
         let again = GrammarFile::new(&set.to_exig().unwrap()).unwrap();
         assert_eq!(again.grammars().stats(), set.stats());

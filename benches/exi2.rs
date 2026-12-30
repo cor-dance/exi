@@ -12,7 +12,15 @@
 //! preview), EXI 1, and XML text with and without gzip, zlib and zstd.
 //!
 //!     cargo bench --bench exi2 --features dom,exi2 [-- --quick | chat
-//! iot commands]
+//! iot commands | --grammar FILE.exig DOC.xml ...]
+//!
+//! With `--grammar`, it measures what one grammar does for documents of
+//! your own: against XML text, no grammar, and a grammar learned from
+//! each document. `strings` has the values as text, so the difference
+//! to the last rows is what the types in the grammar do. Comments,
+//! layout and the DTD are left out everywhere, and a value
+//! may have 64 KB at most. For the SVG grammar of
+//! the tests: `fixtures/exi2-stream/svg.exig`.
 //!
 //! The messages are the synthetic XMPP sessions that
 //! `benches/codecs.rs` describes, 1500 in each, one after the other.
@@ -43,7 +51,8 @@
 //! where the grammar gives them a type (`42` to `42.0`): `changed`
 //! counts the messages with one.
 //!
-//! Writes `target/bench/exi2.csv` and `exi2.meta`.
+//! Writes `target/bench/exi2.csv` and `exi2.meta`, with `--grammar`
+//! `exi2-grammar.csv` and `.meta`.
 
 mod common;
 #[path = "../fuzz/fuzz_targets/support/essence.rs"]
@@ -64,7 +73,7 @@ use exi::grammar::{GrammarSet, Grammars};
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader, XmlWriter, XmlWriterConfig};
 use exi::{
-    Coding, Event, EventSink, Header, Options, OwnedEvent, Reader,
+    Coding, Event, EventSink, Header, Options, OwnedEvent, Preserve, Reader,
     ReaderConfig, SchemaId, Step, Writer, WriterConfig,
 };
 use flate2::{
@@ -240,6 +249,26 @@ fn exi2<'a>(
     )
 }
 
+/// Each document after a grammar of its own.
+fn learned<'a>(
+    files: &'a [GrammarFile],
+    options: Options,
+) -> (Encode<'a>, Decode<'a>) {
+    let encode = move |all: &[Message]| {
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        let mut messages = Vec::new();
+        for (m, f) in all.iter().zip(files) {
+            let n = w.grammar(f).unwrap();
+            let cfg = DocumentConfig::new(options.clone()).grammar(n);
+            w.start_document(cfg).unwrap();
+            send(&mut w, m);
+            messages.push(std::mem::take(w.sink_mut()));
+        }
+        Wire { start: Vec::new(), messages, framed: false }
+    };
+    (Box::new(encode), exi2(None, false, Options::default()).1)
+}
+
 /// Each message of another format compressed with a dictionary for it.
 fn with_dictionary<'a>(
     (encode, decode): (Encode<'a>, Decode<'a>),
@@ -284,7 +313,7 @@ fn zstd_packer(level: i32, dict: &[u8]) -> impl FnMut(Vec<u8>) -> Vec<u8> {
 
 fn zstd_unpacker(dict: &[u8]) -> impl FnMut(&[u8]) -> Vec<u8> {
     let mut d = zstd::bulk::Decompressor::with_dictionary(dict).unwrap();
-    move |m| d.decompress(m, 1 << 20).unwrap()
+    move |m| d.decompress(m, 1 << 24).unwrap()
 }
 
 /// XEP-0138: one zlib stream, flushed after each message.
@@ -340,6 +369,155 @@ fn time(quick: bool, mut f: impl FnMut()) -> Stats {
     Stats::of(v)
 }
 
+/// Sizes and times of `messages` in each format, printed and added to
+/// `csv`. `exig` is the size of the grammar.
+fn measure(
+    kind: &str,
+    messages: &[Message],
+    text_octets: usize,
+    exig: usize,
+    formats: &[(&str, (Encode<'_>, Decode<'_>))],
+    quick: bool,
+    csv: &mut String,
+) {
+    println!(
+        "\n{kind}: {} messages, {text_octets} octets of text, a grammar \
+         of {} octets\n{:36} {:>6} {:>8} {:>7} {:>6} {:>5} {:>7} {:>8} \
+         {:>8}",
+        messages.len(),
+        exig,
+        "",
+        "start",
+        "total",
+        "of text",
+        "median",
+        "p95",
+        "changed",
+        "enc µs",
+        "dec µs"
+    );
+    for (name, (encode, decode)) in formats {
+        let wire = encode(messages);
+        let mut back: Vec<Message> = Vec::new();
+        decode(&wire, &mut |e| {
+            if matches!(e, Event::StartDocument) {
+                back.push(Message::new());
+            }
+            back.last_mut().unwrap().push(e.to_owned());
+        });
+        assert_eq!(back.len(), messages.len(), "{kind} {name}");
+        let mut changed = 0;
+        for (b, m) in back.into_iter().zip(messages) {
+            let (b, m) = (essence(b), essence(m.clone()));
+            // Whatever the types, the same names in the same order.
+            let names = |v: &[String]| -> Vec<String> {
+                let name = |s: &String| match s.as_bytes()[0] {
+                    b'@' => s[..=s.find('=').unwrap()].into(),
+                    b'"' => "\"".into(),
+                    _ => s.clone(),
+                };
+                v.iter().map(name).collect()
+            };
+            assert_eq!(names(&b), names(&m), "{kind} {name}");
+            changed += usize::from(b != m);
+        }
+        let encoded = time(quick, || {
+            black_box(encode(messages));
+        });
+        let decoded = time(quick, || {
+            let mut n = 0u64;
+            decode(&wire, &mut |e| {
+                black_box(e);
+                n += 1;
+            });
+            black_box(n);
+        });
+        let each =
+            |s: &Stats| s.median.as_secs_f64() * 1e6 / messages.len() as f64;
+        let mut sizes = wire.sizes();
+        let total = wire.start.len() + sizes.iter().sum::<usize>();
+        sizes.sort_unstable();
+        let (median, p95) =
+            (sizes[sizes.len() / 2], sizes[sizes.len() * 95 / 100]);
+        println!(
+            "{name:36} {:>6} {total:>8} {:>6.1}% {median:>6} {p95:>5} \
+             {changed:>7} {:>8.2} {:>8.2}",
+            wire.start.len(),
+            100.0 * total as f64 / text_octets as f64,
+            each(&encoded),
+            each(&decoded),
+        );
+        writeln!(
+            csv,
+            "{kind},\"{name}\",{},{text_octets},{},{total},{median},\
+             {p95},{changed},{:.3},{:.3},{:.3},{:.3}",
+            messages.len(),
+            wire.start.len(),
+            each(&encoded),
+            encoded.spread(),
+            each(&decoded),
+            decoded.spread(),
+        )
+        .unwrap();
+    }
+}
+
+/// One grammar for documents of your own.
+fn measure_grammar(
+    exig: &str,
+    docs: &[&String],
+    g0: &Grammars<'_>,
+    quick: bool,
+    csv: &mut String,
+) {
+    let file = GrammarFile::new(&std::fs::read(exig).unwrap()).unwrap();
+    let read = |path: &&String| {
+        let mut m = Message::new();
+        read_xml(g0, &std::fs::read(path).unwrap(), &mut |e| match e {
+            Event::Comment(_)
+            | Event::ProcessingInstruction { .. }
+            | Event::Doctype { .. } => {}
+            Event::Characters(v)
+                if v.as_str().is_some_and(|s| s.trim().is_empty()) => {}
+            e => m.push(e.to_owned()),
+        });
+        m
+    };
+    let messages: Vec<Message> = docs.iter().map(read).collect();
+    let texts: Vec<_> = messages.iter().map(write_xml).collect();
+    let learn = |xml: &Vec<u8>| {
+        let mut l = Learner::new().fit(Fit::General);
+        l.xml(xml).unwrap();
+        let exig = l.grammars().unwrap().to_exig().unwrap();
+        GrammarFile::new(&exig).unwrap()
+    };
+    let own: Vec<_> = texts.iter().map(learn).collect();
+    let options = || Options::builder().coding(Coding::BitPacked);
+    let loose = options().build().unwrap();
+    let strict = options().strict(true).build().unwrap();
+    let strings = options()
+        .strict(true)
+        .preserve(Preserve::LEXICAL_VALUES)
+        .build()
+        .unwrap();
+    let formats = [
+        ("xml", text(g0, false, || |m| m, || |m: &[u8]| m.to_vec())),
+        ("xml, gzip each", text(g0, true, || gzip, || gunzip)),
+        (
+            "xml, zstd each",
+            text(g0, true, || zstd_packer(3, &[]), || zstd_unpacker(&[])),
+        ),
+        ("exi 2, no grammar", exi2(None, false, loose)),
+        ("exi 2, a learned grammar each", learned(&own, strict.clone())),
+        ("exi 2, one grammar, strings", exi2(Some(&file), false, strings)),
+        ("exi 2, one grammar", exi2(Some(&file), false, strict.clone())),
+        ("exi 2, one grammar, known", exi2(Some(&file), true, strict)),
+    ];
+    let octets = texts.iter().map(Vec::len).sum();
+    let size = file.octets().len();
+    measure("grammar", &messages, octets, size, &formats, quick, csv);
+}
+
 fn main() {
     let args: Vec<String> =
         std::env::args().skip(1).filter(|a| a != "--bench").collect();
@@ -353,8 +531,13 @@ fn main() {
         "session,format,messages,text,start,total,median,p95,changed,\
          encode_us,encode_spread,decode_us,decode_spread\n",
     );
+    let grammar = args.iter().any(|a| a == "--grammar");
+    if grammar {
+        let (exig, docs) = kinds.split_first().expect("FILE.exig DOC.xml ...");
+        measure_grammar(exig, docs, &g0, quick, &mut csv);
+    }
     for kind in ["chat", "iot", "commands"] {
-        if !kinds.is_empty() && !kinds.iter().any(|k| *k == kind) {
+        if grammar || !kinds.is_empty() && !kinds.iter().any(|k| *k == kind) {
             continue;
         }
         let load = |which| {
@@ -441,90 +624,19 @@ fn main() {
                 with_dictionary(exi2(Some(&file), true, byte), &exi2_dict),
             ),
         ];
-        println!(
-            "\n{kind}: {} messages, {text_octets} octets of text, a grammar \
-             of {} octets\n{:36} {:>6} {:>8} {:>7} {:>6} {:>5} {:>7} {:>8} \
-             {:>8}",
-            messages.len(),
+        measure(
+            kind,
+            &messages,
+            text_octets,
             exig.len(),
-            "",
-            "start",
-            "total",
-            "of text",
-            "median",
-            "p95",
-            "changed",
-            "enc µs",
-            "dec µs"
+            &formats,
+            quick,
+            &mut csv,
         );
-        for (name, (encode, decode)) in &formats {
-            let wire = encode(&messages);
-            let mut back: Vec<Message> = Vec::new();
-            decode(&wire, &mut |e| {
-                if matches!(e, Event::StartDocument) {
-                    back.push(Message::new());
-                }
-                back.last_mut().unwrap().push(e.to_owned());
-            });
-            assert_eq!(back.len(), messages.len(), "{kind} {name}");
-            let mut changed = 0;
-            for (b, m) in back.into_iter().zip(&messages) {
-                let (b, m) = (essence(b), essence(m.clone()));
-                // Whatever the types, the same names in the same order.
-                let names = |v: &[String]| -> Vec<String> {
-                    let name = |s: &String| match s.as_bytes()[0] {
-                        b'@' => s[..=s.find('=').unwrap()].into(),
-                        b'"' => "\"".into(),
-                        _ => s.clone(),
-                    };
-                    v.iter().map(name).collect()
-                };
-                assert_eq!(names(&b), names(&m), "{kind} {name}");
-                changed += usize::from(b != m);
-            }
-            let encoded = time(quick, || {
-                black_box(encode(&messages));
-            });
-            let decoded = time(quick, || {
-                let mut n = 0u64;
-                decode(&wire, &mut |e| {
-                    black_box(e);
-                    n += 1;
-                });
-                black_box(n);
-            });
-            let each = |s: &Stats| {
-                s.median.as_secs_f64() * 1e6 / messages.len() as f64
-            };
-            let mut sizes = wire.sizes();
-            let total = wire.start.len() + sizes.iter().sum::<usize>();
-            sizes.sort_unstable();
-            let (median, p95) =
-                (sizes[sizes.len() / 2], sizes[sizes.len() * 95 / 100]);
-            println!(
-                "{name:36} {:>6} {total:>8} {:>6.1}% {median:>6} {p95:>5} \
-                 {changed:>7} {:>8.2} {:>8.2}",
-                wire.start.len(),
-                100.0 * total as f64 / text_octets as f64,
-                each(&encoded),
-                each(&decoded),
-            );
-            writeln!(
-                csv,
-                "{kind},\"{name}\",{},{text_octets},{},{total},{median},\
-                 {p95},{changed},{:.3},{:.3},{:.3},{:.3}",
-                messages.len(),
-                wire.start.len(),
-                each(&encoded),
-                encoded.spread(),
-                each(&decoded),
-                decoded.spread(),
-            )
-            .unwrap();
-        }
     }
-    let path = common::out_dir().join("exi2.csv");
+    let name = if grammar { "exi2-grammar" } else { "exi2" };
+    let path = common::out_dir().join(format!("{name}.csv"));
     std::fs::write(&path, csv).unwrap();
     println!("\nwrote {}", path.display());
-    common::write_meta("exi2");
+    common::write_meta(name);
 }

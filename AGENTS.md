@@ -223,6 +223,7 @@ cargo bench --bench throughput --features dom,xsd     # main paths, tree and lea
 cargo bench --bench codecs --features dom,xhtml5,html5ever [-- --quick | -- stanzas]
 cargo bench --bench xhtml5 --features xhtml5,html5ever [-- pages...]
 cargo bench --bench exi2 --features dom,exi2 [-- --quick | chat]   # small messages on one connection
+cargo bench --bench exi2 --features dom,exi2 -- --grammar FILE.exig DOC.xml ...   # one grammar over your documents
 cargo bench --bench device --no-default-features --features std,bit-packed,exig [-- --server]
 benches/compare.sh [files...]                 # against xmllint, gzip, xz, zstd, EXIficient
 ```
@@ -249,6 +250,10 @@ Findings so far (synthetic XMPP data):
   that names its schema. gzip or zstd on each message alone gives 55–71 %, XML text with a
   zstd dictionary 34–43 %, session-wide zstd 9–20 %. A zstd dictionary over EXI 2 (not in the
   draft) gives 19–30 %.
+- One SVG grammar of kilo's (`fixtures/exi2-stream/svg.exig`) over 90 small drawings of
+  `exi2-testsuite` takes 53 % of the text; the same grammar with the values as strings, and
+  no grammar at all, 65 %. gzip on each drawing gives 35 %. The types cost about twice the
+  time to encode, and half as much again to decode.
 - For whole documents, pre-compression + LZ4 (7.1 %) beats bit-packing (22.1 %).
 - Resetting compression per stanza stops one stanza's content from changing another's
   size. Within a stanza, the compressed length still leaks content (CRIME-style).

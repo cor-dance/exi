@@ -303,7 +303,7 @@ pub(super) fn prepare_pieces(
             Token::Number(n) => n.spell(&mut spelled),
         }
     }
-    if tokens(&spelled, p.exact) != all {
+    if spelled != text && tokens(&spelled, p.exact) != all {
         return Err(unencodable("numbers that would run together"));
     }
     let is_number = |ty: SimpleTypeId| {
