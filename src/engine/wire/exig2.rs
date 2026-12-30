@@ -32,6 +32,7 @@ use alloc::boxed::Box;
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
+use core::iter;
 
 use super::prepare::{lexical_string, unencodable};
 use super::typed::prepare_typed;
@@ -53,12 +54,20 @@ use crate::{DateTimeKind, ErrorKind, Limits, NameId, Result};
 /// The most decimal places, or zeros an exponent adds.
 const MAX_PLACES: u32 = 100;
 
+/// The digits of a number, without zeros in front.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Digits {
+    Small(u64),
+    /// Those that do not fit.
+    Big(String),
+}
+
 /// A number: its digits, and how many of them are decimal places.
 /// Neither end has a zero that says nothing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Number {
     negative: bool,
-    digits: String,
+    digits: Digits,
     places: u32,
 }
 
@@ -68,17 +77,19 @@ impl Number {
     fn parse(s: &str) -> Option<Number> {
         let negative = s.starts_with('-');
         let s = s.trim_start_matches(['+', '-']);
-        let (mantissa, exponent) = s.split_once(['e', 'E']).unwrap_or((s, ""));
+        let (mantissa, exponent) = match s.find(['e', 'E']) {
+            Some(at) => (&s[..at], &s[at + 1..]),
+            None => (s, ""),
+        };
         let (whole, fraction) =
             mantissa.split_once('.').unwrap_or((mantissa, ""));
-        let digits = format!("{whole}{fraction}");
-        let mut digits = String::from(digits.trim_start_matches('0'));
-        if digits.is_empty() {
-            return Some(Number {
-                negative: false,
-                digits: "0".into(),
-                places: 0,
+        let small =
+            whole.bytes().chain(fraction.bytes()).try_fold(0u64, |v, b| {
+                v.checked_mul(10)?.checked_add(u64::from(b - b'0'))
             });
+        if small == Some(0) {
+            let digits = Digits::Small(0);
+            return Some(Number { negative: false, digits, places: 0 });
         }
         let exponent = match exponent {
             "" => 0,
@@ -88,6 +99,16 @@ impl Number {
         if places.unsigned_abs() > u64::from(MAX_PLACES) {
             return None;
         }
+        if let Some(mut v) = small.filter(|_| places >= 0) {
+            while places > 0 && v % 10 == 0 {
+                v /= 10;
+                places -= 1;
+            }
+            let digits = Digits::Small(v);
+            return Some(Number { negative, digits, places: places as u32 });
+        }
+        let digits = format!("{whole}{fraction}");
+        let mut digits = String::from(digits.trim_start_matches('0'));
         while places > 0 && digits.ends_with('0') {
             digits.pop();
             places -= 1;
@@ -96,18 +117,50 @@ impl Number {
             digits.push('0');
             places += 1;
         }
+        let digits = match digits.parse() {
+            Ok(v) => Digits::Small(v),
+            Err(_) => Digits::Big(digits),
+        };
         Some(Number { negative, digits, places: places as u32 })
     }
 
-    fn spelled(&self) -> String {
-        let sign = if self.negative { "-" } else { "" };
-        if self.places == 0 {
-            return format!("{sign}{}", self.digits);
+    fn spell(&self, out: &mut String) {
+        if self.negative {
+            out.push('-');
         }
+        let mut small = [b'0'; 20];
+        let digits = match &self.digits {
+            Digits::Big(s) => s,
+            Digits::Small(v) => {
+                let (mut v, mut at) = (*v, small.len());
+                while v > 0 || at == small.len() {
+                    at -= 1;
+                    small[at] = b'0' + (v % 10) as u8;
+                    v /= 10;
+                }
+                core::str::from_utf8(&small[at..]).expect("digits")
+            }
+        };
         let places = self.places as usize;
-        let digits = format!("{:0>1$}", self.digits, places + 1);
-        let (whole, fraction) = digits.split_at(digits.len() - places);
-        format!("{sign}{whole}.{fraction}")
+        match digits.len().checked_sub(places) {
+            _ if places == 0 => out.push_str(digits),
+            None | Some(0) => {
+                out.push_str("0.");
+                out.extend(iter::repeat_n('0', places - digits.len()));
+                out.push_str(digits);
+            }
+            Some(whole) => {
+                out.push_str(&digits[..whole]);
+                out.push('.');
+                out.push_str(&digits[whole..]);
+            }
+        }
+    }
+
+    fn spelled(&self) -> String {
+        let mut s = String::new();
+        self.spell(&mut s);
+        s
     }
 
     pub(super) fn into_value(self) -> OwnedValue {
@@ -142,7 +195,10 @@ impl Number {
             write_bool(e, ch, self.negative)?;
         }
         write_enum(e, ch, self.places, places + 1)?;
-        write_uint_digits(e, ch, &self.digits)
+        match &self.digits {
+            Digits::Small(v) => write_uint(e, ch, *v),
+            Digits::Big(s) => write_uint_digits(e, ch, s),
+        }
     }
 }
 
@@ -244,7 +300,7 @@ pub(super) fn prepare_pieces(
     for t in &all {
         match t {
             Token::Text(s) => spelled.push_str(s),
-            Token::Number(n) => spelled.push_str(&n.spelled()),
+            Token::Number(n) => n.spell(&mut spelled),
         }
     }
     if tokens(&spelled, p.exact) != all {
@@ -325,18 +381,17 @@ fn split(
             if field.is_empty() || !in_xsd_1_0(&v, field) {
                 return Err(unencodable("a field its type does not take"));
             }
-            let v = v.into_owned();
-            let back = v.clone().into_value(schema, *ty);
-            let back = lexical_string(&back.as_value())?;
+            let start = spelled.len();
+            respell(schema, *ty, &v, &mut spelled)?;
+            let back = &spelled[start..];
             if back != field
                 && (p.exact
                     || back.is_empty()
-                    || delimiter(&back, &p.states[state]).is_some())
+                    || delimiter(back, &p.states[state]).is_some())
             {
                 return Err(unencodable("a field that would change"));
             }
-            spelled.push_str(&back);
-            out.push((0, 1, Some(v)));
+            out.push((0, 1, Some(v.into_owned())));
             continue;
         }
         let place = pieces
@@ -362,12 +417,35 @@ fn split(
     }
 }
 
+/// Adds a value of `ty` to `out` as it comes back.
+fn respell(
+    schema: &Schema,
+    ty: SimpleTypeId,
+    v: &Prepared<'_>,
+    out: &mut String,
+) -> Result<()> {
+    match v {
+        Prepared::Number(n, ..) => n.spell(out),
+        Prepared::Str(s, _) => out.push_str(s),
+        Prepared::Pieces(s, _) => out.push_str(s),
+        Prepared::Union(_, _, ty, v) => return respell(schema, *ty, v, out),
+        v => {
+            let v = v.clone().into_owned().into_value(schema, ty);
+            out.push_str(&lexical_string(&v.as_value())?);
+        }
+    }
+    Ok(())
+}
+
 /// Where the first text of `state` starts in `s`.
 fn delimiter(s: &str, state: &[Piece]) -> Option<usize> {
+    let s = s.as_bytes();
     (0..s.len()).find(|&at| {
         state.iter().any(|piece| match piece {
+            // No text is empty, and few places have its first octet.
             Piece::Text { text, .. } => {
-                s.as_bytes()[at..].starts_with(text.as_bytes())
+                let text = text.as_bytes();
+                s[at] == text[0] && s[at..].starts_with(text)
             }
             _ => false,
         })
@@ -495,25 +573,68 @@ impl<D: Decoder, T: ReadTables + ?Sized> Reading<'_, D, T> {
         Ok(())
     }
 
+    fn string(&mut self, charset: Option<&[char]>) -> Result<String> {
+        let mut s = String::new();
+        let v = names::read_value(
+            self.d,
+            self.t,
+            self.name,
+            self.limits,
+            charset,
+            &mut s,
+        )?;
+        if let ValueRead::Hit(id) = v {
+            s = self.t.values().global_value_text(id).into();
+        }
+        self.text(&s)?;
+        Ok(s)
+    }
+
+    fn number(&mut self, places: u32, signed: bool) -> Result<Number> {
+        let ch = Channel::Value(self.name);
+        let octets = self.limits.get_max_integer_octets();
+        let negative = signed && read_bool(self.d, ch)?;
+        let places = read_enum(self.d, ch, places + 1)?;
+        if places > MAX_PLACES {
+            return Err(err(
+                ErrorKind::Limit,
+                "a number with more than 100 decimal places",
+            ));
+        }
+        let digits = match read_uint_or_big(self.d, ch, octets)? {
+            Ok(v) => Digits::Small(v as u64),
+            Err(s) => Digits::Big(s),
+        };
+        let negative = negative && digits != Digits::Small(0);
+        Ok(Number { negative, digits, places })
+    }
+
+    /// Adds a value to `out`, as text.
+    fn append(&mut self, ty: SimpleTypeId, out: &mut String) -> Result<()> {
+        match self.schema.rep(ty) {
+            Representation::Number { places, signed } => {
+                self.number(*places, *signed)?.spell(out)
+            }
+            Representation::String { charset } => {
+                out.push_str(&self.string(charset.as_deref())?)
+            }
+            Representation::Union(members) => {
+                let ch = Channel::Value(self.name);
+                let i = read_enum(self.d, ch, members.len() as u32)?;
+                return self.append(members[i as usize], out);
+            }
+            Representation::Pieces(p) => return self.pieces(p, out),
+            _ => out.push_str(&lexical_string(&self.value(ty)?.as_value())?),
+        }
+        Ok(())
+    }
+
     fn value(&mut self, ty: SimpleTypeId) -> Result<OwnedValue> {
         let ch = Channel::Value(self.name);
         let octets = self.limits.get_max_integer_octets();
         match self.schema.rep(ty) {
             Representation::String { charset } => {
-                let mut s = String::new();
-                let v = names::read_value(
-                    self.d,
-                    self.t,
-                    self.name,
-                    self.limits,
-                    charset.as_deref(),
-                    &mut s,
-                )?;
-                if let ValueRead::Hit(id) = v {
-                    s = self.t.values().global_value_text(id).into();
-                }
-                self.text(&s)?;
-                Ok(OwnedValue::Str(s.into()))
+                Ok(OwnedValue::Str(self.string(charset.as_deref())?.into()))
             }
             Representation::List(item) => {
                 let n = read_uint(self.d, ch, octets)?;
@@ -528,28 +649,18 @@ impl<D: Decoder, T: ReadTables + ?Sized> Reading<'_, D, T> {
                 self.value(members[i as usize])
             }
             Representation::Number { places, signed } => {
-                let negative = *signed && read_bool(self.d, ch)?;
-                let places = read_enum(self.d, ch, places + 1)?;
-                if places > MAX_PLACES {
-                    return Err(err(
-                        ErrorKind::Limit,
-                        "a number with more than 100 decimal places",
-                    ));
-                }
-                let digits = match read_uint_or_big(self.d, ch, octets)? {
-                    Ok(v) => format!("{v}"),
-                    Err(s) => s,
-                };
-                let negative = negative && digits != "0";
-                Ok(Number { negative, digits, places }.into_value())
+                Ok(self.number(*places, *signed)?.into_value())
             }
-            Representation::Pieces(p) => self.pieces(p),
+            Representation::Pieces(p) => {
+                let mut out = String::new();
+                self.pieces(p, &mut out)?;
+                Ok(OwnedValue::Str(out.into()))
+            }
             _ => decode_typed(self.schema, self.d, ch, ty, self.limits),
         }
     }
 
-    fn pieces(&mut self, p: &Pieces) -> Result<OwnedValue> {
-        let mut out = String::new();
+    fn pieces(&mut self, p: &Pieces, out: &mut String) -> Result<()> {
         let mut state = 0;
         let mut after_number = false;
         loop {
@@ -558,7 +669,7 @@ impl<D: Decoder, T: ReadTables + ?Sized> Reading<'_, D, T> {
             let ch = Channel::Value(self.name);
             let i = read_enum(self.d, ch, pieces.len() as u32)?;
             match &pieces[i as usize] {
-                Piece::End => return Ok(OwnedValue::Str(out.into())),
+                Piece::End => return Ok(()),
                 Piece::Text { text, next } => {
                     self.text(text)?;
                     out.push_str(text);
@@ -573,8 +684,7 @@ impl<D: Decoder, T: ReadTables + ?Sized> Reading<'_, D, T> {
                     if number && after_number && !p.tokens {
                         out.push(' ');
                     }
-                    let v = self.value(*ty)?;
-                    out.push_str(&lexical_string(&v.as_value())?);
+                    self.append(*ty, out)?;
                     after_number = number;
                     state = *next as usize;
                 }
