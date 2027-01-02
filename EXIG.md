@@ -8,7 +8,7 @@ compiler. Equal grammars give byte-equal files, so the file's SHA-256 names the 
 EXI 1.0 leaves it to the two sides to agree on a schema, and on what `schemaId` means.
 `.exig` gives them a file to exchange and a name for it: whoever has an EXI file and its
 `.exig` can read it. EXI 1.0 has no other way to share a grammar, so this format stays
-important for EXI 1.0. The file is itself EXI 1.0. EXI 2 is to have a version of its own
+important for EXI 1.0. The file is itself EXI 1.0. EXI 2 has a draft of its own
 (see [EXI 2](#exi-2)).
 
 Status: draft 1. The format can still change, and digests change with it. The namespace
@@ -476,9 +476,46 @@ only in that order give different files.
 
 ## EXI 2
 
-EXI 1.0 needs the `.exig` as a separate file. An EXI 2 file is to refer to its grammars
-or to hold them itself, in a second version of this format, so that no separate file has
-to travel with it.
+EXI 1.0 needs the `.exig` as a separate file. An EXI 2 stream names its grammars by digest
+or holds them itself, so no separate file has to travel with it. libexi has a preview of
+it, with the feature `exi2`.
+
+EXIG 2 is this format with more simple types. Its files are bit-packed and have a
+`schemaId`, which tells the drafts apart. Everything else above applies to them too. A
+writer uses the oldest draft that has the types a grammar needs, so a file that needs none
+of these keeps its octets and its digest.
+
+| `schemaId` | Schema | Adds to `<simpleTypes>` |
+|---|---|---|
+| `urn:exig:draft-3` | [`schemas/exig-2.xsd`](schemas/exig-2.xsd) | `number`, `pieces` and `union` |
+| `urn:exig:draft-4` | the same, with `sensitive` after the other simple types | `sensitive` |
+
+EXI 1.0 streams can have none of these types.
+
+### Sensitive values
+
+Shared string tables and compression make a repeated string shorter, so the length of a
+message can give a secret away. A grammar marks the values to protect:
+
+```xml
+<sensitive type="52"/>
+```
+
+`type` is the number of the simple type the value has: a `string` without a `<charset>`,
+`base64Binary` or `hexBinary`. A file fails when it is another type, or when a `list`,
+`enumeration`, `union` or `pieces` refers to a `sensitive` type: a sensitive value is a
+whole value. It has no `whiteSpace` of its own; that of its `type` applies.
+
+The string tables never hold such a value, also under `Preserve.lexicalValues`. It is
+coded as its length in octets, an Unsigned Integer, and its octets: UTF-8 for a string, raw
+octets for binary. The octets are masked with a key that is used once. The docs of
+[`src/exi2/mod.rs`](src/exi2/mod.rs) have the rules for masks and keys.
+
+The file says only which values are sensitive. It never holds a key: the application gives
+both sides the first one.
+
+Draft 4 is libexi's proposal, and kilo does not read it yet. An XML Schema has no way to ask
+for a `sensitive` type; `GrammarSet::builder` makes them.
 
 Still open:
 
