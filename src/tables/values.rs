@@ -133,9 +133,15 @@ impl SessionTables<'_> {
         }
         self.check_value(s.len())?;
         let name = self.new_partition(name)?;
+        self.add_to(name, s).map(Some)
+    }
+
+    /// Adds a value to the local partition with the key `name`.
+    pub(super) fn add_to(&mut self, name: NameId, s: &str) -> Result<ValueId> {
+        self.check_value(s.len())?;
         let id = self.initial.global.values().intern_id(s)?;
         self.place_value(name, id, s.len() as u32);
-        Ok(Some(id))
+        Ok(id)
     }
 
     /// What a writer does with a value: [`find_value`], and

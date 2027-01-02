@@ -191,7 +191,7 @@ impl<'g, const N: usize> Reader<'g, N> {
             change: Default::default(),
         });
         #[cfg(feature = "exi2")]
-        self.allow_embedded();
+        self.prepare()?;
         self.depth_out = 0;
         self.sc_collect = false;
         self.phase = Phase::Body;

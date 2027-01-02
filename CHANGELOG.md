@@ -17,6 +17,10 @@ ABI. Versions follow [Semantic Versioning]; before
   `GrammarSet::from_exig` and `to_exig` read and write such files with
   the feature `exi2`. Files that need none of these stay EXIG 1, with
   the same octets and digests.
+- EXI 2 (preview): `exi2::Seed` holds names and values that documents
+  start with. Both ends of a connection keep the same one, through
+  `StreamWriter::seed_mut` and `StreamReader::seed_mut`, so small
+  messages can use strings of earlier messages.
 - `grammar::exig::grammars_of` gives the grammars that read an `.exig`
   file as a document. `exi exig` prints files of EXIG 2.
 

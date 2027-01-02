@@ -16,7 +16,8 @@
 use std::sync::OnceLock;
 
 use exi::exi2::{
-    DocumentConfig, GrammarFile, StreamConfig, StreamReader, StreamWriter,
+    DocumentConfig, GrammarFile, Seed, StreamConfig, StreamReader,
+    StreamWriter,
 };
 use exi::grammar::GrammarSet;
 use exi::grammar::informed::{
@@ -26,7 +27,7 @@ use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader};
 use exi::{
     Coding, ErrorKind, EventSink, Limits, Name, Options, OwnedEvent,
-    OwnedName, OwnedValue, Preserve, Result, Step,
+    OwnedName, OwnedValue, Preserve, Result, Step, Value,
 };
 
 const CASES: &str = include_str!("../fixtures/exi2-stream/kilo.tsv");
@@ -710,4 +711,116 @@ fn the_schema_of_exig_2_is_current() {
     let xsd = std::fs::read(path("xsd")).unwrap();
     let file = GrammarSet::from_xsd(&xsd).unwrap().to_exig().unwrap();
     assert!(file == std::fs::read(path("exig")).unwrap());
+}
+
+/// What kilo's `XMPP.md` says to remember of a message.
+fn remember(seed: &mut Seed, events: &[OwnedEvent]) {
+    const CLIENT: &str = "jabber:client";
+    const NAMESPACES: [&str; 8] = [
+        "",
+        CLIENT,
+        "urn:xmpp:mix:core:1",
+        "urn:xmpp:ping",
+        RECEIPTS,
+        "http://jabber.org/protocol/chatstates",
+        "http://jabber.org/protocol/disco#items",
+        "http://jabber.org/protocol/pubsub",
+    ];
+    let root = events.iter().find_map(|e| match e {
+        OwnedEvent::StartElement(n) => Some(n),
+        _ => None,
+    });
+    let root = root.unwrap().as_name();
+    let stanza = ["message", "presence", "iq"].contains(&root.local_name());
+    if root.uri() != CLIENT || !stanza {
+        return;
+    }
+    let mut elements = 0;
+    for e in events {
+        let name = match e {
+            OwnedEvent::StartElement(n) => {
+                elements += 1;
+                n
+            }
+            OwnedEvent::Attribute(n, v) => {
+                let Value::Str(text) = v.as_value() else { panic!() };
+                if elements == 1
+                    && n.as_name().uri().is_empty()
+                    && ["from", "to", "type"]
+                        .contains(&n.as_name().local_name())
+                    && (1..=64).contains(&text.chars().count())
+                {
+                    seed.value(n, text);
+                }
+                n
+            }
+            _ => continue,
+        };
+        let n = name.as_name();
+        if NAMESPACES.contains(&n.uri())
+            && n.local_name().chars().count() <= 64
+        {
+            seed.name(name);
+        }
+    }
+}
+
+/// Messages that start with names and values of those before them, as
+/// kilo writes them: the same octets, and the same documents back.
+#[test]
+fn seeded_documents() {
+    let rows: Vec<Vec<&str>> =
+        include_str!("../fixtures/exi2-stream/seed.tsv")
+            .lines()
+            .filter(|l| !l.starts_with('#'))
+            .map(|l| l.split('\t').collect())
+            .collect();
+    for sender in ["client", "server", "churn"] {
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        let mut r = StreamReader::<64>::new(StreamConfig::new()).unwrap();
+        *w.seed_mut() = Seed::new(256);
+        *r.seed_mut() = Seed::new(256);
+        r.feed(&std::mem::take(w.sink_mut()));
+        for row in rows.iter().filter(|r| r[0] == sender) {
+            let events = xml_events(row[1]);
+            w.start_document(DocumentConfig::new(Options::default())).unwrap();
+            for e in &events {
+                w.event(&e.as_event()).unwrap();
+            }
+            let item = std::mem::take(w.sink_mut());
+            assert_eq!(item, hex(row[2]), "{}", row[1]);
+            remember(w.seed_mut(), &events);
+
+            let mut back = Vec::new();
+            let mut rest = &item[..];
+            loop {
+                rest = &rest[r.feed(rest)..];
+                match r.next().unwrap() {
+                    Step::Event(e, _) => back.push(e.to_owned()),
+                    Step::NeedInput if rest.is_empty() => break,
+                    _ => {}
+                }
+            }
+            assert_eq!(content(&back, false), content(&events, false));
+            remember(r.seed_mut(), &back);
+            assert!(r.seed_mut() == w.seed_mut());
+        }
+    }
+}
+
+/// A seed over a limit is refused before anything is written, and the
+/// stream goes on.
+#[test]
+fn a_seed_over_a_limit() {
+    let w = StreamWriter::new(Vec::new()).unwrap();
+    let mut w = w.limits(Limits::new().max_names(1));
+    *w.seed_mut() = Seed::new(2);
+    w.seed_mut().name("a");
+    w.seed_mut().name("b");
+    let plain = || DocumentConfig::new(Options::default());
+    let e = w.start_document(plain()).unwrap_err();
+    assert_eq!((e.kind(), w.sink().len()), (ErrorKind::Limit, 1));
+    *w.seed_mut() = Seed::default();
+    w.start_document(plain()).unwrap();
+    w.start_element("a").unwrap();
 }

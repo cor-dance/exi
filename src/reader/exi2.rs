@@ -20,7 +20,9 @@ use crate::coding::datatypes::read_uint;
 use crate::coding::{Channel, Decoder};
 use crate::engine::{Top, check_options, err};
 use crate::error::Position;
-use crate::exi2::{GrammarFile, STREAM, StreamConfig, check, item, strings};
+use crate::exi2::{
+    GrammarFile, STREAM, Seed, StreamConfig, check, item, strings,
+};
 use crate::grammar::{GrammarList, GrammarSet, Grammars};
 use crate::header::{Exi2, read_options};
 use crate::stream::{EventSource, Step};
@@ -35,19 +37,21 @@ pub(super) struct Item<'g> {
     pub(super) end: Option<u64>,
     /// With `embed`, the grammars its fragments may use.
     embedded: Option<Vec<Option<&'g Grammars<'g>>>>,
+    /// What the next document starts with.
+    seed: Seed,
 }
 
 impl<'g, const N: usize> Reader<'g, N> {
-    /// After a session starts: the option `embed`.
-    pub(super) fn allow_embedded(&mut self) {
-        let item = self.exi2.as_mut();
-        let Some(grammars) = item.and_then(|x| x.embedded.take()) else {
-            return;
-        };
+    /// After a session starts: the option `embed`, and the seed.
+    pub(super) fn prepare(&mut self) -> Result<()> {
+        let Some(item) = &mut self.exi2 else { return Ok(()) };
         let sess = self.sess.as_mut().expect("a session has started");
-        sess.grammars = grammars;
-        sess.st.allow_embedded();
-        sess.tables.allow_embedded();
+        if let Some(grammars) = item.embedded.take() {
+            sess.grammars = grammars;
+            sess.st.allow_embedded();
+            sess.tables.allow_embedded();
+        }
+        sess.tables.seed(&item.seed)
     }
 
     /// Whether the input ran out because the document's length did.
@@ -297,6 +301,22 @@ impl<const N: usize> StreamReader<N> {
     /// ```
     pub fn skip_element(&mut self) -> Result<Status> {
         self.reader.skip_element()
+    }
+
+    /// What the documents that start after this begin with, empty at
+    /// first. Change it after `EndDocument`, before the next call of
+    /// [`next`](Self::next), which can start another document. It has
+    /// to be what the writer used: see [`Seed`].
+    ///
+    /// ```
+    /// use exi::exi2::{Seed, StreamConfig, StreamReader};
+    /// let mut r: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// *r.seed_mut() = Seed::new(256);
+    /// r.seed_mut().name("message");
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn seed_mut(&mut self) -> &mut Seed {
+        &mut self.reader.exi2.get_or_insert_default().seed
     }
 
     /// The grammar number of the current document, or of the last one
@@ -608,6 +628,7 @@ impl<const N: usize> StreamReader<N> {
         check_options(&options, grammar)?;
         r.clear();
         r.cfg.grammars = grammar;
+        let old = r.exi2.take().unwrap_or_default();
         r.exi2 = Some(Item {
             given: Some(options),
             end,
@@ -615,6 +636,7 @@ impl<const N: usize> StreamReader<N> {
             embedded: exi2
                 .embed
                 .then(|| unsafe { self.grammars.all() }.collect()),
+            seed: old.seed,
         });
         self.document = Some(exi2);
         Ok(true)

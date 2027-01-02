@@ -20,6 +20,7 @@ use alloc::vec::Vec;
 
 use super::partitions::{Map, Partitions};
 use super::{Initial, LocalPart, SessionTables};
+use crate::exi2::Seed;
 use crate::strings::{GlobalStrings, LocalId, UriId};
 use crate::{Error, ErrorKind, NameId, Result};
 
@@ -127,8 +128,16 @@ impl<'a> SessionTables<'a> {
         if let Some(key) = self.partition(name) {
             return Ok(key);
         }
+        let (uri, _, local, _) = self.resolve_name_at(false, name);
         let g = self.initial.global;
-        let (_, uri, _, local) = self.resolve_name_at(false, name);
+        let uri = uri.map_or("", |id| g.uris().resolve(id));
+        let local = local.map_or("", |id| g.locals().resolve(id));
+        self.partition_of(uri, local)
+    }
+
+    /// The same for a name that may be missing in the name tables.
+    fn partition_of(&mut self, uri: &str, local: &str) -> Result<NameId> {
+        let g = self.initial.global;
         // References of its own: the name tables may go before the
         // values do.
         let uri = g.uris().intern_id(uri)?;
@@ -140,8 +149,38 @@ impl<'a> SessionTables<'a> {
             }
         };
         let names = self.embedding.names.get_or_insert_with(Map::default);
+        if let Some(&n) = names.get(&(uri, local)) {
+            g.uris().release(uri);
+            g.locals().release(local);
+            return Ok(NameId { uri: 0, local: n });
+        }
         let n = names.len() as u32;
         names.insert((uri, local), n);
         Ok(NameId { uri: 0, local: n })
+    }
+
+    /// Adds what a document starts with. Call it on new tables, after
+    /// [`allow_embedded`](Self::allow_embedded).
+    ///
+    /// Values are then found by full name, as with embedded fragments:
+    /// the seed can hold a value without its name.
+    pub(crate) fn seed(&mut self, seed: &Seed) -> Result<()> {
+        for n in &seed.names {
+            let uri = match self.find_uri_str(&n.uri) {
+                Some(uri) => uri,
+                None => self.add_uri(&n.uri)?,
+            };
+            self.find_or_add_local(uri, &n.local)?;
+        }
+        if !seed.values.is_empty() && !self.embeds() {
+            self.allow_embedded();
+        }
+        for (n, text) in &seed.values {
+            if self.rules.keeps(text) {
+                let name = self.partition_of(&n.uri, &n.local)?;
+                self.add_to(name, text)?;
+            }
+        }
+        Ok(())
     }
 }

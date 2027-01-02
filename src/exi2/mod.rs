@@ -61,7 +61,8 @@
 //! 2. Grammar 0 has no schema. Each grammar item takes the next number,
 //!    also when the same grammar came before or cannot be found.
 //! 3. String tables and learned grammars start fresh in every document.
-//!    The list of grammars is all that lasts.
+//!    The list of grammars is all that lasts, unless the peers agree to
+//!    start each document with a [`Seed`].
 //! 4. Documents are coded as in EXI 1.0. The options are the EXI 1.0
 //!    options document with `grammar`, a number, in the place of
 //!    `schemaId`; `embed` last in `uncommon`; and `xml11` last in
@@ -157,6 +158,9 @@ use crate::options::{Coding, SchemaId};
 use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::{Error, ErrorKind, Limits, Options, OwnedName, Result};
 
+mod seed;
+
+pub use self::seed::Seed;
 pub use crate::reader::exi2::StreamReader;
 pub use crate::writer::exi2::StreamWriter;
 

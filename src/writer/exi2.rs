@@ -18,7 +18,9 @@ use crate::coding::bits::BitEncoder;
 use crate::coding::datatypes::write_uint;
 use crate::coding::{Channel, Encoder, Sink};
 use crate::engine::{Top, WriteCode, err};
-use crate::exi2::{DocumentConfig, GrammarFile, STREAM, check, item, strings};
+use crate::exi2::{
+    DocumentConfig, GrammarFile, STREAM, Seed, check, item, strings,
+};
 use crate::grammar::{GrammarList, Grammars, Terminal};
 use crate::header::{Exi2, write_options};
 use crate::tables::NameCache;
@@ -111,6 +113,7 @@ pub struct StreamWriter<K: Sink> {
     grammars: GrammarList,
     sink: K,
     limits: Limits,
+    seed: Seed,
     /// The sink failed, or a document broke off after some of it was
     /// sent.
     broken: bool,
@@ -130,12 +133,13 @@ struct Document {
 
 impl Document {
     /// What a writer needs that is new or was reset.
-    fn prepare(&mut self) {
+    fn prepare(&mut self, seed: &Seed) -> Result<()> {
         self.writer.started = true; // the item stands for the header
         let embeds = core::mem::take(&mut self.writer.embeds);
         if !embeds.is_empty() {
             self.writer.allow_embedded(embeds);
         }
+        self.writer.tables.seed(seed)
     }
 }
 
@@ -157,6 +161,7 @@ impl<K: Sink> StreamWriter<K> {
             grammars: GrammarList::new(strings()?)?,
             sink,
             limits: Limits::new(),
+            seed: Seed::default(),
             broken: false,
         };
         w.send(&[STREAM])?;
@@ -175,6 +180,20 @@ impl<K: Sink> StreamWriter<K> {
     /// ```
     pub fn limits(self, limits: Limits) -> StreamWriter<K> {
         StreamWriter { limits, ..self }
+    }
+
+    /// What the documents that start after this begin with, empty at
+    /// first. The reader needs the same: see [`Seed`].
+    ///
+    /// ```
+    /// use exi::exi2::{Seed, StreamWriter};
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// *w.seed_mut() = Seed::new(256);
+    /// w.seed_mut().name("message");
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn seed_mut(&mut self) -> &mut Seed {
+        &mut self.seed
     }
 
     /// Sends a grammar and returns its number.
@@ -231,7 +250,8 @@ impl<K: Sink> StreamWriter<K> {
     /// # Errors
     ///
     /// `ErrorKind::Arg` for a grammar number not in use or options with
-    /// a `schemaId`, `Unsupported` as the [module](crate::exi2) says,
+    /// a `schemaId`, `Limit` when the [`Seed`] is over one,
+    /// `Unsupported` as the [module](crate::exi2) says,
     /// and `State` inside another document. Nothing is written.
     ///
     /// ```
@@ -251,7 +271,10 @@ impl<K: Sink> StreamWriter<K> {
             self.document = Some(self.make(cfg)?);
         }
         let Some(d) = &mut self.document else { return Ok(()) };
-        d.prepare();
+        if let Err(e) = d.prepare(&self.seed) {
+            self.document = None;
+            return Err(e);
+        }
         if d.cfg.streamed {
             let start = [&[d.tag], &d.options[..]].concat();
             self.send(&start)?;

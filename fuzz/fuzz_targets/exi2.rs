@@ -36,6 +36,7 @@ fn read<const N: usize>(
     data: &[u8],
     size: usize,
     skip: bool,
+    seed: &Seed,
 ) -> (Vec<OwnedEvent>, Option<ErrorKind>) {
     // The writer has no limit on integers.
     let limits = Limits::new()
@@ -47,6 +48,7 @@ fn read<const N: usize>(
         cfg = cfg.known(f.clone());
     }
     let mut r = StreamReader::<N>::new(cfg).unwrap();
+    *r.seed_mut() = seed.clone();
     let mut events = Vec::new();
     let mut rest = data;
     loop {
@@ -74,8 +76,11 @@ fuzz_target!(|data: &[u8]| {
     let size = (*flags as usize / 2 % 64 + 1).max(input.len() / 64);
     if flags & 128 != 0 {
         let skip = flags & 1 != 0;
-        let whole = read::<4096>(input, usize::MAX, skip);
-        let pieces = read::<64>(input, size, skip);
+        let mut seed = Seed::new(8);
+        seed.name("a");
+        seed.value("b", "c");
+        let whole = read::<4096>(input, usize::MAX, skip, &seed);
+        let pieces = read::<64>(input, size, skip, &seed);
         assert!(whole.0 == pieces.0, "other events");
         // Which fault comes first can depend on the pieces.
         assert_eq!(whole.1.is_some(), pieces.1.is_some());
@@ -99,6 +104,18 @@ fuzz_target!(|data: &[u8]| {
         .build()
         .unwrap();
     let mut w = StreamWriter::new(Vec::new()).unwrap();
+    // Names and values of the document itself, more than are kept.
+    let mut seed = Seed::new(input.len() % 32);
+    for e in &original {
+        match e {
+            OwnedEvent::StartElement(n) => seed.name(n),
+            OwnedEvent::Attribute(n, v) => {
+                seed.value(n, v.as_value().as_str().unwrap_or(""))
+            }
+            _ => {}
+        }
+    }
+    *w.seed_mut() = seed.clone();
     for f in &files()[..3] {
         w.grammar_by_digest(f).unwrap();
     }
@@ -138,9 +155,9 @@ fuzz_target!(|data: &[u8]| {
         assert!(i % 2 == 0 || sent == last, "used again, other octets");
         last = sent;
     }
-    let (whole, error) = read::<4096>(w.sink(), usize::MAX, false);
+    let (whole, error) = read::<4096>(w.sink(), usize::MAX, false, &seed);
     assert_eq!(error, None);
-    assert!(read::<64>(w.sink(), size, false) == (whole.clone(), None));
+    assert!(read::<64>(w.sink(), size, false, &seed) == (whole.clone(), None));
     // White space between elements is dropped where a schema has no
     // text, and xsi: attributes change what values mean.
     if original.iter().any(|e| {
