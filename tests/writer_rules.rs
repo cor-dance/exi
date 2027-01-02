@@ -231,3 +231,24 @@ fn complete_tag_applies_typed_xsi_type_before_derived_attributes()
     }
     Ok(())
 }
+
+/// In strict mode a complete tag is not checked before it is written:
+/// an attribute that does not fit poisons the writer, until a reset.
+/// One event for each attribute refuses it and goes on.
+#[test]
+fn a_refused_attribute_of_a_complete_tag_poisons() -> exi::Result<()> {
+    use exi::{Name, Value};
+    let pool = GlobalStrings::new(GlobalConfig::new())?;
+    let schema = complex();
+    let g = schema.attach(&pool)?;
+    let shape = Name::new(C, "shape");
+    let bad = [(Name::local("unknown"), Value::Str("x"))];
+    let config = WriterConfig::new(options(true), &g);
+    let mut w = Writer::new(Vec::new(), config)?;
+    let e = w.write_tag(shape, &[], &bad).unwrap_err();
+    assert_eq!(e.kind(), ErrorKind::Unencodable);
+    assert_eq!(w.end_element().unwrap_err().kind(), ErrorKind::State);
+    w.reset(Vec::new());
+    w.start_element(shape)?;
+    Ok(())
+}

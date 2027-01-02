@@ -383,3 +383,42 @@ fn learned_codes_past_the_limit_are_errors() {
     let e = r.decode_all(&bytes, &mut Vec::<OwnedEvent>::new()).unwrap_err();
     assert_eq!(e.kind(), ErrorKind::Grammar);
 }
+
+/// A complete tag is the same as one event for each attribute: a capped
+/// element gets an `xsi:type` only when the tag has none.
+#[cfg(feature = "xsd")]
+#[test]
+fn a_complete_tag_has_one_xsi_type() -> exi::Result<()> {
+    let strings = GlobalStrings::new(GlobalConfig::new())?;
+    let set = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="x"/></xs:schema>"#,
+    )?;
+    let g = set.attach(&strings)?;
+    let xsi = "http://www.w3.org/2001/XMLSchema-instance";
+    let any = Name::new("http://www.w3.org/2001/XMLSchema", "anyType");
+    let attrs = [
+        (Name::new(xsi, "type"), Value::QName(any)),
+        (Name::local("a"), Value::Str("1")),
+    ];
+    for attrs in [&attrs[..], &attrs[1..]] {
+        let encode = |whole: bool| -> exi::Result<Vec<u8>> {
+            let opts = Options::builder()
+                .profile(ExiProfile::restrictive())
+                .build()?;
+            let mut w = Writer::new(Vec::new(), WriterConfig::new(opts, &g))?;
+            if whole {
+                w.write_tag(Name::local("r"), &[], attrs)?;
+            } else {
+                w.start_element("r")?;
+                for (n, v) in attrs {
+                    w.attribute(*n, *v)?;
+                }
+            }
+            w.end_element()?;
+            w.end_document()?;
+            Ok(w.into_sink())
+        };
+        assert_eq!(encode(true)?, encode(false)?);
+    }
+    Ok(())
+}

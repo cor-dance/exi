@@ -37,8 +37,10 @@ impl<'g, S: Sink> Writer<'g, S> {
     /// Supplies one complete opening tag with namespace declarations
     /// and typed attributes. Borrows the fields for this call. The
     /// writer orders attributes for its destination grammar and keeps
-    /// typed values. A failure after writing part of the tag poisons
-    /// the writer.
+    /// typed values. It is faster than one event for each attribute. A
+    /// failure after writing part of the tag poisons the writer: an
+    /// attribute the grammar refuses is found only then, where its own
+    /// event would be refused and change nothing.
     ///
     /// ```
     /// use exi::{Coding, EventSink, Name, Options, Value, Writer, WriterConfig};
@@ -63,8 +65,15 @@ impl<'g, S: Sink> Writer<'g, S> {
         for ns in namespaces {
             self.event(&Event::Namespace(*ns))?;
         }
-        if self.cfg.canonical
-            || self.cfg.options.strict()
+        // The start of a capped element depends on whether `xsi:type`
+        // is among its attributes.
+        #[cfg(feature = "profile")]
+        let capped =
+            self.cfg.options.profile().is_some_and(|p| p.caps_grammars());
+        #[cfg(not(feature = "profile"))]
+        let capped = false;
+        if capped
+            || self.cfg.canonical
             || self.cfg.options.self_contained()
             || self.st.prefixes()
             || attrs.iter().any(|(n, _)| is_xmlns(*n).is_some())

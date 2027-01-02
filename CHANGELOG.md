@@ -25,9 +25,17 @@ ABI. Versions follow [Semantic Versioning]; before
 - `Reader::reset` and `Writer::reset` keep the memory of small string
   tables, also between the documents of an EXI 2 stream. Small messages
   take 4 to 12 % less time.
+- `Writer::write_tag` no longer copies and sorts the attributes in
+  strict mode: 9 to 22 % less time for XMPP stanzas. An attribute the
+  grammar refuses now poisons the writer there too.
 - `from_exig` refuses a file whose `schemaId` names another draft of
   EXIG (`ErrorKind::Unsupported`), and simple types that refer to each
   other in a circle or nest more than 66 deep (`ErrorKind::Schema`).
+
+### Fixed
+
+- `Writer::write_tag` wrote `xsi:type` twice when an EXI Profile capped
+  the grammars and the tag had one.
 
 ### Security
 
