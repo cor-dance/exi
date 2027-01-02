@@ -6,7 +6,7 @@ ABI. Versions follow [Semantic Versioning]; before
 
 [Semantic Versioning]: https://semver.org/
 
-## Unreleased
+## 0.8.0
 
 ### Added
 
