@@ -119,4 +119,4 @@ pub use config::WriterConfig;
 pub use deviations::{DeviationKind, Deviations};
 pub use dynamic::DynWriter;
 pub use setup::Writer;
-use setup::{Pending, state, unencodable};
+use setup::{Held, Pending, state, unencodable};

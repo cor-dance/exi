@@ -252,3 +252,61 @@ fn a_refused_attribute_of_a_complete_tag_poisons() -> exi::Result<()> {
     w.start_element(shape)?;
     Ok(())
 }
+
+/// Strict attributes given one at a time are checked at once and kept
+/// ready to write: the octets are those of a complete tag.
+#[test]
+fn checked_attributes_are_written_as_given() -> exi::Result<()> {
+    use exi::{Name, Value};
+    let pool = GlobalStrings::new(GlobalConfig::new())?;
+    let schema = GrammarSet::from_xsd(
+        br#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+        <xs:element name="r"><xs:complexType>
+          <xs:attribute name="a" type="xs:int"/>
+          <xs:attribute name="b" type="xs:string"/>
+          <xs:attribute name="c" type="xs:boolean"/>
+          <xs:anyAttribute namespace="urn:x" processContents="lax"/>
+        </xs:complexType></xs:element></xs:schema>"#,
+    )?;
+    let g = schema.attach(&pool)?;
+    let n = Name::local;
+    let attrs = [
+        (n("c"), Value::Str("1")),
+        (Name::new("urn:x", "z"), Value::Str("wild")),
+        (n("b"), Value::Str("text")),
+        (n("a"), Value::Str(" 042 ")),
+    ];
+    for lexical in [false, true] {
+        let mut opts =
+            Options::builder().coding(Coding::ByteAligned).strict(true);
+        if lexical {
+            opts = opts.preserve(exi::Preserve::LEXICAL_VALUES);
+        }
+        let config = WriterConfig::new(opts.build()?, &g);
+        let mut w = Writer::new(Vec::new(), config)?;
+        w.write_tag(n("r"), &[], &attrs)?;
+        w.end_element()?;
+        w.end_document()?;
+        let whole = w.reset(Vec::new());
+        w.start_element("r")?;
+        for (i, (name, value)) in attrs.into_iter().enumerate() {
+            if i == 2 && !lexical {
+                // Refused at once, and nothing changes.
+                let e = w.attribute("a", "text").unwrap_err();
+                assert_eq!(e.kind(), ErrorKind::Unencodable);
+            }
+            w.attribute(name, value)?;
+        }
+        w.end_element()?;
+        w.end_document()?;
+        assert_eq!(w.reset(Vec::new()), whole);
+        // The same attribute again has no production.
+        w.start_element("r")?;
+        w.attribute("a", 1i64)?;
+        w.attribute("a", 2i64)?;
+        let e = w.end_element().unwrap_err();
+        assert_eq!(e.kind(), ErrorKind::Unencodable);
+        w.reset(Vec::new());
+    }
+    Ok(())
+}

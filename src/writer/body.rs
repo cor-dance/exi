@@ -12,7 +12,7 @@
 use alloc::vec::Vec;
 
 use super::tag::is_xmlns;
-use super::{DeviationKind, Pending, Writer, state, unencodable};
+use super::{DeviationKind, Held, Pending, Writer, state, unencodable};
 #[cfg(feature = "compression")]
 use crate::coding::body::BodyEncoder;
 use crate::coding::datatypes::write_string;
@@ -111,8 +111,10 @@ impl<'g, S: Sink> Writer<'g, S> {
                     }));
                 }
                 if let Some(p) = &self.pending {
-                    self.check_pending_attr(p, n, &v)?;
-                    let owned = (n.to_owned(), v.to_owned());
+                    let held = self.check_pending_attr(p, n, &v)?;
+                    let held =
+                        held.unwrap_or_else(|| Held::Value(v.to_owned()));
+                    let owned = (n.to_owned(), held);
                     self.pending
                         .as_mut()
                         .expect("checked above")

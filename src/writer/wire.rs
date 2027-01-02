@@ -64,6 +64,26 @@ impl<'g, S: Sink> Writer<'g, S> {
         Ok(table.matched(t))
     }
 
+    /// The numbers of a name of the schema. `None` also where finding
+    /// them that way is not fast.
+    #[inline]
+    pub(super) fn schema_name(
+        &self,
+        uri: &str,
+        local: &str,
+    ) -> Option<NameId> {
+        #[cfg(feature = "std")]
+        {
+            self.st.schema?;
+            self.st.grammars.set().name_id(uri, local)
+        }
+        #[cfg(not(feature = "std"))]
+        {
+            let _ = (uri, local);
+            None
+        }
+    }
+
     /// The production for a name: SE or AT with the name, then its URI,
     /// then any name.
     pub(super) fn match_name(
@@ -73,13 +93,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         se: bool,
     ) -> Result<Option<(Terminal, WriteCode)>> {
         let table = self.st.table()?;
-        #[cfg(feature = "std")]
-        let id = self
-            .st
-            .schema
-            .and_then(|_| self.st.grammars.set().name_id(uri, local));
-        #[cfg(not(feature = "std"))]
-        let id: Option<NameId> = None;
+        let id = self.schema_name(uri, local);
         let u = id.map(|n| n.uri).or_else(|| self.tables.find_uri_str(uri));
         if let Some(id) = id.or_else(|| {
             let owner =

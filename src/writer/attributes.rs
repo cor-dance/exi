@@ -10,7 +10,9 @@
 //
 //! Pending start tags, namespace bindings, and attribute value coding.
 
-use super::{DeviationKind, Pending, WriteCode, Writer, state, unencodable};
+use super::{
+    DeviationKind, Held, Pending, WriteCode, Writer, state, unencodable,
+};
 use crate::coding::{Sink, names};
 use crate::engine::{self, Prepared, Slot, err};
 use crate::event::NsDecl;
@@ -188,6 +190,25 @@ impl<S: Sink> Writer<'_, S> {
         self.write_attr_as(t, code, slot, prepared, ty, n)
     }
 
+    /// Writes an attribute of a buffered start tag.
+    fn write_held(&mut self, n: Name<'_>, v: Held) -> Result<()> {
+        let v = match v {
+            Held::Value(v) => v,
+            Held::Checked(id, ty, v) => {
+                let t = Terminal::AT(id);
+                let slot = Slot::Typed(ty);
+                if let Some(code) = self.find(t)? {
+                    if self.st.at_slot(t, code.code, id) == slot {
+                        return self.write_attr_as(t, code, slot, v, None, n);
+                    }
+                }
+                let schema = self.st.schema.expect("checked against it");
+                v.into_value(schema, ty)
+            }
+        };
+        self.write_attr(n, &v.as_value())
+    }
+
     fn write_attr_as(
         &mut self,
         t: Terminal,
@@ -278,23 +299,24 @@ impl<S: Sink> Writer<'_, S> {
     }
 
     /// Checks an attribute of a pending start tag against the
-    /// declaration it enters.
+    /// declaration it enters. Returns the value when it is ready to
+    /// write.
     pub(super) fn check_pending_attr(
         &self,
         p: &Pending,
         n: Name<'_>,
         v: &Value<'_>,
-    ) -> Result<()> {
+    ) -> Result<Option<Held>> {
         let (Some(schema), Some(decl)) = (self.st.schema, p.decl) else {
-            return Ok(());
+            return Ok(None);
         };
         if !self.cfg.options.strict() {
-            return Ok(()); // every attribute can be encoded
+            return Ok(None); // every attribute can be encoded
         }
         let ed = schema.elem(decl);
         let mut td = schema.ty(ed.ty);
         if n.uri() == XSI_NS && n.local_name() == "type" && td.castable {
-            return self.qname_value(v).map(|_| ());
+            return self.qname_value(v).map(|_| None);
         }
         // An xsi:type already given changes the type the other
         // attributes belong to. When it may still come, the check waits
@@ -302,7 +324,7 @@ impl<S: Sink> Writer<'_, S> {
         let cast =
             p.attrs.iter().find(|(an, _)| an.as_name().is(XSI_NS, "type"));
         match cast {
-            Some((_, tv)) => {
+            Some((_, Held::Value(tv))) => {
                 if let Ok(OwnedValue::QName(q)) =
                     self.qname_value(&tv.as_value())
                 {
@@ -314,14 +336,17 @@ impl<S: Sink> Writer<'_, S> {
                     }
                 }
             }
-            None if td.castable => return Ok(()),
-            None => {}
+            None if td.castable => return Ok(None),
+            _ => {}
         }
         if ed.nillable && n.uri() == XSI_NS && n.local_name() == "nil" {
-            return engine::prepare(None, Slot::Nil, v).map(|_| ());
+            return engine::prepare(None, Slot::Nil, v).map(|_| None);
         }
-        let id = self.tables.find_name(n.uri(), n.local_name());
-        let uri = self.tables.find_uri_str(n.uri());
+        let id = self
+            .schema_name(n.uri(), n.local_name())
+            .or_else(|| self.tables.find_name(n.uri(), n.local_name()));
+        let uri =
+            id.map(|id| id.uri).or_else(|| self.tables.find_uri_str(n.uri()));
         for st in td.states().take(td.content as usize) {
             for pr in st {
                 let hit = match pr.term {
@@ -331,13 +356,20 @@ impl<S: Sink> Writer<'_, S> {
                     _ => false,
                 };
                 if hit {
-                    return match pr.ty {
-                        Some(ty) if !self.st.lexical() => {
-                            engine::prepare(Some(schema), Slot::Typed(ty), v)
-                                .map(|_| ())
-                        }
-                        _ => Ok(()),
+                    let Some(ty) = pr.ty.filter(|_| !self.st.lexical()) else {
+                        return Ok(None);
                     };
+                    let v = engine::prepare(Some(schema), Slot::Typed(ty), v)?;
+                    return Ok(match pr.term {
+                        Terminal::AT(id)
+                            if n.uri() != XSI_NS
+                                && !self.cfg.canonical
+                                && !matches!(v, Prepared::QName(..)) =>
+                        {
+                            Some(Held::Checked(id, ty, v.into_owned()))
+                        }
+                        _ => None,
+                    });
                 }
             }
         }
@@ -424,10 +456,9 @@ impl<S: Sink> Writer<'_, S> {
                 &Value::QName(Name::new(crate::name::XSD_NS, "anyType")),
             )?;
         }
-        for (n, v) in &p.attrs {
-            self.write_attr(n.as_name(), &v.as_value())?;
+        for (n, v) in p.attrs.drain(..) {
+            self.write_held(n.as_name(), v)?;
         }
-        p.attrs.clear();
         self.spare_attrs = p.attrs;
         Ok(())
     }

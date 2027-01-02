@@ -28,6 +28,8 @@ ABI. Versions follow [Semantic Versioning]; before
 - `Writer::write_tag` no longer copies and sorts the attributes in
   strict mode: 9 to 22 % less time for XMPP stanzas. An attribute the
   grammar refuses now poisons the writer there too.
+- In strict mode, attributes given one at a time are looked up and
+  converted once: 8 to 10 % less time for XMPP stanzas.
 - `from_exig` refuses a file whose `schemaId` names another draft of
   EXIG (`ErrorKind::Unsupported`), and simple types that refer to each
   other in a circle or nest more than 66 deep (`ErrorKind::Schema`).

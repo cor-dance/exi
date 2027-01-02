@@ -17,16 +17,16 @@ use super::output::FrameSink;
 use super::{Deviations, WriterConfig};
 use crate::coding::Sink;
 use crate::coding::body::BodyEncoder;
-use crate::engine::{self, State, WriteCode, check_options, err};
+use crate::engine::{self, Prepared, State, WriteCode, check_options, err};
 use crate::event::Event;
-use crate::grammar::informed::ElementId;
+use crate::grammar::informed::{ElementId, SimpleTypeId};
 use crate::grammar::{Grammars, Terminal};
 use crate::header::Header;
 use crate::name::OwnedName;
 use crate::stream::EventSink;
 use crate::tables::{NameCache, SessionTables};
 use crate::value::OwnedValue;
-use crate::{Coding, ErrorKind, Result};
+use crate::{Coding, ErrorKind, NameId, Result};
 
 /// Writes one EXI stream (or a sequence of frames) to a sink.
 ///
@@ -248,7 +248,7 @@ pub struct Writer<'g, S: Sink> {
     /// A start tag not yet written: its SE was checked, its NS and AT
     /// events wait.
     pub(super) pending: Option<Pending>,
-    pub(super) spare_attrs: Vec<(OwnedName, OwnedValue)>,
+    pub(super) spare_attrs: Vec<(OwnedName, Held)>,
     pub(super) tag_order: Vec<usize>,
     /// The innermost open element has had no content yet: attributes
     /// may still come.
@@ -282,7 +282,15 @@ pub(super) struct Pending {
     /// The declaration the element enters, when schema-informed.
     pub(super) decl: Option<ElementId>,
     pub(super) ns: Vec<(String, String)>,
-    pub(super) attrs: Vec<(OwnedName, OwnedValue)>,
+    pub(super) attrs: Vec<(OwnedName, Held)>,
+}
+
+/// The value of a pending attribute.
+pub(super) enum Held {
+    Value(OwnedValue),
+    /// Checked against the declaration with this name and type, and
+    /// ready to write.
+    Checked(NameId, SimpleTypeId, Prepared<'static>),
 }
 
 pub(super) fn state(detail: &'static str) -> crate::Error {
