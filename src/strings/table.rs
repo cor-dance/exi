@@ -62,9 +62,7 @@ impl<K: Kind> GlobalTable<K> {
     /// # Ok::<(), exi::Error>(())
     /// ```
     pub fn get(&self, s: &str) -> Option<StrId<K>> {
-        let inner = self.inner_ref();
-        let id = inner.find(s.as_bytes(), inner.hash.of(s.as_bytes()))?;
-        Some(StrId(id, PhantomData))
+        self.find_id(s).ok()
     }
 
     /// The string `s`, added if absent, with one more reference held by
@@ -291,6 +289,23 @@ impl<K: Kind> GlobalTable<K> {
     #[cfg(feature = "dom")]
     pub(crate) fn resolve_cstr(&self, id: StrId<K>) -> *const u8 {
         self.inner_ref().cptr(id.0)
+    }
+
+    /// The id of `s`, or its hash for [`add_id`](Self::add_id).
+    pub(crate) fn find_id(
+        &self,
+        s: &str,
+    ) -> core::result::Result<StrId<K>, u32> {
+        let inner = self.inner_ref();
+        let hash = inner.hash.of(s.as_bytes());
+        let id = inner.find(s.as_bytes(), hash).ok_or(hash)?;
+        Ok(StrId(id, PhantomData))
+    }
+
+    /// Adds `s`, which [`find_id`](Self::find_id) just did not find,
+    /// with one reference that the caller owns.
+    pub(crate) fn add_id(&self, s: &str, hash: u32) -> Result<StrId<K>> {
+        self.inner().add_new(s, hash).map(|id| StrId(id, PhantomData))
     }
 
     /// Interns `s` and returns the id with one reference that the

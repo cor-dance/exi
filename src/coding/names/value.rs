@@ -26,7 +26,7 @@ pub fn write_value<E: Encoder>(
     set: Option<&[char]>,
 ) -> Result<()> {
     let ch = Channel::Value(name);
-    match t.find_value_str(name, s) {
+    match t.find_or_add_value(name, s)? {
         ValueHit::Local(n) => {
             write_uint(e, ch, 0)?;
             e.nbit(ch, n, width(t.local_value_count(name)))
@@ -36,7 +36,6 @@ pub fn write_value<E: Encoder>(
             e.nbit(ch, n, width(t.global_value_count()))
         }
         ValueHit::Miss => {
-            t.add_value(name, s)?;
             write_uint(e, ch, s.chars().count() as u64 + 2)?;
             match set {
                 Some(set) => write_restricted_chars(e, ch, s, set),

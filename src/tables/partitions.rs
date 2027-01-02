@@ -127,9 +127,13 @@ impl<K: Kind> Names<'_, K> {
     }
 }
 
+/// The most values and names whose memory the next stream uses again.
+const SPARE_VALUES: usize = 256;
+const SPARE_NAMES: usize = 64;
+
 /// The partitions of one stream, or of one self-contained element.
 #[derive(Default)]
-pub(super) struct Partitions {
+pub(crate) struct Partitions {
     pub(super) uris: NamePart<Uri>,
     /// Indexed by URI number; only populated for URIs with a
     /// session-added prefix or local name.
@@ -166,5 +170,22 @@ impl Partitions {
         }
         self.global_rev.clear();
         self.local.clear();
+    }
+
+    /// Releases every entry and returns the empty partitions, which
+    /// keep their memory for the next stream. Partitions that grew
+    /// large give it back.
+    pub(super) fn recycle(mut self, g: &GlobalStrings) -> Self {
+        let small = self.slots.capacity() <= SPARE_VALUES
+            && self.local.len() <= SPARE_NAMES
+            && self.names as usize <= SPARE_NAMES;
+        let mut local = core::mem::take(&mut self.local);
+        self.release(g);
+        if !small {
+            return Partitions::default();
+        }
+        // An empty local partition is the same as none.
+        local.values_mut().for_each(LocalPart::clear);
+        Partitions { local, next_slot: 0, names: 0, bytes: 0, ..self }
     }
 }

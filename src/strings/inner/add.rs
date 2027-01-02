@@ -20,6 +20,15 @@ impl Inner {
             self.retain(id);
             return Ok(id);
         }
+        self.add_new(s, h)
+    }
+
+    /// Adds a string the table does not have. `h` is its hash.
+    pub(in crate::strings) fn add_new(
+        &mut self,
+        s: &str,
+        h: u32,
+    ) -> Result<u32> {
         self.check_new(s.len())?;
         self.add(s.as_bytes(), h)
     }

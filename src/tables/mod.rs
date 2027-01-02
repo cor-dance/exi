@@ -221,6 +221,7 @@ pub(crate) use self::cache::NameCache;
 #[cfg(feature = "exig")]
 pub(crate) use self::initial::XSD_TYPES;
 pub use self::initial::{Initial, InitialEntries, UriEntry};
+pub(crate) use self::partitions::Partitions;
 pub use self::rules::ValueRules;
 pub use self::session::SessionTables;
 pub(crate) use self::values::LocalPart;

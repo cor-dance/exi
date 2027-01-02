@@ -68,6 +68,20 @@ impl<'a> SessionTables<'a> {
         t.track_value_rev = false;
         t
     }
+
+    /// Empties the current partitions and takes their memory, for the
+    /// tables of the next stream.
+    pub(crate) fn take_spare(&mut self) -> Partitions {
+        core::mem::take(&mut self.cur).recycle(self.initial.global)
+    }
+
+    /// Uses the memory of an earlier stream's tables. Call it on new
+    /// tables.
+    pub(crate) fn use_spare(&mut self, spare: Partitions) {
+        debug_assert_eq!((self.cur.names, self.cur.slots.len()), (0, 0));
+        self.cur = spare;
+    }
+
     pub fn rules(&self) -> ValueRules {
         self.rules
     }

@@ -203,6 +203,8 @@ pub struct Reader<'g, const N: usize = 4096> {
     pub(super) poisoned: bool,
     pub(super) phase: Phase,
     pub(super) sess: Option<Session<'g>>,
+    /// Memory of the last stream's tables.
+    pub(super) spare: crate::tables::Partitions,
     pub(super) dec: Decoded,
     pub(super) out: Out,
     /// Octets consumed and fed since the reader started (frame ends use
@@ -293,6 +295,7 @@ impl<'g, const N: usize> Reader<'g, N> {
             poisoned: false,
             phase: Phase::Header,
             sess: None,
+            spare: Default::default(),
             dec: Decoded::default(),
             out: Out::None,
             pos: 0,
@@ -361,7 +364,9 @@ impl<'g, const N: usize> Reader<'g, N> {
     pub(super) fn clear(&mut self) {
         self.poisoned = false;
         self.phase = Phase::Header;
-        self.sess = None;
+        if let Some(mut old) = self.sess.take() {
+            self.spare = old.tables.take_spare();
+        }
         self.dec.clear();
         self.out = Out::None;
         self.bit = 0;

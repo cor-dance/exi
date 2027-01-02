@@ -49,6 +49,12 @@ impl LocalPart {
         self.base + self.live.len() as u32
     }
 
+    pub(super) fn clear(&mut self) {
+        self.base = 0;
+        self.live.clear();
+        self.rev.clear();
+    }
+
     pub(crate) fn get(&self, n: u32) -> Option<ValueId> {
         self.live.get(n.checked_sub(self.base)? as usize).copied()
     }
@@ -88,12 +94,6 @@ impl SessionTables<'_> {
         }
         let slot = self.cur.global_rev.get(&id);
         slot.map_or(ValueHit::Miss, |&slot| ValueHit::Global(slot))
-    }
-    pub fn find_value_str(&self, name: NameId, s: &str) -> ValueHit {
-        match self.initial.global.values().get(s) {
-            Some(id) => self.find_value(name, id),
-            None => ValueHit::Miss,
-        }
     }
 
     /// Adds a value sent as a literal for `name`. Returns its global
@@ -136,6 +136,42 @@ impl SessionTables<'_> {
         let id = self.initial.global.values().intern_id(s)?;
         self.place_value(name, id, s.len() as u32);
         Ok(Some(id))
+    }
+
+    /// What a writer does with a value: [`find_value`], and
+    /// [`add_value`] on a miss, with one search of the global table.
+    ///
+    /// [`find_value`]: Self::find_value
+    /// [`add_value`]: Self::add_value
+    pub(crate) fn find_or_add_value(
+        &mut self,
+        name: NameId,
+        s: &str,
+    ) -> Result<ValueHit> {
+        self.check_name_id(name)?;
+        // R4: never added, so never found.
+        if !self.rules.keeps(s) {
+            return Ok(ValueHit::Miss);
+        }
+        let values = self.initial.global.values();
+        let found = values.find_id(s);
+        if let Ok(id) = found {
+            let hit = self.find_value(name, id);
+            if hit != ValueHit::Miss {
+                return Ok(hit);
+            }
+        }
+        self.check_value(s.len())?;
+        let name = self.new_partition(name)?;
+        let id = match found {
+            Ok(id) => {
+                values.retain(id);
+                id
+            }
+            Err(hash) => values.add_id(s, hash)?,
+        };
+        self.place_value(name, id, s.len() as u32);
+        Ok(ValueHit::Miss)
     }
 
     /// The global value count after `added` more values: it stops at

@@ -400,7 +400,9 @@ impl<'g, S: Sink> Writer<'g, S> {
     pub fn reset(&mut self, sink: S) -> S {
         let fresh = Self::encoder(sink, &self.cfg);
         let old = core::mem::replace(&mut self.enc, fresh);
+        let spare = self.tables.take_spare();
         (self.st, self.tables) = Self::new_session(&self.cfg);
+        self.tables.use_spare(spare);
         self.name_cache = NameCache::new();
         self.started = false;
         self.poisoned = false;

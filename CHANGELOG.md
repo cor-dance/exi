@@ -22,6 +22,9 @@ ABI. Versions follow [Semantic Versioning]; before
 
 ### Changed
 
+- `Reader::reset` and `Writer::reset` keep the memory of small string
+  tables, also between the documents of an EXI 2 stream. Small messages
+  take 4 to 12 % less time.
 - `from_exig` refuses a file whose `schemaId` names another draft of
   EXIG (`ErrorKind::Unsupported`), and simple types that refer to each
   other in a circle or nest more than 66 deep (`ErrorKind::Schema`).

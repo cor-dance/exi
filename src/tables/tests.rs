@@ -27,6 +27,13 @@ impl SessionTables<'_> {
         self.local_at(false, uri, n)
     }
 
+    fn find_value_str(&self, name: NameId, s: &str) -> ValueHit {
+        match self.initial.global.values().get(s) {
+            Some(id) => self.find_value(name, id),
+            None => ValueHit::Miss,
+        }
+    }
+
     /// `None` for a number never assigned or permanently unassigned.
     fn local_value(&self, name: NameId, n: u32) -> Option<ValueId> {
         self.local_values(name)?.get(n)
@@ -310,4 +317,86 @@ fn predefined_wire_indexes() {
     assert_eq!(tables.local_str(2, 0), Some("nil"));
     assert_eq!(tables.local_str(2, 1), Some("type"));
     assert_eq!(tables.local_count(3), 46);
+}
+
+/// Tables that use an earlier stream's memory start as new ones do, and
+/// hold no strings.
+#[test]
+fn spare_memory_starts_empty() -> Result<()> {
+    let g = GlobalStrings::new(GlobalConfig::new())?;
+    let init = InitialEntries::schemaless().attach(&g)?;
+    let before = (g.values().stats(), g.locals().stats());
+    let rules = ValueRules::unbounded().capacity(Some(3));
+    // Few enough to keep the memory, and too many.
+    for values in [5, 1000] {
+        let limits = Limits::default();
+        let mut t = SessionTables::new(&init, rules, &limits);
+        let mut first = Vec::new();
+        for round in 0..3 {
+            let a = t.add_name("urn:a", "a")?;
+            let b = t.add_name("urn:b", "b")?;
+            assert_eq!(t.local_value_count(a), 0);
+            assert_eq!(t.find_value_str(a, "0"), ValueHit::Miss);
+            for i in 0..values {
+                let name = if i % 2 == 0 { a } else { b };
+                t.add_value(name, &alloc::format!("{i}"))?;
+            }
+            let last = alloc::format!("{}", values - 1);
+            let seen = (a, b, t.find_value_str(a, &last), t.bytes_total);
+            if round == 0 {
+                first.push(seen);
+            }
+            assert_eq!(seen, first[0]);
+            let spare = t.take_spare();
+            assert_eq!(g.values().stats().strings, before.0.strings);
+            assert_eq!(g.locals().stats().strings, before.1.strings);
+            t = SessionTables::new(&init, rules, &limits);
+            t.use_spare(spare);
+        }
+    }
+    Ok(())
+}
+
+/// Finding or adding in one call does what the two calls do, and an
+/// error changes nothing.
+#[test]
+fn find_or_add_is_find_then_add() -> Result<()> {
+    let g = GlobalStrings::new(GlobalConfig::new())?;
+    let init = InitialEntries::schemaless().attach(&g)?;
+    let strings = g.values().stats().strings;
+    let rules = ValueRules::unbounded().capacity(Some(3)).max_length(Some(4));
+    let limits = Limits::default().max_string_table_bytes(20);
+    let mut one = SessionTables::new(&init, rules, &limits);
+    let mut two = SessionTables::new(&init, rules, &limits);
+    let (a, b) = (one.add_name("", "a")?, one.add_name("", "b")?);
+    two.add_name("", "a")?;
+    two.add_name("", "b")?;
+    let texts = ["x", "x", "", "long one", "y", "z", "w", "x", "y", "w"];
+    for (i, s) in texts.iter().cycle().take(40).enumerate() {
+        let name = if i % 3 == 0 { b } else { a };
+        let hit = two.find_value_str(name, s);
+        if hit == ValueHit::Miss {
+            two.add_value(name, s)?;
+        }
+        assert_eq!(one.find_or_add_value(name, s)?, hit, "{i} {s:?}");
+        assert_eq!(one.bytes_total, two.bytes_total);
+    }
+    drop(two);
+    let bad = NameId { uri: 9, local: 0 };
+    assert_eq!(
+        one.find_or_add_value(bad, "x").unwrap_err().kind(),
+        ErrorKind::Arg
+    );
+    drop(one);
+    assert_eq!(g.values().stats().strings, strings);
+
+    let limits = Limits::default().max_string_table_bytes(4);
+    let mut t = SessionTables::new(&init, ValueRules::unbounded(), &limits);
+    let a = t.add_name("", "a")?;
+    assert_eq!(t.find_or_add_value(a, "abc")?, ValueHit::Miss);
+    let full = t.find_or_add_value(a, "d").unwrap_err();
+    assert_eq!(full.kind(), ErrorKind::Limit);
+    assert_eq!(t.find_or_add_value(a, "abc")?, ValueHit::Local(0));
+    assert_eq!(g.values().stats().strings, strings + 1);
+    Ok(())
 }

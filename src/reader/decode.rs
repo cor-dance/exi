@@ -171,13 +171,16 @@ impl<'g, const N: usize> Reader<'g, N> {
                 _ => None,
             };
         }
-        self.sess = None;
-        let (st, tables) = engine::new_session(
+        if let Some(mut old) = self.sess.take() {
+            self.spare = old.tables.take_spare();
+        }
+        let (st, mut tables) = engine::new_session(
             opts,
             self.cfg.grammars,
             self.cfg.limits,
             SessionTables::new_for_reader,
         );
+        tables.use_spare(core::mem::take(&mut self.spare));
         self.sess = Some(Session {
             st,
             tables,
