@@ -93,6 +93,11 @@ impl<'g, S: Sink> Writer<'g, S> {
         se: bool,
     ) -> Result<Option<(Terminal, WriteCode)>> {
         let table = self.st.table()?;
+        let any = if se { Terminal::SeAny } else { Terminal::AtAny };
+        // Nothing to look the name up for.
+        if self.st.schema.is_none() && !table.learned_name(se) {
+            return Ok(table.matched(any).map(|c| (any, c)));
+        }
         let id = self.schema_name(uri, local);
         let u = id.map(|n| n.uri).or_else(|| self.tables.find_uri_str(uri));
         if let Some(id) = id.or_else(|| {
@@ -111,8 +116,7 @@ impl<'g, S: Sink> Writer<'g, S> {
                 return Ok(Some((t, c)));
             }
         }
-        let t = if se { Terminal::SeAny } else { Terminal::AtAny };
-        Ok(table.matched(t).map(|c| (t, c)))
+        Ok(table.matched(any).map(|c| (any, c)))
     }
 
     /// Writes the name part of an SE or AT event; returns its numbers.

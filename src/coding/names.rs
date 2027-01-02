@@ -180,21 +180,15 @@ pub fn write_local<E: Encoder>(
     local: &str,
 ) -> Result<u32> {
     let m = t.local_count(uri);
-    let hit =
-        t.global_strings_local(local).and_then(|id| t.find_local(uri, id));
-    match hit {
-        Some(n) => {
-            write_uint(e, S, 0)?;
-            e.nbit(S, n, width(m))?;
-            Ok(n)
-        }
-        None => {
-            let n = t.add_local(uri, local)?;
-            write_uint(e, S, local.chars().count() as u64 + 1)?;
-            write_chars(e, S, local)?;
-            Ok(n)
-        }
+    let n = t.find_or_add_local(uri, local)?;
+    if n < m {
+        write_uint(e, S, 0)?;
+        e.nbit(S, n, width(m))?;
+    } else {
+        write_uint(e, S, local.chars().count() as u64 + 1)?;
+        write_chars(e, S, local)?;
     }
+    Ok(n)
 }
 
 /// # Errors

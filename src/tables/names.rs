@@ -16,10 +16,13 @@
 use super::SessionTables;
 use super::partitions::{NamePart, Names, Partitions, check_count, limit};
 use crate::strings::{
-    GlobalStrings, GlobalTable, Kind, Local, LocalId, Prefix, PrefixId, Uri,
-    UriId,
+    GlobalStrings, GlobalTable, Kind, Local, LocalId, Prefix, PrefixId, StrId,
+    Uri, UriId,
 };
 use crate::{Error, ErrorKind, NameId, Result};
+
+/// What `GlobalTable::find_id` returns.
+type Found<K> = core::result::Result<StrId<K>, u32>;
 
 impl<'a> SessionTables<'a> {
     #[inline]
@@ -78,7 +81,13 @@ impl<'a> SessionTables<'a> {
             }
             return uris.find(self.initial.uris.ids[0]);
         }
-        uris.find(self.global_ref().uris().get(s)?)
+        let last = self.last_uri.get();
+        if self.uri_str(last) == Some(s) {
+            return Some(last);
+        }
+        let n = uris.find(self.global_ref().uris().get(s)?)?;
+        self.last_uri.set(n);
+        Some(n)
     }
 
     /// Adds a URI sent as a literal, with the next number, even when
@@ -95,7 +104,10 @@ impl<'a> SessionTables<'a> {
     pub fn add_uri(&mut self, s: &str) -> Result<u32> {
         let before = self.initial.uris.ids.len();
         let table = self.initial.global.uris();
-        self.add(s, self.uri_count(), table, before, |cur| &mut cur.uris)
+        let count = self.uri_count();
+        let n = self.add(s, None, count, table, before, |c| &mut c.uris)?;
+        self.last_uri.set(n);
+        Ok(n)
     }
 
     // ----- Prefixes -----
@@ -132,9 +144,14 @@ impl<'a> SessionTables<'a> {
         let count = self.prefix_count(uri);
         let initial = self.initial.per_uri.get(uri as usize);
         let before = initial.map_or(0, |p| p.prefixes.ids.len());
-        self.add(s, count, self.initial.global.prefixes(), before, |cur| {
-            &mut cur.uri_part_mut(uri).prefixes
-        })
+        self.add(
+            s,
+            None,
+            count,
+            self.initial.global.prefixes(),
+            before,
+            |cur| &mut cur.uri_part_mut(uri).prefixes,
+        )
     }
 
     // ----- Local names -----
@@ -175,13 +192,42 @@ impl<'a> SessionTables<'a> {
     /// `ErrorKind::Arg` when `uri` is not a number this session has;
     /// otherwise as `add_uri`.
     pub fn add_local(&mut self, uri: u32, s: &str) -> Result<u32> {
+        self.add_local_found(uri, s, None)
+    }
+
+    /// The number of a local name, added when absent, with one search
+    /// of the global table. A new one has the number
+    /// [`local_count`](Self::local_count) gave before.
+    pub(crate) fn find_or_add_local(
+        &mut self,
+        uri: u32,
+        s: &str,
+    ) -> Result<u32> {
+        let found = self.global_ref().locals().find_id(s);
+        match found.ok().and_then(|id| self.find_local(uri, id)) {
+            Some(n) => Ok(n),
+            None => self.add_local_found(uri, s, Some(found)),
+        }
+    }
+
+    fn add_local_found(
+        &mut self,
+        uri: u32,
+        s: &str,
+        found: Option<Found<Local>>,
+    ) -> Result<u32> {
         self.check_uri_number(uri)?;
         let count = self.local_count(uri);
         let initial = self.initial.per_uri.get(uri as usize);
         let before = initial.map_or(0, |p| p.locals.ids.len());
-        self.add(s, count, self.initial.global.locals(), before, |cur| {
-            &mut cur.uri_part_mut(uri).locals
-        })
+        self.add(
+            s,
+            found,
+            count,
+            self.initial.global.locals(),
+            before,
+            |cur| &mut cur.uri_part_mut(uri).locals,
+        )
     }
 
     // ----- Names -----
@@ -223,10 +269,12 @@ impl<'a> SessionTables<'a> {
     // ----- Adding -----
 
     /// Adds `s` to the partition `part` finds, which has `count`
-    /// entries, `before` of them initial.
+    /// entries, `before` of them initial. `found` is what a search for
+    /// `s` gave, if there was one.
     fn add<K: Kind>(
         &mut self,
         s: &str,
+        found: Option<Found<K>>,
         count: u32,
         table: &GlobalTable<K>,
         before: usize,
@@ -240,7 +288,8 @@ impl<'a> SessionTables<'a> {
             return Err(limit("max_string_table_bytes"));
         }
         check_count(count as usize)?;
-        let id = table.intern_id(s)?;
+        let found = found.unwrap_or_else(|| table.find_id(s));
+        let id = table.intern_found(s, found)?;
         self.names_total += 1;
         self.bytes_total += len;
         self.cur.names += 1;

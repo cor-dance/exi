@@ -291,7 +291,8 @@ impl<K: Kind> GlobalTable<K> {
         self.inner_ref().cptr(id.0)
     }
 
-    /// The id of `s`, or its hash for [`add_id`](Self::add_id).
+    /// The id of `s`, or its hash for
+    /// [`intern_found`](Self::intern_found).
     pub(crate) fn find_id(
         &self,
         s: &str,
@@ -302,10 +303,23 @@ impl<K: Kind> GlobalTable<K> {
         Ok(StrId(id, PhantomData))
     }
 
-    /// Adds `s`, which [`find_id`](Self::find_id) just did not find,
-    /// with one reference that the caller owns.
-    pub(crate) fn add_id(&self, s: &str, hash: u32) -> Result<StrId<K>> {
-        self.inner().add_new(s, hash).map(|id| StrId(id, PhantomData))
+    /// [`intern_id`](Self::intern_id) after [`find_id`](Self::find_id)
+    /// returned `found` for `s`, without searching again.
+    pub(crate) fn intern_found(
+        &self,
+        s: &str,
+        found: core::result::Result<StrId<K>, u32>,
+    ) -> Result<StrId<K>> {
+        match found {
+            Ok(id) => {
+                self.retain(id);
+                Ok(id)
+            }
+            Err(hash) => {
+                let id = self.inner().add_new(s, hash)?;
+                Ok(StrId(id, PhantomData))
+            }
+        }
     }
 
     /// Interns `s` and returns the id with one reference that the

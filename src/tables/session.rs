@@ -10,6 +10,7 @@
 //
 
 use alloc::vec::Vec;
+use core::cell::Cell;
 
 use super::partitions::Partitions;
 use super::{Initial, ValueRules};
@@ -31,6 +32,9 @@ pub struct SessionTables<'a> {
     /// index forward by partition number and can skip maintaining
     /// `global_rev` / `lp.rev`.
     pub(super) track_value_rev: bool,
+    /// The URI found or added last: most names share it with the one
+    /// before.
+    pub(super) last_uri: Cell<u32>,
     #[cfg(feature = "exi2")]
     pub(super) embedding: super::embed::Embedding<'a>,
 }
@@ -52,6 +56,7 @@ impl<'a> SessionTables<'a> {
             names_total: 0,
             bytes_total: 0,
             track_value_rev: true,
+            last_uri: Cell::new(0),
             #[cfg(feature = "exi2")]
             embedding: Default::default(),
         }

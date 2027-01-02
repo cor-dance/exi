@@ -70,6 +70,10 @@ impl<S: Sink> Writer<'_, S> {
     ) -> Result<(Slot, Prepared<'a>, Option<TypeId>)> {
         let id = match t {
             Terminal::AT(id) => Some(id),
+            // Without a schema only xsi:type has a type.
+            _ if self.st.schema.is_none() => {
+                n.is(XSI_NS, "type").then_some(engine::XSI_TYPE)
+            }
             // AT(*) types a global attribute by its name.
             _ => self.tables.find_name(n.uri(), n.local_name()),
         }

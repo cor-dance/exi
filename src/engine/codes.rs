@@ -122,6 +122,19 @@ impl Table<'_> {
         }
     }
 
+    /// Whether a built-in grammar has learned a name: an element's with
+    /// `se`, else an attribute's. Learned productions come first.
+    pub fn learned_name(&self, se: bool) -> bool {
+        self.explicit().is_some_and(|t| {
+            let learned = t.entries().iter().take_while(|(_, c)| c.len() == 1);
+            learned.into_iter().any(|(t, _)| match t {
+                Terminal::SE(_) => se,
+                Terminal::AT(_) => !se,
+                _ => false,
+            })
+        })
+    }
+
     pub fn matched(&self, term: Terminal) -> Option<WriteCode> {
         match self {
             Table::Flat(prods) => {

@@ -30,6 +30,8 @@ ABI. Versions follow [Semantic Versioning]; before
   grammar refuses now poisons the writer there too.
 - In strict mode, attributes given one at a time are looked up and
   converted once: 8 to 10 % less time for XMPP stanzas.
+- Streams without a schema look each name up less often: 4 to 6 % less
+  time to write XMPP stanzas.
 - `from_exig` refuses a file whose `schemaId` names another draft of
   EXIG (`ErrorKind::Unsupported`), and simple types that refer to each
   other in a circle or nest more than 66 deep (`ErrorKind::Schema`).

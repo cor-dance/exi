@@ -400,3 +400,31 @@ fn find_or_add_is_find_then_add() -> Result<()> {
     assert_eq!(g.values().stats().strings, strings + 1);
     Ok(())
 }
+
+/// A local name is found or added with one call, and the URI found last
+/// is still the right one when another partition set takes over.
+#[test]
+fn names_are_found_or_added() -> Result<()> {
+    let g = GlobalStrings::new(GlobalConfig::new())?;
+    let init = InitialEntries::schemaless().attach(&g)?;
+    let limits = Limits::default();
+    let mut t = SessionTables::new(&init, ValueRules::unbounded(), &limits);
+    let a = t.add_uri("urn:a")?;
+    let b = t.add_uri("urn:b")?;
+    for uri in [a, b, a] {
+        assert_eq!(t.find_or_add_local(uri, "x")?, 0);
+        assert_eq!(t.local_count(uri), 1);
+    }
+    assert_eq!(t.find_uri_str("urn:b"), Some(b));
+    assert_eq!(t.find_uri_str("urn:a"), Some(a));
+    t.begin_self_contained();
+    assert_eq!(t.find_uri_str("urn:a"), None);
+    assert_eq!(t.add_uri("urn:b")?, a);
+    assert_eq!(t.find_uri_str("urn:b"), Some(a));
+    t.end_self_contained()?;
+    assert_eq!(t.find_uri_str("urn:b"), Some(b));
+    assert_eq!(t.find_uri_str("urn:a"), Some(a));
+    assert_eq!(t.add_uri("urn:a")?, b + 1);
+    assert_eq!(t.find_uri_str("urn:a"), Some(b + 1));
+    Ok(())
+}

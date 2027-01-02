@@ -163,13 +163,7 @@ impl SessionTables<'_> {
         }
         self.check_value(s.len())?;
         let name = self.new_partition(name)?;
-        let id = match found {
-            Ok(id) => {
-                values.retain(id);
-                id
-            }
-            Err(hash) => values.add_id(s, hash)?,
-        };
+        let id = values.intern_found(s, found)?;
         self.place_value(name, id, s.len() as u32);
         Ok(ValueHit::Miss)
     }
