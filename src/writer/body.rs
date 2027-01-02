@@ -9,7 +9,6 @@
 // communicating that changes are made under these same conditions.
 //
 
-
 use super::attributes::attr_rank;
 use super::tag::is_xmlns;
 use super::{DeviationKind, Writer, state, unencodable};
@@ -160,30 +159,28 @@ impl<'g, S: Sink> Writer<'g, S> {
                     }
                 };
                 let slot = self.st.ch_slot(code.code);
-                let (code, prepared) =
-                    match engine::prepare(self.st.schema, slot, &v) {
-                        Ok(p) if self.cfg.canonical => {
-                            let p = self.white_space(slot, p);
-                            // Whitespace that its type makes empty text
-                            // is left out like empty text.
-                            if p.is_empty() {
-                                return Ok(());
-                            }
-                            (code, p)
+                let (code, prepared) = match self.prepare(slot, &v) {
+                    Ok(p) if self.cfg.canonical => {
+                        let p = self.white_space(slot, p);
+                        // Whitespace that its type makes empty text
+                        // is left out like empty text.
+                        if p.is_empty() {
+                            return Ok(());
                         }
-                        Ok(p) => (code, p),
-                        // Not strict: a value its type cannot hold goes
-                        // as CH [untyped value].
-                        Err(e)
-                            if e.kind() == ErrorKind::Unencodable
-                                && self.informed_non_strict() =>
-                        {
-                            let c =
-                                self.find_added(Terminal::CH, 2)?.ok_or(e)?;
-                            (c, engine::prepare(None, Slot::Str, &v)?)
-                        }
-                        Err(e) => return Err(e),
-                    };
+                        (code, p)
+                    }
+                    Ok(p) => (code, p),
+                    // Not strict: a value its type cannot hold goes
+                    // as CH [untyped value].
+                    Err(e)
+                        if e.kind() == ErrorKind::Unencodable
+                            && self.informed_non_strict() =>
+                    {
+                        let c = self.find_added(Terminal::CH, 2)?.ok_or(e)?;
+                        (c, engine::prepare(None, Slot::Str, &v)?)
+                    }
+                    Err(e) => return Err(e),
+                };
                 let name = self.st.stack.last().expect("checked above").name;
                 self.deviated(DeviationKind::Text, code.code, None);
                 self.write_characters(code, name, prepared)?;

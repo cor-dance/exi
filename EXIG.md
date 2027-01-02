@@ -514,8 +514,19 @@ octets for binary. The octets are masked with a key that is used once. The docs 
 The file says only which values are sensitive. It never holds a key: the application gives
 both sides the first one.
 
-Draft 4 is libexi's proposal, and kilo does not read it yet. An XML Schema has no way to ask
-for a `sensitive` type; `GrammarSet::builder` makes them.
+In an XML Schema, `sensitive="true"` in the namespace `urn:exig:draft-4` marks an
+`xs:simpleType`:
+
+```xml
+<xs:simpleType name="Token" xmlns:g="urn:exig:draft-4" g:sensitive="true">
+  <xs:restriction base="xs:string"/>
+</xs:simpleType>
+```
+
+Types derived from it are sensitive too. On anything else the attribute is an error: an
+ignored mark would leave a secret in the open. Other schema tools ignore it.
+
+Draft 4 is libexi's proposal, and kilo does not read it yet.
 
 Still open:
 

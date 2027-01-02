@@ -38,12 +38,7 @@ pub(super) fn prepare(
         }
         Ok(Prepared::Binary(octets)) => Ok(Prepared::Sensitive(octets)),
         Ok(_) => Err(internal("a sensitive value is a string or binary")),
-        // `Unencodable` would let a writer without `strict` send it as
-        // a plain string.
-        Err(_) => Err(err(
-            ErrorKind::Arg,
-            "a sensitive value that its type cannot hold",
-        )),
+        Err(e) => Err(e),
     }
 }
 

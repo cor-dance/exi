@@ -569,6 +569,28 @@ impl<'g, S: Sink> Writer<'g, S> {
         r
     }
 
+    /// Checks a value for `slot`. Without `strict`, a value its type
+    /// cannot hold is `Unencodable` and then goes untyped, which is no
+    /// place for a sensitive one: that is `Arg`.
+    pub(super) fn prepare<'a>(
+        &self,
+        slot: engine::Slot,
+        v: &Value<'a>,
+    ) -> Result<engine::Prepared<'a>> {
+        let r = engine::prepare(self.st.schema, slot, v);
+        #[cfg(feature = "exi2")]
+        if r.is_err()
+            && self.informed_non_strict()
+            && self.st.is_sensitive(slot)
+        {
+            return Err(err(
+                ErrorKind::Arg,
+                "a sensitive value that its type cannot hold",
+            ));
+        }
+        r
+    }
+
     pub(super) fn informed_non_strict(&self) -> bool {
         !self.cfg.options.strict()
             && matches!(

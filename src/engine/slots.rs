@@ -155,13 +155,18 @@ impl<'g> State<'g> {
     pub(super) fn typed_slot(&self, ty: SimpleTypeId) -> Slot {
         // A sensitive value is never a string of the tables.
         #[cfg(feature = "exi2")]
-        if self
-            .schema
-            .is_some_and(|s| matches!(s.rep(ty), Representation::Sensitive(_)))
-        {
+        if self.is_sensitive(Slot::Typed(ty)) {
             return Slot::Typed(ty);
         }
         if self.lexical() { Slot::Lexical(ty) } else { Slot::Typed(ty) }
+    }
+
+    #[cfg(feature = "exi2")]
+    pub fn is_sensitive(&self, slot: Slot) -> bool {
+        let (Slot::Typed(ty), Some(s)) = (slot, self.schema) else {
+            return false;
+        };
+        matches!(s.rep(ty), Representation::Sensitive(_))
     }
 
     /// Whether a declared CH leads to a state with an EE production.

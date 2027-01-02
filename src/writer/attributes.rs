@@ -126,7 +126,7 @@ impl<'g, S: Sink> Writer<'g, S> {
                     .into_owned()
             }
             _ => {
-                let p = engine::prepare(self.st.schema, slot, v)?;
+                let p = self.prepare(slot, v)?;
                 match self.cfg.canonical {
                     true => self.white_space(slot, p),
                     false => p,

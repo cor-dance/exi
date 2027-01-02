@@ -131,6 +131,40 @@
 //! # Ok::<(), exi::Error>(())
 //! ```
 //!
+//! # Sensitive types
+//!
+//! For EXI 2 (a preview, with the feature `exi2`), `sensitive="true"`
+//! in the namespace `urn:exig:draft-4` on an `xs:simpleType` keeps its
+//! values out of the string tables and masks them, as
+//! [`Representation::Sensitive`] says. The type has to be derived from
+//! a string type, `base64Binary` or `hexBinary`. Types derived from it
+//! are sensitive too, whatever they say, and lists and unions of it are
+//! refused. Its facets count only for validation.
+//!
+//! XSD lets a schema have attributes of other namespaces, so other
+//! tools ignore it. This compiler refuses it on anything else, such as
+//! an `xs:attribute`: that has to name a sensitive type.
+//!
+//! ```
+//! # #[cfg(feature = "exi2")] {
+//! use exi::{ErrorKind, exi2::GrammarFile, grammar::GrammarSet};
+//! let schema = |base: &str| {
+//!     GrammarSet::from_xsd(format!(r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+//!         xmlns:g="urn:exig:draft-4">
+//!       <xs:simpleType name="Token" g:sensitive="true"><xs:restriction base="{base}"/></xs:simpleType>
+//!       <xs:element name="upload"><xs:complexType>
+//!         <xs:attribute name="token" type="Token"/>
+//!       </xs:complexType></xs:element>
+//!     </xs:schema>"#).as_bytes())
+//! };
+//! // To send as a grammar of an EXI 2 stream.
+//! GrammarFile::new(&schema("xs:string")?.to_exig()?)?;
+//! assert!(schema("xs:base64Binary").is_ok());
+//! assert_eq!(schema("xs:int").unwrap_err().kind(), ErrorKind::Schema);
+//! # }
+//! # Ok::<(), exi::Error>(())
+//! ```
+//!
 //! # Limits
 //!
 //! Content models with large `maxOccurs` values are unrolled, so a

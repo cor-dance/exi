@@ -981,3 +981,106 @@ fn sensitive_values_that_are_refused() {
     b.simple_type(None, Representation::List(t));
     assert_eq!(b.build().unwrap_err().kind(), ErrorKind::Schema);
 }
+
+#[cfg(feature = "xsd")]
+fn token_schema(types: &str, token: &str) -> Result<GrammarSet> {
+    GrammarSet::from_xsd(
+        format!(
+            r#"<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+                xmlns:g="urn:exig:draft-4">
+              {types}
+              <xs:element name="a"><xs:complexType><xs:simpleContent>
+                <xs:extension base="xs:string">
+                  <xs:attribute name="t" {token}/>
+                </xs:extension>
+              </xs:simpleContent></xs:complexType></xs:element>
+            </xs:schema>"#
+        )
+        .as_bytes(),
+    )
+}
+
+/// A schema marks a type, and what derives from it stays marked. The
+/// value is then never on the wire as it is.
+#[cfg(feature = "xsd")]
+#[test]
+fn sensitive_types_of_a_schema() {
+    let types = r#"
+      <xs:simpleType name="T" g:sensitive="true">
+        <xs:restriction base="xs:string"/></xs:simpleType>
+      <xs:simpleType name="Plain">
+        <xs:restriction base="xs:string"/></xs:simpleType>
+      <xs:simpleType name="Short" g:sensitive="false">
+        <xs:restriction base="T"><xs:maxLength value="8"/>
+        <xs:pattern value="[a-z]*"/></xs:restriction></xs:simpleType>
+      <xs:simpleType name="Two"><xs:restriction base="T">
+        <xs:enumeration value="secret"/><xs:enumeration value="other"/>
+        </xs:restriction></xs:simpleType>"#;
+    for (ty, hidden) in
+        [("T", true), ("Short", true), ("Two", true), ("Plain", false)]
+    {
+        let set = token_schema(types, &format!("type=\"{ty}\"")).unwrap();
+        let t = set.simple_type_id("", ty).unwrap();
+        assert!(set.check_simple_value(t, "secret").is_ok());
+        let long = set.check_simple_value(t, "much too long");
+        assert_eq!(long.is_err(), ["Short", "Two"].contains(&ty), "{ty}");
+
+        let file = GrammarFile::new(&set.to_exig().unwrap()).unwrap();
+        for strict in [true, false] {
+            let options = Options::builder()
+                .strict(strict)
+                .coding(Coding::ByteAligned)
+                .build()
+                .unwrap();
+            let mut w = StreamWriter::new(Vec::new()).unwrap();
+            w.grammar(&file).unwrap();
+            w.set_sensitive_key(KEY);
+            let start = w.sink().len();
+            w.start_document(DocumentConfig::new(options).grammar(1)).unwrap();
+            w.start_element("a").unwrap();
+            w.attribute("t", "secret").unwrap();
+            w.text("x").unwrap();
+            w.end_element().unwrap();
+            w.end_document().unwrap();
+            let shown = w.sink()[start..].windows(6).any(|o| o == b"secret");
+            assert_eq!(shown, !hidden, "{ty}");
+            let mut r: StreamReader =
+                StreamReader::new(StreamConfig::new()).unwrap();
+            r.set_sensitive_key(KEY);
+            r.feed(w.sink());
+            let mut found = false;
+            while let Step::Event(e, _) = r.next().unwrap() {
+                if let Event::Attribute(_, v) = e {
+                    found = v.as_str() == Some("secret");
+                }
+            }
+            assert!(found, "{ty}");
+        }
+    }
+}
+
+/// A mark that cannot be kept is an error, never ignored.
+#[cfg(feature = "xsd")]
+#[test]
+fn sensitive_marks_that_are_refused() {
+    let simple = |mark: &str, body: &str| {
+        format!("<xs:simpleType name=\"T\" {mark}>{body}</xs:simpleType>")
+    };
+    let string = r#"<xs:restriction base="xs:string"/>"#;
+    let secret = "<xs:simpleType g:sensitive=\"true\"><xs:restriction \
+                  base=\"xs:string\"/></xs:simpleType>";
+    let yes = "g:sensitive=\"true\"";
+    for (types, token) in [
+        (simple("g:sensitive=\"yes\"", string), "type=\"T\""),
+        (simple("g:Sensitive=\"true\"", string), "type=\"T\""),
+        (simple("", string), "type=\"T\" g:sensitive=\"true\""),
+        (simple(yes, r#"<xs:restriction base="xs:int"/>"#), "type=\"T\""),
+        (simple(yes, r#"<xs:list itemType="xs:int"/>"#), "type=\"T\""),
+        (simple(yes, r#"<xs:union memberTypes="xs:int"/>"#), "type=\"T\""),
+        (simple("", &format!("<xs:list>{secret}</xs:list>")), "type=\"T\""),
+        (simple("", &format!("<xs:union>{secret}</xs:union>")), "type=\"T\""),
+    ] {
+        let e = token_schema(&types, token).expect_err(&types);
+        assert_eq!(e.kind(), ErrorKind::Schema, "{types}");
+    }
+}

@@ -26,6 +26,9 @@ use super::*;
 /// The namespace of XSD 1.1's conditional inclusion.
 const VC: &str = "http://www.w3.org/2007/XMLSchema-versioning";
 
+/// The namespace of the attribute `sensitive` (EXI 2 preview).
+const EXIG: &str = "urn:exig:draft-4";
+
 fn is_facet(local: &str) -> bool {
     matches!(
         local,
@@ -104,6 +107,26 @@ impl Node {
         name.is_some()
             && name == other.attr("name")
             && (&self.uri, &self.local) == (&other.uri, &other.local)
+    }
+
+    /// Checks the attribute `sensitive`. One that was ignored would
+    /// leave a secret in the open.
+    fn check_sensitive(&self, name: &str, v: &str) -> Result<()> {
+        if name != "sensitive"
+            || !self.is("simpleType")
+            || crate::lexical::parse_bool(v).is_none()
+        {
+            return Err(schema_err(
+                "only sensitive=\"true\" or \"false\", on an xs:simpleType",
+            ));
+        }
+        match cfg!(feature = "exi2") {
+            true => Ok(()),
+            false => Err(Error::new(
+                ErrorKind::Unsupported,
+                "a sensitive type without the feature exi2",
+            )),
+        }
     }
 
     /// The XSD children, without annotations.
@@ -207,6 +230,13 @@ pub(super) fn parse(bytes: &[u8], limits: &Limits) -> Result<Node> {
                         format!("vc:{}", n.local_name()),
                         v.as_str().unwrap_or("").into(),
                     ));
+                }
+            }
+            Event::Attribute(n, v) if n.uri() == EXIG => {
+                if let Some(top) = stack.last_mut() {
+                    let v = v.as_str().unwrap_or("");
+                    top.check_sensitive(n.local_name(), v)?;
+                    top.attrs.push(("exig:sensitive".into(), v.into()));
                 }
             }
             Event::EndElement(_) => {

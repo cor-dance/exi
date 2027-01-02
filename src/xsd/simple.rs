@@ -41,10 +41,28 @@ impl<'s> Compiler<'s> {
         &mut self,
         name: Option<OwnedName>,
         info: SInfo,
-    ) -> SimpleTypeId {
+    ) -> Result<SimpleTypeId> {
+        #[cfg(feature = "exi2")]
+        if info.sensitive {
+            let rep = match info.prim {
+                Prim::String => Representation::String { charset: None },
+                Prim::Binary(kind) => Representation::Binary(kind),
+                _ => {
+                    return Err(schema_err(
+                        "a sensitive type that is not a string or binary",
+                    ));
+                }
+            };
+            let plain = SInfo { sensitive: false, rep, ..info.clone() };
+            let inner = self.push_simple(None, plain)?;
+            let rep = Representation::Sensitive(inner);
+            let id = self.b.simple_type(name, rep);
+            self.base.info.push(info);
+            return Ok(id);
+        }
         let id = components::add_simple(&mut self.b, name, &info);
         self.base.info.push(info);
-        id
+        Ok(id)
     }
 
     /// The simple type a QName names.
@@ -81,11 +99,12 @@ impl<'s> Compiler<'s> {
         if let Some(t) = self.simple.get(&decl.key()) {
             return Ok(*t);
         }
-        let (info, meta) = self
-            .guard(decl, "cyclic simple type definition", |c| {
+        let (mut info, meta) =
+            self.guard(decl, "cyclic simple type definition", |c| {
                 c.simple_info(decl)
             })?;
-        let t = self.push_simple(name.map(owned), info);
+        info.sensitive |= decl.flag("exig:sensitive");
+        let t = self.push_simple(name.map(owned), info)?;
         if let Some(meta) = meta {
             self.b.set_simple_meta(t, meta);
         }
@@ -132,6 +151,10 @@ impl<'s> Compiler<'s> {
             }
             for child in u.xs().filter(|c| c.local == "simpleType") {
                 members.push(self.simple_type(child, None)?);
+            }
+            // EXI codes a union as a string, whatever its members are.
+            if members.iter().any(|&t| self.info(t).sensitive) {
+                return Err(schema_err("a union with a sensitive member"));
             }
             let meta = (!members.is_empty()).then_some(SimpleMeta {
                 union_members: members,

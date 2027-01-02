@@ -187,7 +187,7 @@ impl<'s> Compiler<'s> {
             if inner.is_none() || x.xs().any(facet) {
                 let info = self.restrict(st, x);
                 let meta = self.restrict_meta(st, x);
-                st = self.push_simple(None, info);
+                st = self.push_simple(None, info)?;
                 self.b.set_simple_meta(st, meta);
             }
         }

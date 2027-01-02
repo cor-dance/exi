@@ -140,6 +140,9 @@ pub(crate) struct SInfo {
     /// For an enumeration: the type its values are of.
     pub(crate) enum_base: Option<SimpleTypeId>,
     pub(crate) white_space: WhiteSpace,
+    /// Marked as sensitive, or derived from a type that is.
+    #[cfg_attr(not(feature = "xsd"), allow(dead_code))]
+    pub(crate) sensitive: bool,
     pub(crate) rep: Representation,
 }
 
@@ -152,6 +155,7 @@ pub(crate) fn plain_string() -> SInfo {
         patterns: None,
         enum_base: None,
         white_space: WhiteSpace::Preserve,
+        sensitive: false,
         rep: Representation::String { charset: None },
     }
 }
