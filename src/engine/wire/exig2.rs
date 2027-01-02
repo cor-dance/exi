@@ -243,7 +243,9 @@ enum Token<'a> {
 
 /// `s` as text and numbers. Two numbers always have a text between
 /// them. With `exact`, a number spelled in another way than ours is
-/// text.
+/// text. One with a zero too many in front always is: in an SVG path,
+/// `01.5` after an arc's radii is two flags and `.5`, and elsewhere
+/// `007` is often a name.
 fn tokens(s: &str, exact: bool) -> Vec<Token<'_>> {
     let mut out = Vec::new();
     let (mut done, mut at) = (0, 0);
@@ -252,8 +254,10 @@ fn tokens(s: &str, exact: bool) -> Vec<Token<'_>> {
             at += 1;
             continue;
         };
-        let number = Number::parse(&s[at..end])
-            .filter(|n| !exact || n.spelled() == s[at..end]);
+        let number = Number::parse(&s[at..end]).filter(|n| match exact {
+            true => n.spelled() == s[at..end],
+            false => !zero_in_front(&s[at..end]),
+        });
         if let Some(n) = number {
             if at > done || !out.is_empty() {
                 out.push(Token::Text(&s[done..at]));
@@ -267,6 +271,11 @@ fn tokens(s: &str, exact: bool) -> Vec<Token<'_>> {
         out.push(Token::Text(&s[done..]));
     }
     out
+}
+
+fn zero_in_front(number: &str) -> bool {
+    let digits = number.trim_start_matches(['+', '-']).as_bytes();
+    matches!(digits, [b'0', b'0'..=b'9', ..])
 }
 
 pub(super) fn prepare_number(

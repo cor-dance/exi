@@ -1084,3 +1084,41 @@ fn sensitive_marks_that_are_refused() {
         assert_eq!(e.kind(), ErrorKind::Schema, "{types}");
     }
 }
+
+/// Without `exact` a drawing may come back in another spelling, never
+/// as another drawing: `01.5` after an arc's radii is two flags and
+/// `.5`.
+#[test]
+fn drawings_in_another_spelling() {
+    let bytes = std::fs::read("fixtures/exi2-stream/drawing.exig").unwrap();
+    let file = GrammarFile::new(&bytes).unwrap();
+    for (name, given, back) in [
+        ("fill", "#aabbcc", "#AABBCC"),
+        ("fill", "#abc", "#abc"),
+        ("fill", "red", "red"),
+        ("d", "M.1 1.50l1e-16-.5", "M0.1 1.5l0.0000000000000001-0.5"),
+        ("d", "M0 0a1 1 0 01.5 2", "M0 0a1 1 0 01.5 2"),
+        ("d", "M0 0a1 1 0 00-.5.5", "M0 0a1 1 0 00-0.50.5"),
+        ("transform", "scale(.5)", "scale(0.5)"),
+    ] {
+        let options = Options::builder().strict(true).build().unwrap();
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        w.grammar(&file).unwrap();
+        w.start_document(DocumentConfig::new(options).grammar(1)).unwrap();
+        w.start_element(("http://www.w3.org/2000/svg", "path")).unwrap();
+        w.attribute(name, given).unwrap();
+        w.end_element().unwrap();
+        w.end_document().unwrap();
+        let mut r: StreamReader =
+            StreamReader::new(StreamConfig::new()).unwrap();
+        r.feed(w.sink());
+        let mut found = None;
+        while let Step::Event(e, _) = r.next().unwrap() {
+            if let Event::Attribute(_, v) = e {
+                let mut text = vec![0; 99];
+                found = Some(v.write_lexical(&mut text).unwrap().to_string());
+            }
+        }
+        assert_eq!(found.as_deref(), Some(back), "{given}");
+    }
+}
