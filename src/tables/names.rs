@@ -22,7 +22,7 @@ use crate::strings::{
 use crate::{Error, ErrorKind, NameId, Result};
 
 /// What `GlobalTable::find_id` returns.
-type Found<K> = core::result::Result<StrId<K>, u32>;
+pub(super) type Found<K> = core::result::Result<StrId<K>, u32>;
 
 impl<'a> SessionTables<'a> {
     #[inline]
@@ -31,7 +31,7 @@ impl<'a> SessionTables<'a> {
     }
 
     #[inline]
-    fn uris(&self, outer: bool) -> Names<'_, Uri> {
+    pub(super) fn uris(&self, outer: bool) -> Names<'_, Uri> {
         Names {
             initial: Some(&self.initial.uris),
             added: Some(&self.active(outer).uris),
@@ -210,7 +210,7 @@ impl<'a> SessionTables<'a> {
         }
     }
 
-    fn add_local_found(
+    pub(super) fn add_local_found(
         &mut self,
         uri: u32,
         s: &str,

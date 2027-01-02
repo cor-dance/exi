@@ -94,6 +94,13 @@ impl<'g, K: Kind> Held<'g, K> {
     pub fn table(&self) -> &'g GlobalTable<K> {
         self.table
     }
+    /// The id with this handle's reference, which the caller owns.
+    #[cfg(feature = "exi2")]
+    pub(crate) fn into_id(self) -> StrId<K> {
+        let id = self.id;
+        core::mem::forget(self);
+        id
+    }
 }
 
 impl<K: Kind> core::fmt::Debug for Held<'_, K> {

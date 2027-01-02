@@ -13,8 +13,9 @@
 use alloc::collections::VecDeque;
 
 use super::SessionTables;
+use super::names::Found;
 use super::partitions::{Map, check_count, limit};
-use crate::strings::ValueId;
+use crate::strings::{Value, ValueId};
 use crate::{Error, ErrorKind, NameId, Result};
 
 /// Where a value was found (R10).
@@ -133,13 +134,20 @@ impl SessionTables<'_> {
         }
         self.check_value(s.len())?;
         let name = self.new_partition(name)?;
-        self.add_to(name, s).map(Some)
+        let found = self.initial.global.values().find_id(s);
+        self.add_to(name, s, found).map(Some)
     }
 
-    /// Adds a value to the local partition with the key `name`.
-    pub(super) fn add_to(&mut self, name: NameId, s: &str) -> Result<ValueId> {
+    /// Adds a value to the local partition with the key `name`. `found`
+    /// is what a search for it gave.
+    pub(super) fn add_to(
+        &mut self,
+        name: NameId,
+        s: &str,
+        found: Found<Value>,
+    ) -> Result<ValueId> {
         self.check_value(s.len())?;
-        let id = self.initial.global.values().intern_id(s)?;
+        let id = self.initial.global.values().intern_found(s, found)?;
         self.place_value(name, id, s.len() as u32);
         Ok(id)
     }

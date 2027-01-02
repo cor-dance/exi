@@ -21,8 +21,8 @@ use alloc::vec::Vec;
 use super::partitions::{Map, Partitions};
 use super::{Initial, LocalPart, SessionTables};
 use crate::exi2::Seed;
-use crate::strings::{GlobalStrings, LocalId, UriId};
-use crate::{Error, ErrorKind, NameId, Result};
+use crate::strings::{GlobalStrings, LocalId, UriId, ValueId};
+use crate::{Error, ErrorKind, NameId, OwnedName, Result};
 
 #[derive(Default)]
 pub(super) struct Embedding<'a> {
@@ -125,38 +125,29 @@ impl<'a> SessionTables<'a> {
 
     /// [`partition`](Self::partition), numbering a new name.
     pub(super) fn new_partition(&mut self, name: NameId) -> Result<NameId> {
-        if let Some(key) = self.partition(name) {
-            return Ok(key);
+        if self.embedding.names.is_none() {
+            return Ok(name);
         }
-        let (uri, _, local, _) = self.resolve_name_at(false, name);
-        let g = self.initial.global;
-        let uri = uri.map_or("", |id| g.uris().resolve(id));
-        let local = local.map_or("", |id| g.locals().resolve(id));
-        self.partition_of(uri, local)
+        let (Some(uri), _, Some(local), _) = self.resolve_name_at(false, name)
+        else {
+            return Err(Error::new(ErrorKind::Internal, "a name without ids"));
+        };
+        Ok(self.partition_of(uri, local))
     }
 
     /// The same for a name that may be missing in the name tables.
-    fn partition_of(&mut self, uri: &str, local: &str) -> Result<NameId> {
-        let g = self.initial.global;
-        // References of its own: the name tables may go before the
-        // values do.
-        let uri = g.uris().intern_id(uri)?;
-        let local = match g.locals().intern_id(local) {
-            Ok(local) => local,
-            Err(e) => {
-                g.uris().release(uri);
-                return Err(e);
-            }
-        };
+    fn partition_of(&mut self, uri: UriId, local: LocalId) -> NameId {
         let names = self.embedding.names.get_or_insert_with(Map::default);
-        if let Some(&n) = names.get(&(uri, local)) {
-            g.uris().release(uri);
-            g.locals().release(local);
-            return Ok(NameId { uri: 0, local: n });
-        }
-        let n = names.len() as u32;
-        names.insert((uri, local), n);
-        Ok(NameId { uri: 0, local: n })
+        let next = names.len() as u32;
+        let g = self.initial.global;
+        let n = *names.entry((uri, local)).or_insert_with(|| {
+            // References of its own: the name tables may go before the
+            // values do.
+            g.uris().retain(uri);
+            g.locals().retain(local);
+            next
+        });
+        NameId { uri: 0, local: n }
     }
 
     /// Adds what a document starts with. Call it on new tables, after
@@ -165,22 +156,125 @@ impl<'a> SessionTables<'a> {
     /// Values are then found by full name, as with embedded fragments:
     /// the seed can hold a value without its name.
     pub(crate) fn seed(&mut self, seed: &Seed) -> Result<()> {
-        for n in &seed.names {
-            let uri = match self.find_uri_str(&n.uri) {
-                Some(uri) => uri,
-                None => self.add_uri(&n.uri)?,
+        let mut held = core::mem::take(&mut self.cur.seeded);
+        let r = held
+            .follow(seed, self.initial.global)
+            .and_then(|()| self.add_seeded(&held));
+        self.cur.seeded = held;
+        r
+    }
+
+    fn add_seeded(&mut self, held: &Seeded) -> Result<()> {
+        let g = self.initial.global;
+        for &(uri, local) in &held.names {
+            let uri = match self.uris(false).find(uri) {
+                Some(n) => n,
+                None => self.add_uri(g.uris().resolve(uri))?,
             };
-            self.find_or_add_local(uri, &n.local)?;
+            if self.find_local(uri, local).is_none() {
+                let s = g.locals().resolve(local);
+                self.add_local_found(uri, s, Some(Ok(local)))?;
+            }
         }
-        if !seed.values.is_empty() && !self.embeds() {
+        if !held.values.is_empty() && !self.embeds() {
             self.allow_embedded();
         }
-        for (n, text) in &seed.values {
+        for &((uri, local), value) in &held.values {
+            let text = g.values().resolve(value);
             if self.rules.keeps(text) {
-                let name = self.partition_of(&n.uri, &n.local)?;
-                self.add_to(name, text)?;
+                let name = self.partition_of(uri, local);
+                self.add_to(name, text, Ok(value))?;
             }
         }
         Ok(())
     }
+}
+
+/// The strings of a [`Seed`], by their global ids, which this holds
+/// references to. It lasts from one document to the next: little
+/// changes between them.
+#[derive(Default)]
+pub(super) struct Seeded {
+    names: Vec<(UriId, LocalId)>,
+    values: Vec<((UriId, LocalId), ValueId)>,
+}
+
+impl Seeded {
+    pub(super) fn len(&self) -> usize {
+        self.names.len().max(self.values.len())
+    }
+
+    /// Makes this the same as `seed`.
+    fn follow(&mut self, seed: &Seed, g: &GlobalStrings) -> Result<()> {
+        let same = |&(uri, local): &(UriId, LocalId), n: &OwnedName| {
+            g.locals().resolve(local) == &*n.local
+                && g.uris().resolve(uri) == &*n.uri
+        };
+        let add = |n: &OwnedName| {
+            let uri = g.uris().intern(&n.uri)?;
+            let local = g.locals().intern(&n.local)?;
+            Ok((uri.into_id(), local.into_id()))
+        };
+        follow(
+            &mut self.names,
+            &seed.names,
+            same,
+            |n| release_name(g, n),
+            add,
+        )?;
+        follow(
+            &mut self.values,
+            &seed.values,
+            |(name, value), (n, text)| {
+                g.values().resolve(*value) == text && same(name, n)
+            },
+            |value| release_value(g, value),
+            |(n, text)| {
+                let value = g.values().intern(text)?;
+                Ok((add(n)?, value.into_id()))
+            },
+        )
+    }
+
+    pub(super) fn release(&mut self, g: &GlobalStrings) {
+        self.names.drain(..).for_each(|n| release_name(g, &n));
+        self.values.drain(..).for_each(|v| release_value(g, &v));
+    }
+}
+
+fn release_name(g: &GlobalStrings, &(uri, local): &(UriId, LocalId)) {
+    g.uris().release(uri);
+    g.locals().release(local);
+}
+
+fn release_value(
+    g: &GlobalStrings,
+    (name, value): &((UriId, LocalId), ValueId),
+) {
+    release_name(g, name);
+    g.values().release(*value);
+}
+
+/// Makes `held` the same list as `seed`. What was used again or is new
+/// is last there, so the rest of `held` stays in place.
+fn follow<T, E>(
+    held: &mut Vec<T>,
+    seed: &[E],
+    same: impl Fn(&T, &E) -> bool,
+    release: impl Fn(&T),
+    add: impl Fn(&E) -> Result<T>,
+) -> Result<()> {
+    let mut kept = 0;
+    held.retain(|h| {
+        let stays = seed.get(kept).is_some_and(|e| same(h, e));
+        match stays {
+            true => kept += 1,
+            false => release(h),
+        }
+        stays
+    });
+    for e in &seed[kept..] {
+        held.push(add(e)?);
+    }
+    Ok(())
 }

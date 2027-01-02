@@ -144,6 +144,9 @@ pub(crate) struct Partitions {
     pub(super) local: Map<NameId, LocalPart>,
     pub(super) names: u32,
     pub(super) bytes: u64,
+    /// What the next document starts with, kept between streams.
+    #[cfg(feature = "exi2")]
+    pub(super) seeded: super::embed::Seeded,
 }
 
 impl Partitions {
@@ -170,22 +173,42 @@ impl Partitions {
         }
         self.global_rev.clear();
         self.local.clear();
+        #[cfg(feature = "exi2")]
+        self.seeded.release(g);
     }
 
     /// Releases every entry and returns the empty partitions, which
     /// keep their memory for the next stream. Partitions that grew
     /// large give it back.
     pub(super) fn recycle(mut self, g: &GlobalStrings) -> Self {
-        let small = self.slots.capacity() <= SPARE_VALUES
+        #[cfg(feature = "exi2")]
+        let seeded = core::mem::take(&mut self.seeded);
+        #[cfg(feature = "exi2")]
+        let more = seeded.len();
+        #[cfg(not(feature = "exi2"))]
+        let more = 0;
+        let small = self.slots.len() <= SPARE_VALUES + more
             && self.local.len() <= SPARE_NAMES
-            && self.names as usize <= SPARE_NAMES;
+            && self.names as usize <= SPARE_NAMES + more;
         let mut local = core::mem::take(&mut self.local);
         self.release(g);
         if !small {
-            return Partitions::default();
+            return Partitions {
+                #[cfg(feature = "exi2")]
+                seeded,
+                ..Partitions::default()
+            };
         }
         // An empty local partition is the same as none.
         local.values_mut().for_each(LocalPart::clear);
-        Partitions { local, next_slot: 0, names: 0, bytes: 0, ..self }
+        Partitions {
+            local,
+            next_slot: 0,
+            names: 0,
+            bytes: 0,
+            #[cfg(feature = "exi2")]
+            seeded,
+            ..self
+        }
     }
 }
