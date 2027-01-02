@@ -9,10 +9,10 @@
 // communicating that changes are made under these same conditions.
 //
 
-use alloc::vec::Vec;
 
+use super::attributes::attr_rank;
 use super::tag::is_xmlns;
-use super::{DeviationKind, Held, Pending, Writer, state, unencodable};
+use super::{DeviationKind, Writer, state, unencodable};
 #[cfg(feature = "compression")]
 use crate::coding::body::BodyEncoder;
 use crate::coding::datatypes::write_string;
@@ -80,25 +80,16 @@ impl<'g, S: Sink> Writer<'g, S> {
         match *ev {
             Event::StartElement(n) => {
                 let (term, code) = self.start_production(n)?;
-                let decl = if self.cfg.options.strict() {
-                    let id = match term {
-                        Terminal::SE(id) => id,
-                        _ => self.tables.find_name(n.uri(), n.local_name())
-                            .unwrap_or(NameId { uri: u32::MAX, local: u32::MAX }),
-                    };
-                    self.st.child_for(term, code.code, id)
-                } else {
-                    None
-                };
-                self.pending = Some(Pending {
-                    name: (!matches!(term, Terminal::SE(_)) || self.st.prefixes()
-                        || self.cfg.options.self_contained()).then(|| n.to_owned()),
-                    term,
-                    code,
-                    decl,
-                    ns: Vec::new(),
-                    attrs: core::mem::take(&mut self.spare_attrs),
-                });
+                // SE goes out now. A failure may come after part of it.
+                if let Err(e) = self.open_element(term, code, n) {
+                    self.poisoned = true;
+                    return Err(e);
+                }
+                self.tag.waiting = true;
+                self.tag.ns = self.bindings.len();
+                self.tag.name = (self.st.prefixes()
+                    || self.cfg.options.self_contained())
+                .then(|| n.to_owned());
                 Ok(())
             }
             Event::Attribute(n, v) => {
@@ -110,16 +101,13 @@ impl<'g, S: Sink> Writer<'g, S> {
                         local_element_ns: false,
                     }));
                 }
-                if let Some(p) = &self.pending {
-                    let held = self.check_pending_attr(p, n, &v)?;
-                    let held =
-                        held.unwrap_or_else(|| Held::Value(v.to_owned()));
-                    let owned = (n.to_owned(), held);
-                    self.pending
-                        .as_mut()
-                        .expect("checked above")
-                        .attrs
-                        .push(owned);
+                if self.tag.waiting {
+                    let ready = self.check_attr(n, &v)?;
+                    let rank = attr_rank(n, self.sort_names());
+                    match ready {
+                        Some(ready) => self.tag.hold_checked(rank, ready),
+                        None => self.tag.hold(rank, n, &v),
+                    }
                     return Ok(());
                 }
                 if self.in_start && !self.st.stack.is_empty() {
@@ -128,17 +116,13 @@ impl<'g, S: Sink> Writer<'g, S> {
                 Err(state("attribute after content, or outside an element"))
             }
             Event::Namespace(ns) => {
-                if let Some(p) = &mut self.pending {
-                    p.ns.push((ns.prefix.into(), ns.uri.into()));
-                    return Ok(());
-                }
                 if self.in_start && !self.st.stack.is_empty() {
                     self.bindings.push((
                         ns.prefix.into(),
                         ns.uri.into(),
                         self.st.depth(),
                     ));
-                    if self.st.prefixes() {
+                    if self.st.prefixes() && !self.tag.waiting {
                         // As in a buffered start tag: the first NS
                         // event for the element's own prefix and URI.
                         let local =
@@ -295,15 +279,20 @@ impl<'g, S: Sink> Writer<'g, S> {
                 if !self.cfg.options.self_contained() {
                     return Ok(());
                 }
-                let p = self.pending.as_ref().ok_or_else(|| {
-                    state("SelfContained must follow StartElement")
-                })?;
-                if !p.ns.is_empty() || !p.attrs.is_empty() {
+                if !self.tag.waiting {
+                    return Err(state(
+                        "SelfContained must follow StartElement",
+                    ));
+                }
+                if self.bindings.len() > self.tag.ns
+                    || !self.tag.attrs.is_empty()
+                {
                     return Err(state(
                         "SelfContained must come before namespaces and attributes",
                     ));
                 }
-                let name = p.name.clone().expect("SC keeps the element name");
+                let name =
+                    self.tag.name.clone().expect("SC keeps the element name");
                 self.commit()?;
                 let code = self.find(Terminal::SC)?.ok_or_else(|| {
                     err(ErrorKind::Internal, "no SC production")

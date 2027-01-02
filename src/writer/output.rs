@@ -237,26 +237,30 @@ impl<'g, S: Sink> Writer<'g, S> {
         )
     }
 
+    #[inline(always)]
     pub(super) fn start(&mut self) -> Result<()> {
-        if !self.started {
-            if cfg!(feature = "bit-packed")
-                && self.cfg.options.coding() == Coding::BitPacked
-            {
-                // The body continues in the header's last octet.
-                crate::header::write_header_bits(
-                    &mut self.enc,
-                    self.cfg.header,
-                    &self.cfg.options,
-                )?;
-            } else {
-                write_header(
-                    self.enc.sink_mut(),
-                    self.cfg.header,
-                    &self.cfg.options,
-                )?;
-            }
-            self.started = true;
+        if self.started { Ok(()) } else { self.start_body() }
+    }
+
+    #[cold]
+    fn start_body(&mut self) -> Result<()> {
+        if cfg!(feature = "bit-packed")
+            && self.cfg.options.coding() == Coding::BitPacked
+        {
+            // The body continues in the header's last octet.
+            crate::header::write_header_bits(
+                &mut self.enc,
+                self.cfg.header,
+                &self.cfg.options,
+            )?;
+        } else {
+            write_header(
+                self.enc.sink_mut(),
+                self.cfg.header,
+                &self.cfg.options,
+            )?;
         }
+        self.started = true;
         Ok(())
     }
 }

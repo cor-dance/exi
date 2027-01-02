@@ -88,25 +88,25 @@ impl<'g, S: Sink> Writer<'g, S> {
         }
 
         self.commit()?;
-        let sort_names = self.st.schema.is_some();
-        let sort = !attrs.is_sorted_by_key(|(n, _)| {
-            attributes::attr_order(*n, sort_names)
+        let sort_names = self.sort_names();
+        let mut order = core::mem::take(&mut self.tag.order);
+        attributes::sort_attrs(&mut order, attrs.len(), |a, b| {
+            let (a, b) = (attrs[a].0, attrs[b].0);
+            let rank = |n| attributes::attr_rank(n, sort_names);
+            rank(a).cmp(&rank(b)).then_with(|| match sort_names {
+                true => attributes::by_name(a, b),
+                false => core::cmp::Ordering::Equal,
+            })
         });
-        if sort {
-            self.tag_order.clear();
-            self.tag_order.extend(0..attrs.len());
-            self.tag_order.sort_unstable_by_key(|&i| {
-                (attributes::attr_order(attrs[i].0, sort_names), i)
-            });
-        }
-        for i in 0..attrs.len() {
-            let (n, v) = &attrs[if sort { self.tag_order[i] } else { i }];
+        for &i in &order {
+            let (n, v) = &attrs[i];
             self.events += 1;
             if let Err(e) = self.write_attr(*n, v) {
                 self.poisoned = true;
                 return Err(e);
             }
         }
+        self.tag.order = order;
         Ok(())
     }
 
@@ -119,7 +119,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         attrs: impl Iterator<Item = (&'a str, alloc::borrow::Cow<'a, str>)>,
     ) -> Result<()> {
         let (term, code) = self.start_production(name)?;
-        self.open_element(term, code, Some(name))?;
+        self.open_element(term, code, name)?;
         self.unmarked = None; // the last commit's element is not this one
         self.events += 1;
         for (local, value) in attrs {

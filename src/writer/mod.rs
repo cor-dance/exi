@@ -20,12 +20,12 @@
 //! 1. **Header.** Written before the first event:
 //!    [`WriterConfig::header`], default `Header::WithOptions { cookie:
 //!    false }`.
-//! 2. **Start tags are buffered** until the first content event,
-//!    `end_element` or `flush`, then written in EXI's order: SE, NS
-//!    events, `xsi:type`, `xsi:nil`, then the other attributes. Under
-//!    schema-informed grammars the declared attributes are sorted by
-//!    local name, then URI; callers need not sort. Schema-less streams
-//!    keep the order of the remaining attributes.
+//! 2. **Attributes wait** until the first content event, `end_element`
+//!    or `flush`. SE is written with its own event; then come, in EXI's
+//!    order, NS events, `xsi:type`, `xsi:nil` and the other attributes.
+//!    Under schema-informed grammars the declared attributes are sorted
+//!    by local name, then URI; callers need not sort. Schema-less
+//!    streams keep the order of the remaining attributes.
 //! 3. **Events the options do not keep are dropped** without error:
 //!    comments without `Preserve.comments`, and so on (see
 //!    [`crate::event`]).
@@ -45,8 +45,8 @@
 //!    cannot hold, a missing required attribute before content —
 //!    returns `ErrorKind::Unencodable`. Nothing is written and nothing
 //!    changes; the writer stays usable. The caller skips the event (for
-//!    a start element, the whole element) and carries on. A buffered
-//!    start tag (rule 2) is written before the next event is matched,
+//!    a start element, the whole element) and carries on. What waits in
+//!    a start tag (rule 2) is written before the next event is matched,
 //!    because what may follow depends on the whole tag. When the
 //!    element's type has sub-types, its attributes are checked only
 //!    then (an `xsi:type` could still come), and a refusal there
@@ -74,7 +74,7 @@
 //!
 //! # Flushing
 //!
-//! [`Writer::flush`] commits a buffered start tag and pushes every
+//! [`Writer::flush`] writes what waits in a start tag and pushes every
 //! complete octet to the sink. What stays behind depends on the coding:
 //!
 //! | Coding | Held after `flush` |
@@ -119,4 +119,4 @@ pub use config::WriterConfig;
 pub use deviations::{DeviationKind, Deviations};
 pub use dynamic::DynWriter;
 pub use setup::Writer;
-use setup::{Held, Pending, state, unencodable};
+use setup::{Held, HeldName, HeldValue, Tag, state, unencodable};

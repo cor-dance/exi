@@ -10,39 +10,79 @@
 //
 //! Pending start tags, namespace bindings, and attribute value coding.
 
+use alloc::vec::Vec;
+use core::cmp::Ordering;
+
 use super::{
-    DeviationKind, Held, Pending, WriteCode, Writer, state, unencodable,
+    DeviationKind, Held, HeldName, HeldValue, Tag, WriteCode, Writer, state,
+    unencodable,
 };
 use crate::coding::{Sink, names};
-use crate::engine::{self, Code, Prepared, Slot, err};
+use crate::engine::{self, Code, FrameKind, Prepared, Slot, err};
 use crate::event::NsDecl;
 use crate::grammar::Terminal;
-use crate::grammar::informed::TypeId;
+use crate::grammar::informed::{SimpleTypeId, TypeId};
 use crate::name::{Name, XSI_NS};
 use crate::value::{OwnedValue, Value};
 use crate::{ErrorKind, NameId, OwnedName, Result};
 
-pub(super) fn attr_order(name: Name<'_>, sort_names: bool) -> (u8, &str, &str) {
-    let priority = match (name.uri(), name.local_name()) {
-        (XSI_NS, "type") => 0,
-        (XSI_NS, "nil") => 1,
-        _ if !sort_names => return (2, "", ""),
-        _ => 2,
-    };
-    (priority, name.local_name(), name.uri())
+/// Where an attribute goes in a start tag: `xsi:type`, `xsi:nil`, then
+/// the others, with `sort_names` by the first octets of their names.
+/// Equal ranks need [`by_name`].
+pub(super) fn attr_rank(name: Name<'_>, sort_names: bool) -> (u8, u64) {
+    match (name.uri(), name.local_name()) {
+        (XSI_NS, "type") => (0, 0),
+        (XSI_NS, "nil") => (1, 0),
+        (_, local) if sort_names => {
+            let mut head = [0; 8];
+            for (to, from) in head.iter_mut().zip(local.bytes()) {
+                *to = from;
+            }
+            (2, u64::from_be_bytes(head))
+        }
+        _ => (2, 0),
+    }
+}
+
+pub(super) fn by_name(a: Name<'_>, b: Name<'_>) -> Ordering {
+    (a.local_name(), a.uri()).cmp(&(b.local_name(), b.uri()))
+}
+
+/// Sets `order` to the places of `n` attributes in the order `cmp`
+/// gives.
+pub(super) fn sort_attrs(
+    order: &mut Vec<usize>,
+    n: usize,
+    cmp: impl Fn(usize, usize) -> Ordering,
+) {
+    order.clear();
+    order.extend(0..n);
+    order.sort_by(|&a, &b| cmp(a, b));
+}
+
+impl HeldName {
+    /// The name of an attribute kept as it was given; no name for a
+    /// declared one.
+    fn given<'a>(&self, text: &'a str) -> Name<'a> {
+        let HeldName::Given { uri, local, prefix } = self else {
+            return Name::local("");
+        };
+        let n = Name::new(&text[uri.clone()], &text[local.clone()]);
+        match prefix {
+            Some(p) => n.with_prefix(&text[p.clone()]),
+            None => n,
+        }
+    }
 }
 
 impl<'g, S: Sink> Writer<'g, S> {
     fn resolve_qname(&self, text: &str) -> Option<OwnedName> {
-        let pending = self.pending.iter().flat_map(|tag| {
-            tag.ns.iter().rev().map(|(p, u)| (p.as_str(), u.as_str()))
-        });
-        let outer = self
+        let bindings = self
             .bindings
             .iter()
             .rev()
             .map(|(p, u, _)| (p.as_str(), u.as_str()));
-        engine::parse_qname(text, pending.chain(outer)).map(|n| n.to_owned())
+        engine::parse_qname(text, bindings).map(|n| n.to_owned())
     }
 
     /// A value for a QName slot: a QName, or text resolved with the
@@ -194,23 +234,46 @@ impl<'g, S: Sink> Writer<'g, S> {
         self.write_attr_as(t, code, slot, prepared, ty, n)
     }
 
-    /// Writes an attribute of a buffered start tag.
-    fn write_held(&mut self, n: Name<'_>, v: Held) -> Result<()> {
-        let v = match v {
-            Held::Value(v) => v,
-            Held::Checked(id, ty, v) => {
-                let t = Terminal::AT(id);
-                let slot = Slot::Typed(ty);
-                if let Some(code) = self.find(t)? {
-                    if self.st.at_slot(t, code.code, id) == slot {
-                        return self.write_attr_as(t, code, slot, v, None, n);
+    /// Whether the grammars want attributes in the order of their
+    /// names.
+    pub(super) fn sort_names(&self) -> bool {
+        self.st.schema.is_some() || self.cfg.canonical
+    }
+
+    /// Writes an attribute that waited, with its text in `text`.
+    fn write_held(&mut self, text: &str, a: &mut Held) -> Result<()> {
+        let (id, ty) = match a.name {
+            HeldName::Declared(id, ty) => (id, ty),
+            HeldName::Given { .. } => {
+                let n = a.name.given(text);
+                return match &a.value {
+                    HeldValue::Given(v) => self.write_attr(n, &v.as_value()),
+                    HeldValue::Text(s) => {
+                        self.write_attr(n, &Value::Str(&text[s.clone()]))
                     }
-                }
-                let schema = self.st.schema.expect("checked against it");
-                v.into_value(schema, ty)
+                    HeldValue::Ready(_) => {
+                        unreachable!("its name is declared")
+                    }
+                };
             }
         };
-        self.write_attr(n, &v.as_value())
+        let v = match core::mem::replace(&mut a.value, HeldValue::Text(0..0)) {
+            HeldValue::Ready(v) => v,
+            HeldValue::Text(s) => Prepared::Str(text[s].into(), None),
+            HeldValue::Given(_) => unreachable!("its value is checked"),
+        };
+        let t = Terminal::AT(id);
+        let slot = Slot::Typed(ty);
+        if let Some(code) = self.find(t)? {
+            if self.st.at_slot(t, code.code, id) == slot {
+                // The production has the name.
+                let n = Name::local("");
+                return self.write_attr_as(t, code, slot, v, None, n);
+            }
+        }
+        let schema = self.st.schema.expect("checked against it");
+        let n = self.name_of(id).to_owned();
+        self.write_attr(n.as_name(), &v.into_value(schema, ty).as_value())
     }
 
     fn write_attr_as(
@@ -302,36 +365,42 @@ impl<'g, S: Sink> Writer<'g, S> {
         self.st.on_misc(Terminal::NS, code.code)
     }
 
-    /// Checks an attribute of a pending start tag against the
-    /// declaration it enters. Returns the value when it is ready to
-    /// write.
-    pub(super) fn check_pending_attr(
+    /// Checks an attribute of the open start tag against the type of
+    /// its element. Returns the value when it is ready to write, with
+    /// the name and type it is declared with.
+    #[allow(clippy::type_complexity)]
+    pub(super) fn check_attr<'a>(
         &self,
-        p: &Pending<'g>,
         n: Name<'_>,
-        v: &Value<'_>,
-    ) -> Result<Option<Held>> {
-        let (Some(schema), Some(decl)) = (self.st.schema, p.decl) else {
-            return Ok(None);
-        };
+        v: &Value<'a>,
+    ) -> Result<Option<(NameId, SimpleTypeId, Prepared<'a>)>> {
         if !self.cfg.options.strict() {
             return Ok(None); // every attribute can be encoded
         }
-        let ed = schema.elem(decl);
-        let mut td = schema.ty(ed.ty);
+        let (Some(schema), Some(FrameKind::Informed { ty, nillable, .. })) =
+            (self.st.schema, self.st.stack.last().map(|f| f.kind))
+        else {
+            return Ok(None);
+        };
+        let mut td = schema.ty(ty);
         if n.uri() == XSI_NS && n.local_name() == "type" && td.castable {
             return self.qname_value(v).map(|_| None);
         }
         // An xsi:type already given changes the type the other
         // attributes belong to. When it may still come, the check waits
         // for the start tag to be written.
-        let cast =
-            p.attrs.iter().find(|(an, _)| an.as_name().is(XSI_NS, "type"));
+        let text = &self.tag.text;
+        let cast = self.tag.attrs.iter().find(|a| a.rank.0 == 0);
         match cast {
-            Some((_, Held::Value(tv))) => {
-                if let Ok(OwnedValue::QName(q)) =
-                    self.qname_value(&tv.as_value())
-                {
+            Some(a) => {
+                let name = match &a.value {
+                    HeldValue::Given(v) => self.qname_value(&v.as_value()),
+                    HeldValue::Text(s) => {
+                        self.qname_value(&Value::Str(&text[s.clone()]))
+                    }
+                    HeldValue::Ready(_) => unreachable!("only when declared"),
+                };
+                if let Ok(OwnedValue::QName(q)) = name {
                     if let Some(t) = schema.type_named(
                         q.as_name().uri(),
                         q.as_name().local_name(),
@@ -343,7 +412,7 @@ impl<'g, S: Sink> Writer<'g, S> {
             None if td.castable => return Ok(None),
             _ => {}
         }
-        if ed.nillable && n.uri() == XSI_NS && n.local_name() == "nil" {
+        if nillable && n.uri() == XSI_NS && n.local_name() == "nil" {
             return engine::prepare(None, Slot::Nil, v).map(|_| None);
         }
         let states = || td.states().take(td.content as usize);
@@ -384,96 +453,90 @@ impl<'g, S: Sink> Writer<'g, S> {
                     && !self.cfg.canonical
                     && !matches!(v, Prepared::QName(..)) =>
             {
-                Some(Held::Checked(id, ty, v.into_owned()))
+                Some((id, ty, v))
             }
             _ => None,
         })
     }
 
+    /// Writes SE and enters the element.
     pub(super) fn open_element(
         &mut self,
         term: Terminal,
         code: WriteCode<'g>,
-        name: Option<Name<'_>>,
+        name: Name<'_>,
     ) -> Result<()> {
         self.write_code(code)?;
-        let (id, prefix) = match (term, name) {
-            (Terminal::SE(id), None) => (id, None),
-            (_, Some(name)) => {
-                if matches!(term, Terminal::SeAny | Terminal::SeUri(_)) {
-                    self.deviated(
-                        DeviationKind::Element,
-                        code.code,
-                        Some(name),
-                    );
-                }
-                self.write_name(term, name)?
-            }
-            _ => unreachable!("a wildcard SE keeps its name"),
-        };
+        if matches!(term, Terminal::SeAny | Terminal::SeUri(_)) {
+            self.deviated(DeviationKind::Element, code.code, Some(name));
+        }
+        let (id, prefix) = self.write_name(term, name)?;
         self.st.on_se(term, code.code, id, prefix)?;
         self.in_start = true;
         Ok(())
     }
 
-    /// Writes a buffered start tag: SE, NS events, then attributes in
-    /// EXI's order.
+    /// Ends a start tag: writes what waited, NS events and then
+    /// attributes in EXI's order.
     ///
     /// An attribute of an element whose type has sub-types is checked
     /// here, once no `xsi:type` can follow. A failure comes after SE is
     /// written and cannot be undone, so it poisons the writer even when
     /// it is `Unencodable`.
+    #[inline]
     pub(super) fn commit(&mut self) -> Result<()> {
-        let Some(p) = self.pending.take() else { return Ok(()) };
-        let r = self.write_start_tag(p);
-        if r.is_err() {
-            self.poisoned = true;
+        if !self.tag.waiting {
+            return Ok(());
         }
+        let mut tag = core::mem::take(&mut self.tag);
+        let r = self.write_waiting(&mut tag);
+        tag.clear();
+        self.tag = tag;
+        self.poisoned |= r.is_err();
         r
     }
 
-    fn write_start_tag(&mut self, mut p: Pending<'g>) -> Result<()> {
-        self.open_element(
-            p.term,
-            p.code,
-            p.name.as_ref().map(OwnedName::as_name),
-        )?;
-        let depth = self.st.depth();
-        for (pre, uri) in &p.ns {
-            self.bindings.push((pre.clone(), uri.clone(), depth));
-        }
-        if self.cfg.canonical {
-            p.ns.sort_by(|a, b| a.0.cmp(&b.0));
-        }
+    fn write_waiting(&mut self, tag: &mut Tag) -> Result<()> {
         if self.st.prefixes() {
-            let name = p.name.as_ref().expect("prefixes keep the element name");
+            if self.cfg.canonical {
+                self.bindings[tag.ns..].sort_by(|a, b| a.0.cmp(&b.0));
+            }
+            let name = tag.name.as_ref().expect("prefixes keep the name");
             let el_prefix = name.prefix.as_deref().unwrap_or("");
             let mut marked = false;
-            for (pre, uri) in core::mem::take(&mut p.ns) {
+            let bindings = core::mem::take(&mut self.bindings);
+            for (pre, uri, _) in &bindings[tag.ns..] {
                 let local = !marked && pre == el_prefix && *uri == *name.uri;
                 marked |= local;
-                self.write_ns(&pre, &uri, local)?;
+                self.write_ns(pre, uri, local)?;
             }
+            self.bindings = bindings;
             self.unmarked =
                 (!marked).then(|| (el_prefix.into(), (*name.uri).into()));
         }
-        let sort_names = self.st.schema.is_some() || self.cfg.canonical;
-        p.attrs.sort_by(|(a, _), (b, _)| {
-            attr_order(a.as_name(), sort_names).cmp(&attr_order(b.as_name(), sort_names))
-        });
         #[cfg(feature = "profile")]
-        if self.st.needs_any_type()
-            && !p.attrs.iter().any(|(an, _)| an.as_name().is(XSI_NS, "type"))
+        if self.st.needs_any_type() && !tag.attrs.iter().any(|a| a.rank.0 == 0)
         {
             self.write_attr(
                 Name::new(XSI_NS, "type"),
                 &Value::QName(Name::new(crate::name::XSD_NS, "anyType")),
             )?;
         }
-        for (n, v) in p.attrs.drain(..) {
-            self.write_held(n.as_name(), v)?;
+        let sort_names = self.sort_names();
+        let name = |a: &'_ Held| match &a.name {
+            HeldName::Declared(id, _) => self.name_of(*id),
+            name => name.given(&tag.text),
+        };
+        sort_attrs(&mut tag.order, tag.attrs.len(), |a, b| {
+            let (a, b) = (&tag.attrs[a], &tag.attrs[b]);
+            a.rank.cmp(&b.rank).then_with(|| match sort_names {
+                true => by_name(name(a), name(b)),
+                false => Ordering::Equal,
+            })
+        });
+        for &i in &tag.order {
+            self.write_held(&tag.text, &mut tag.attrs[i])?;
         }
-        self.spare_attrs = p.attrs;
         Ok(())
     }
 }

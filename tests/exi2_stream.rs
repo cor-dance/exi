@@ -623,7 +623,6 @@ fn values_without_bits_meet_a_limit() {
     let n = w.grammar_by_digest(&file).unwrap();
     w.start_document(DocumentConfig::new(strict()).grammar(n).streamed())
         .unwrap();
-    w.start_element(Name::local("v")).unwrap();
     let mut stream = w.sink().clone();
     stream.extend([0, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]);
     let config = StreamConfig::new().known(file);

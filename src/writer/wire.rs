@@ -88,6 +88,19 @@ impl<'g, S: Sink> Writer<'g, S> {
         }
     }
 
+    /// The text of a name of the schema.
+    #[inline]
+    pub(super) fn name_of(&self, id: NameId) -> Name<'_> {
+        #[cfg(feature = "std")]
+        let (uri, local) = self.st.grammars.set().name_strings(id);
+        #[cfg(not(feature = "std"))]
+        let (uri, local) = (
+            self.tables.uri_str(id.uri).unwrap_or(""),
+            self.tables.local_str(id.uri, id.local).unwrap_or(""),
+        );
+        Name::new(uri, local)
+    }
+
     /// The place among `prods` of the one that declares an element with
     /// `se`, else an attribute. Comparing a few names is faster than
     /// hashing one.
@@ -104,12 +117,8 @@ impl<'g, S: Sink> Writer<'g, S> {
             Terminal::AT(id) if !se => Some(id),
             _ => None,
         };
-        if prods.len() <= 8 {
-            let t = &self.tables;
-            let is_name = |id: NameId| {
-                t.local_str(id.uri, id.local) == Some(local)
-                    && t.uri_str(id.uri) == Some(uri)
-            };
+        if prods.len() <= 16 {
+            let is_name = |id| self.name_of(id).is(uri, local);
             return prods.iter().position(|p| id(p).is_some_and(is_name));
         }
         let name = self.schema_name(uri, local)?;

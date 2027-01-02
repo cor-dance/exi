@@ -17,16 +17,16 @@ use super::output::FrameSink;
 use super::{Deviations, WriterConfig};
 use crate::coding::Sink;
 use crate::coding::body::BodyEncoder;
-use crate::engine::{self, Prepared, State, WriteCode, check_options, err};
+use crate::engine::{self, Prepared, State, check_options, err};
 use crate::event::Event;
-use crate::grammar::informed::{ElementId, SimpleTypeId};
-use crate::grammar::{Grammars, Terminal};
+use crate::grammar::Grammars;
+use crate::grammar::informed::SimpleTypeId;
 use crate::header::Header;
 use crate::name::OwnedName;
 use crate::stream::EventSink;
 use crate::tables::{NameCache, SessionTables};
 use crate::value::OwnedValue;
-use crate::{Coding, ErrorKind, NameId, Result};
+use crate::{Coding, ErrorKind, Name, NameId, Result, Value};
 
 /// Writes one EXI stream (or a sequence of frames) to a sink.
 ///
@@ -105,8 +105,7 @@ use crate::{Coding, ErrorKind, NameId, Result};
 ///
 /// let mut buf = [0u8; 2];
 /// let mut w = Writer::new(exi::coding::SliceSink::new(&mut buf), cfg())?;
-/// w.start_element("long-name")?;
-/// assert_eq!(w.flush().unwrap_err().kind(), ErrorKind::BufferFull);
+/// assert_eq!(w.start_element("long-name").unwrap_err().kind(), ErrorKind::BufferFull);
 /// # Ok::<(), exi::Error>(())
 /// ```
 ///
@@ -245,11 +244,7 @@ pub struct Writer<'g, S: Sink> {
     /// The header has been written.
     pub(super) started: bool,
     pub(super) poisoned: bool,
-    /// A start tag not yet written: its SE was checked, its NS and AT
-    /// events wait.
-    pub(super) pending: Option<Pending<'g>>,
-    pub(super) spare_attrs: Vec<(OwnedName, Held)>,
-    pub(super) tag_order: Vec<usize>,
+    pub(super) tag: Tag,
     /// The innermost open element has had no content yet: attributes
     /// may still come.
     pub(super) in_start: bool,
@@ -273,24 +268,95 @@ pub struct Writer<'g, S: Sink> {
     pub(super) embeds: super::exi2::Embeds<'g>,
 }
 
-pub(super) struct Pending<'g> {
-    // A declared SE already carries its name when prefixes and SC are
-    // off.
+/// What waits for the end of a start tag whose SE is written: its
+/// attributes, which EXI orders, and with `Preserve.prefixes` its NS
+/// events. The next tag uses the same memory.
+#[derive(Default)]
+pub(super) struct Tag {
+    pub(super) waiting: bool,
+    /// The element's name, kept for prefixes and SC.
     pub(super) name: Option<OwnedName>,
-    pub(super) term: Terminal,
-    pub(super) code: WriteCode<'g>,
-    /// The declaration the element enters, when schema-informed.
-    pub(super) decl: Option<ElementId>,
-    pub(super) ns: Vec<(String, String)>,
-    pub(super) attrs: Vec<(OwnedName, Held)>,
+    /// Where its declarations start in `Writer::bindings`.
+    pub(super) ns: usize,
+    pub(super) attrs: Vec<Held>,
+    /// The text of `attrs`.
+    pub(super) text: String,
+    /// The places of attributes in EXI's order.
+    pub(super) order: Vec<usize>,
 }
 
-/// The value of a pending attribute.
-pub(super) enum Held {
-    Value(OwnedValue),
-    /// Checked against the declaration with this name and type, and
-    /// ready to write.
-    Checked(NameId, SimpleTypeId, Prepared<'static>),
+/// An attribute that waits.
+pub(super) struct Held {
+    /// Settles most of the order without the name's text.
+    pub(super) rank: (u8, u64),
+    pub(super) name: HeldName,
+    pub(super) value: HeldValue,
+}
+
+pub(super) enum HeldName {
+    /// Declared in the schema, with this type: the value is checked.
+    Declared(NameId, SimpleTypeId),
+    Given {
+        uri: Span,
+        local: Span,
+        prefix: Option<Span>,
+    },
+}
+
+pub(super) enum HeldValue {
+    Text(Span),
+    Given(OwnedValue),
+    Ready(Prepared<'static>),
+}
+
+/// A place in `Tag::text`.
+pub(super) type Span = core::ops::Range<usize>;
+
+impl Tag {
+    pub(super) fn clear(&mut self) {
+        self.waiting = false;
+        self.attrs.clear();
+        self.text.clear();
+    }
+
+    fn keep(&mut self, s: &str) -> Span {
+        let start = self.text.len();
+        self.text.push_str(s);
+        start..self.text.len()
+    }
+
+    /// Keeps an attribute as it was given.
+    pub(super) fn hold(
+        &mut self,
+        rank: (u8, u64),
+        n: Name<'_>,
+        v: &Value<'_>,
+    ) {
+        let name = HeldName::Given {
+            uri: self.keep(n.uri()),
+            local: self.keep(n.local_name()),
+            prefix: n.prefix().map(|p| self.keep(p)),
+        };
+        let value = match v {
+            Value::Str(s) => HeldValue::Text(self.keep(s)),
+            v => HeldValue::Given(v.to_owned()),
+        };
+        self.attrs.push(Held { rank, name, value });
+    }
+
+    /// Keeps an attribute ready to write.
+    pub(super) fn hold_checked(
+        &mut self,
+        rank: (u8, u64),
+        (id, ty, v): (NameId, SimpleTypeId, Prepared<'_>),
+    ) {
+        let value = match v {
+            Prepared::Str(s, None) => HeldValue::Text(self.keep(&s)),
+            v => HeldValue::Ready(v.into_owned()),
+        };
+        let name = HeldName::Declared(id, ty);
+        self.attrs.push(Held { rank, name, value });
+    }
 }
 
 pub(super) fn state(detail: &'static str) -> crate::Error {
@@ -360,9 +426,7 @@ impl<'g, S: Sink> Writer<'g, S> {
             name_cache: NameCache::new(),
             started: false,
             poisoned: false,
-            pending: None,
-            spare_attrs: Vec::new(),
-            tag_order: Vec::new(),
+            tag: Tag::default(),
             in_start: false,
             unmarked: None,
             bindings: Vec::new(),
@@ -414,10 +478,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         self.name_cache = NameCache::new();
         self.started = false;
         self.poisoned = false;
-        if let Some(mut p) = self.pending.take() {
-            p.attrs.clear();
-            self.spare_attrs = p.attrs;
-        }
+        self.tag.clear();
         self.in_start = false;
         self.unmarked = None;
         self.bindings.clear();

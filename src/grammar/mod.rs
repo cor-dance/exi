@@ -349,6 +349,12 @@ impl GrammarSet {
         }
         self.entries.name_id(uri, local)
     }
+    /// The text of one of the initial entries.
+    #[cfg(feature = "std")]
+    #[inline]
+    pub(crate) fn name_strings(&self, id: NameId) -> (&str, &str) {
+        self.entries.name_strings(id)
+    }
     pub(crate) fn uri_matches(&self, uid: u32, uri: &str) -> bool {
         self.entries.uri(uid) == Some(uri)
     }
