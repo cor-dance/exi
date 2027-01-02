@@ -48,7 +48,7 @@ impl<'g, S: Sink> Writer<'g, S> {
     pub(super) fn start_production(
         &mut self,
         n: Name<'_>,
-    ) -> Result<(Terminal, WriteCode)> {
+    ) -> Result<(Terminal, WriteCode<'g>)> {
         self.commit()?;
         if self.st.stack.is_empty() && self.st.top == Top::End {
             return Err(state("a second document element"));
@@ -67,7 +67,7 @@ impl<'g, S: Sink> Writer<'g, S> {
 
     fn write_characters(
         &mut self,
-        code: WriteCode,
+        code: WriteCode<'g>,
         name: NameId,
         prepared: Prepared,
     ) -> Result<()> {

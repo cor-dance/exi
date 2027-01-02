@@ -54,7 +54,7 @@ mod wire;
 mod xsi;
 
 use codes::Table;
-pub(crate) use codes::{CachedTable, TopTables, WriteCode};
+pub(crate) use codes::{CachedTable, Code, TopTables, WriteCode};
 pub(crate) use probe::{Probe, TryTables};
 pub(crate) use setup::{
     check_options, new_session, parse_qname, resolve_qname,

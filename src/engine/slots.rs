@@ -12,7 +12,7 @@
 //! the Boolean of `xsi:nil`. Also the schema production of the current
 //! informed state, which slots and transitions both look up.
 
-use super::{Frame, FrameKind, State, XSI_NIL, XSI_TYPE};
+use super::{Code, Frame, FrameKind, State, XSI_NIL, XSI_TYPE};
 use crate::NameId;
 use crate::grammar::informed::{ElementId, IProd, SimpleTypeId};
 use crate::grammar::{EventCode, Terminal};
@@ -69,8 +69,11 @@ impl<'g> State<'g> {
     pub(super) fn iprod(
         &self,
         t: Terminal,
-        code: EventCode,
+        code: Code<'g>,
     ) -> Option<&'g IProd> {
+        if code.prod.is_some() {
+            return code.prod;
+        }
         let f = self.stack.last()?;
         let FrameKind::Informed { ty, state, .. } = f.kind else {
             return None;
@@ -90,7 +93,7 @@ impl<'g> State<'g> {
     /// How the value of an AT event with terminal `t`, code `code` and
     /// name `id` is coded.
     #[inline]
-    pub fn at_slot(&self, t: Terminal, code: EventCode, id: NameId) -> Slot {
+    pub fn at_slot(&self, t: Terminal, code: Code<'g>, id: NameId) -> Slot {
         let is_builtin = self.is_capped_builtin()
             || matches!(
                 self.stack.last().map(|f| f.kind),
@@ -107,7 +110,7 @@ impl<'g> State<'g> {
             if let Some(s) = self.xsi_slot(t) {
                 return s;
             }
-        } else if self.deviates(code) {
+        } else if self.deviates(*code) {
             // Added productions: xsi:type and xsi:nil typed as EXI
             // says; the rest untyped.
             return match (t, code.len()) {
@@ -138,8 +141,8 @@ impl<'g> State<'g> {
     }
 
     /// How the value of a CH event with code `code` is coded.
-    pub fn ch_slot(&self, code: EventCode) -> Slot {
-        if self.deviates(code) {
+    pub fn ch_slot(&self, code: Code<'g>) -> Slot {
+        if self.deviates(*code) {
             return Slot::Str;
         }
         self.iprod(Terminal::CH, code)
@@ -152,7 +155,7 @@ impl<'g> State<'g> {
     }
 
     /// Whether a declared CH leads to a state with an EE production.
-    pub fn can_end_after_characters(&self, code: EventCode) -> bool {
+    pub fn can_end_after_characters(&self, code: Code<'g>) -> bool {
         let (Some(schema), Some(prod), Some(FrameKind::Informed { ty, .. })) = (
             self.schema,
             self.iprod(Terminal::CH, code),
@@ -168,10 +171,10 @@ impl<'g> State<'g> {
     pub fn child_for(
         &self,
         t: Terminal,
-        code: EventCode,
+        code: Code<'g>,
         id: NameId,
     ) -> Option<ElementId> {
-        if self.deviates(code) {
+        if self.deviates(*code) {
             return self.schema?.global_named(id);
         }
         let schema = self.schema?;

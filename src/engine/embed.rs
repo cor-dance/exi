@@ -56,7 +56,7 @@ impl<'g> State<'g> {
         code: EventCode,
     ) -> Result<()> {
         let dev = self.deviates(code);
-        let next = self.iprod(t, code).map(|p| p.next);
+        let next = self.iprod(t, code.into()).map(|p| p.next);
         let start = match self.stack.last().map(|f| f.kind) {
             Some(FrameKind::Informed { ty, .. }) => self.content_of(ty)?,
             _ => 0,

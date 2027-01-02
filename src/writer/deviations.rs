@@ -16,8 +16,7 @@ use super::Writer;
 #[cfg(doc)]
 use super::WriterConfig;
 use crate::coding::Sink;
-use crate::engine;
-use crate::grammar::EventCode;
+use crate::engine::{self, Code};
 use crate::{Name, NameId};
 
 /// What a schema did not declare by name, by kind: names matched by a
@@ -195,7 +194,7 @@ impl<'g, S: Sink> Writer<'g, S> {
     pub(super) fn deviated(
         &mut self,
         kind: DeviationKind,
-        code: EventCode,
+        code: Code<'_>,
         name: Option<Name<'_>>,
     ) {
         if self.deviations.is_none() || self.st.schema.is_none() {
@@ -206,7 +205,7 @@ impl<'g, S: Sink> Writer<'g, S> {
             DeviationKind::Text
                 | DeviationKind::EarlyEnd
                 | DeviationKind::UntypedValue
-        ) && !self.st.deviates(code)
+        ) && !self.st.deviates(*code)
         {
             return;
         }

@@ -45,7 +45,7 @@ impl<'g, K: Sink> Writer<'g, K> {
     pub(super) fn embed(
         &mut self,
         n: Name<'_>,
-    ) -> Result<Option<(Terminal, WriteCode)>> {
+    ) -> Result<Option<(Terminal, WriteCode<'g>)>> {
         let found = self
             .embeds
             .iter()

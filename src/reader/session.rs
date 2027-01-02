@@ -71,7 +71,7 @@ impl<'g> Session<'g> {
         if let Some(next) = dec.value_next {
             return self.st.follow_value(next, term != Terminal::CH);
         }
-        let code = dec.code.expect("decoded event code");
+        let code = dec.code.expect("decoded event code").into();
         match term {
             Terminal::SE(_) | Terminal::SeUri(_) | Terminal::SeAny => {
                 let (id, p) = dec.name.unwrap();

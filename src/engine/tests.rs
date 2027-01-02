@@ -27,9 +27,9 @@ fn shared_fragment_tables_keep_learning_local() -> Result<()> {
 
     let name = NameId { uri: 0, local: 0 };
     let code = first.table()?.code(Terminal::SeAny).unwrap();
-    first.on_se(Terminal::SeAny, code, name, None)?;
+    first.on_se(Terminal::SeAny, code.into(), name, None)?;
     let ee = first.table()?.code(Terminal::EE).unwrap();
-    first.on_ee(ee)?;
+    first.on_ee(ee.into())?;
     assert_eq!(
         first.table()?.code(Terminal::SE(name)),
         Some(EventCode::new(&[0]))

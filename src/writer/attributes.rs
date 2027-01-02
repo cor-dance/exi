@@ -14,10 +14,10 @@ use super::{
     DeviationKind, Held, Pending, WriteCode, Writer, state, unencodable,
 };
 use crate::coding::{Sink, names};
-use crate::engine::{self, Prepared, Slot, err};
+use crate::engine::{self, Code, Prepared, Slot, err};
 use crate::event::NsDecl;
+use crate::grammar::Terminal;
 use crate::grammar::informed::TypeId;
-use crate::grammar::{EventCode, Terminal};
 use crate::name::{Name, XSI_NS};
 use crate::value::{OwnedValue, Value};
 use crate::{ErrorKind, NameId, OwnedName, Result};
@@ -32,7 +32,7 @@ pub(super) fn attr_order(name: Name<'_>, sort_names: bool) -> (u8, &str, &str) {
     (priority, name.local_name(), name.uri())
 }
 
-impl<S: Sink> Writer<'_, S> {
+impl<'g, S: Sink> Writer<'g, S> {
     fn resolve_qname(&self, text: &str) -> Option<OwnedName> {
         let pending = self.pending.iter().flat_map(|tag| {
             tag.ns.iter().rev().map(|(p, u)| (p.as_str(), u.as_str()))
@@ -64,7 +64,7 @@ impl<S: Sink> Writer<'_, S> {
     fn prepare_attr<'a>(
         &self,
         t: Terminal,
-        code: EventCode,
+        code: Code<'g>,
         n: Name<'_>,
         v: &Value<'a>,
     ) -> Result<(Slot, Prepared<'a>, Option<TypeId>)> {
@@ -216,7 +216,7 @@ impl<S: Sink> Writer<'_, S> {
     fn write_attr_as(
         &mut self,
         t: Terminal,
-        code: WriteCode,
+        code: WriteCode<'g>,
         slot: Slot,
         prepared: Prepared,
         ty: Option<TypeId>,
@@ -307,7 +307,7 @@ impl<S: Sink> Writer<'_, S> {
     /// write.
     pub(super) fn check_pending_attr(
         &self,
-        p: &Pending,
+        p: &Pending<'g>,
         n: Name<'_>,
         v: &Value<'_>,
     ) -> Result<Option<Held>> {
@@ -346,44 +346,54 @@ impl<S: Sink> Writer<'_, S> {
         if ed.nillable && n.uri() == XSI_NS && n.local_name() == "nil" {
             return engine::prepare(None, Slot::Nil, v).map(|_| None);
         }
-        let id = self
-            .schema_name(n.uri(), n.local_name())
-            .or_else(|| self.tables.find_name(n.uri(), n.local_name()));
-        let uri =
-            id.map(|id| id.uri).or_else(|| self.tables.find_uri_str(n.uri()));
-        for st in td.states().take(td.content as usize) {
-            for pr in st {
-                let hit = match pr.term {
-                    Terminal::AT(x) => Some(x) == id,
-                    Terminal::AtUri(u) => Some(u) == uri,
-                    Terminal::AtAny => true,
-                    _ => false,
-                };
-                if hit {
-                    let Some(ty) = pr.ty.filter(|_| !self.st.lexical()) else {
-                        return Ok(None);
-                    };
-                    let v = engine::prepare(Some(schema), Slot::Typed(ty), v)?;
-                    return Ok(match pr.term {
-                        Terminal::AT(id)
-                            if n.uri() != XSI_NS
-                                && !self.cfg.canonical
-                                && !matches!(v, Prepared::QName(..)) =>
-                        {
-                            Some(Held::Checked(id, ty, v.into_owned()))
-                        }
-                        _ => None,
-                    });
+        let states = || td.states().take(td.content as usize);
+        let first = states().next().unwrap_or(&[]);
+        let declared =
+            match self.declared_name(first, n.uri(), n.local_name(), false) {
+                Some(i) => &first[i],
+                None => {
+                    let id =
+                        self.schema_name(n.uri(), n.local_name()).or_else(
+                            || self.tables.find_name(n.uri(), n.local_name()),
+                        );
+                    let uri = id
+                        .map(|id| id.uri)
+                        .or_else(|| self.tables.find_uri_str(n.uri()));
+                    states()
+                        .flatten()
+                        .find(|p| match p.term {
+                            Terminal::AT(x) => Some(x) == id,
+                            Terminal::AtUri(u) => Some(u) == uri,
+                            Terminal::AtAny => true,
+                            _ => false,
+                        })
+                        .ok_or_else(|| {
+                            unencodable(
+                                "attribute not declared for this element",
+                            )
+                        })?
                 }
+            };
+        let Some(ty) = declared.ty.filter(|_| !self.st.lexical()) else {
+            return Ok(None);
+        };
+        let v = engine::prepare(Some(schema), Slot::Typed(ty), v)?;
+        Ok(match declared.term {
+            Terminal::AT(id)
+                if n.uri() != XSI_NS
+                    && !self.cfg.canonical
+                    && !matches!(v, Prepared::QName(..)) =>
+            {
+                Some(Held::Checked(id, ty, v.into_owned()))
             }
-        }
-        Err(unencodable("attribute not declared for this element"))
+            _ => None,
+        })
     }
 
     pub(super) fn open_element(
         &mut self,
         term: Terminal,
-        code: WriteCode,
+        code: WriteCode<'g>,
         name: Option<Name<'_>>,
     ) -> Result<()> {
         self.write_code(code)?;
@@ -422,7 +432,7 @@ impl<S: Sink> Writer<'_, S> {
         r
     }
 
-    fn write_start_tag(&mut self, mut p: Pending) -> Result<()> {
+    fn write_start_tag(&mut self, mut p: Pending<'g>) -> Result<()> {
         self.open_element(
             p.term,
             p.code,

@@ -12,9 +12,9 @@
 //! the next state, and pushing or popping an element. Each checks what
 //! can fail before it changes anything.
 
-use super::{Frame, FrameKind, State, Top, XSI_TYPE, err, internal};
+use super::{Code, Frame, FrameKind, State, Top, XSI_TYPE, err, internal};
+use crate::grammar::Terminal;
 use crate::grammar::builtin::{ElementGrammar, Learn};
-use crate::grammar::{EventCode, Terminal};
 use crate::{ErrorKind, NameId, Result};
 
 impl<'g> State<'g> {
@@ -64,12 +64,12 @@ impl<'g> State<'g> {
     pub fn on_se(
         &mut self,
         t: Terminal,
-        code: EventCode,
+        code: Code<'g>,
         id: NameId,
         prefix: Option<u32>,
     ) -> Result<()> {
         self.check_depth()?;
-        let dev = self.deviates(code);
+        let dev = self.deviates(*code);
         let child = self.child_for(t, code, id);
         // Everything that can fail is checked before anything changes:
         // a new element grammar and a learned production may each need
@@ -195,7 +195,7 @@ impl<'g> State<'g> {
     pub fn on_at(
         &mut self,
         t: Terminal,
-        code: EventCode,
+        code: Code<'g>,
         id: NameId,
     ) -> Result<()> {
         let f = self
@@ -230,8 +230,8 @@ impl<'g> State<'g> {
     }
 
     /// CH with code `code`.
-    pub fn on_ch(&mut self, code: EventCode) -> Result<()> {
-        let dev = self.deviates(code);
+    pub fn on_ch(&mut self, code: Code<'g>) -> Result<()> {
+        let dev = self.deviates(*code);
         let next = if dev {
             None
         } else {
@@ -286,7 +286,7 @@ impl<'g> State<'g> {
     }
 
     /// EE: learns, pops, and returns the element that ended.
-    pub fn on_ee(&mut self, code: EventCode) -> Result<Frame> {
+    pub fn on_ee(&mut self, code: Code<'g>) -> Result<Frame> {
         let f = *self
             .stack
             .last()
@@ -308,8 +308,8 @@ impl<'g> State<'g> {
     }
 
     /// NS, CM, PI, DT, ER, with code `code`.
-    pub fn on_misc(&mut self, t: Terminal, code: EventCode) -> Result<()> {
-        let dev = self.deviates(code);
+    pub fn on_misc(&mut self, t: Terminal, code: Code<'g>) -> Result<()> {
+        let dev = self.deviates(*code);
         let content = match self.stack.last().map(|f| f.kind) {
             Some(FrameKind::Informed { ty, .. }) => self.content_of(ty)?,
             _ => 0,

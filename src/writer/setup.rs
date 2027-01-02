@@ -247,7 +247,7 @@ pub struct Writer<'g, S: Sink> {
     pub(super) poisoned: bool,
     /// A start tag not yet written: its SE was checked, its NS and AT
     /// events wait.
-    pub(super) pending: Option<Pending>,
+    pub(super) pending: Option<Pending<'g>>,
     pub(super) spare_attrs: Vec<(OwnedName, Held)>,
     pub(super) tag_order: Vec<usize>,
     /// The innermost open element has had no content yet: attributes
@@ -273,12 +273,12 @@ pub struct Writer<'g, S: Sink> {
     pub(super) embeds: super::exi2::Embeds<'g>,
 }
 
-pub(super) struct Pending {
+pub(super) struct Pending<'g> {
     // A declared SE already carries its name when prefixes and SC are
     // off.
     pub(super) name: Option<OwnedName>,
     pub(super) term: Terminal,
-    pub(super) code: WriteCode,
+    pub(super) code: WriteCode<'g>,
     /// The declaration the element enters, when schema-informed.
     pub(super) decl: Option<ElementId>,
     pub(super) ns: Vec<(String, String)>,

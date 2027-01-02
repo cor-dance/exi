@@ -57,19 +57,64 @@ fn embedded(_keep: Keep) -> u16 {
 /// Code and part widths from the same grammar lookup. A pending SE
 /// keeps both until its attributes arrive.
 #[derive(Clone, Copy)]
-pub(crate) struct WriteCode {
-    pub code: EventCode,
+pub(crate) struct WriteCode<'g> {
+    pub code: Code<'g>,
     pub widths: [u8; 3],
 }
 
-impl WriteCode {
+/// An event code, with the schema production it stands for when the
+/// search for the code met it: the state then need not find it again.
+#[derive(Clone, Copy)]
+pub(crate) struct Code<'g> {
+    code: EventCode,
+    pub(super) prod: Option<&'g IProd>,
+}
+
+impl From<EventCode> for Code<'_> {
+    fn from(code: EventCode) -> Self {
+        Self { code, prod: None }
+    }
+}
+
+impl core::ops::Deref for Code<'_> {
+    type Target = EventCode;
+    fn deref(&self) -> &EventCode {
+        &self.code
+    }
+}
+
+impl WriteCode<'_> {
     fn new(code: EventCode, count: impl Fn(&[u32]) -> u32) -> Self {
         let parts = code.parts();
         let mut widths = [0; 3];
         for (i, w) in widths[..parts.len()].iter_mut().enumerate() {
             *w = crate::coding::width(count(&parts[..i]));
         }
-        Self { code, widths }
+        Self { code: code.into(), widths }
+    }
+}
+
+/// What [`State::declared`] returns.
+#[derive(Clone, Copy)]
+pub(crate) struct Declared<'g> {
+    pub prods: &'g [IProd],
+    count: u32,
+}
+
+impl<'g> Declared<'g> {
+    #[inline]
+    pub fn code(&self, i: usize) -> WriteCode<'g> {
+        let code = EventCode::new(&[i as u32]);
+        WriteCode {
+            code: Code { code, prod: Some(&self.prods[i]) },
+            widths: [crate::coding::width(self.count), 0, 0],
+        }
+    }
+
+    #[inline]
+    pub fn matched(&self, term: Terminal) -> Option<WriteCode<'g>> {
+        let i = self.prods.iter().position(|p| p.term == term)?;
+        Some(self.code(i))
     }
 }
 
@@ -78,7 +123,7 @@ impl WriteCode {
 /// code.
 pub(crate) struct CachedTable {
     table: CodeTable,
-    first: OnceCell<Map<Terminal, WriteCode>>,
+    first: OnceCell<Map<Terminal, WriteCode<'static>>>,
 }
 
 impl CachedTable {
@@ -86,7 +131,7 @@ impl CachedTable {
         Self { table, first: OnceCell::new() }
     }
 
-    fn matched(&self, term: Terminal) -> Option<WriteCode> {
+    fn matched(&self, term: Terminal) -> Option<WriteCode<'static>> {
         if self.table.entries().len() < 32 {
             return self.table.code(term)
                 .map(|code| WriteCode::new(code, |p| self.table.count(p)));
@@ -135,12 +180,12 @@ impl Table<'_> {
         })
     }
 
-    pub fn matched(&self, term: Terminal) -> Option<WriteCode> {
+    pub fn matched(&self, term: Terminal) -> Option<WriteCode<'static>> {
         match self {
             Table::Flat(prods) => {
                 let i = prods.iter().position(|p| p.term == term)?;
                 Some(WriteCode {
-                    code: EventCode::new(&[i as u32]),
+                    code: EventCode::new(&[i as u32]).into(),
                     widths: [crate::coding::width(prods.len() as u32), 0, 0],
                 })
             }
@@ -153,14 +198,14 @@ impl Table<'_> {
 
     #[cfg(all(test, feature = "std"))]
     pub(super) fn code(&self, term: Terminal) -> Option<EventCode> {
-        self.matched(term).map(|m| m.code)
+        self.matched(term).map(|m| *m.code)
     }
 
     pub fn matched_with_len(
         &self,
         term: Terminal,
         len: u8,
-    ) -> Option<WriteCode> {
+    ) -> Option<WriteCode<'static>> {
         match self.explicit() {
             Some(t) => t.entries().iter()
                 .find(|(t, c)| *t == term && c.len() == len)
@@ -285,6 +330,32 @@ impl<'g> State<'g> {
         return self.builtin_top.as_ref().unwrap_or(&self.top_tables.builtin);
         #[cfg(not(feature = "std"))]
         self.builtin_top.as_ref().expect("owned tables")
+    }
+
+    /// In a strict informed state, the productions its type declares,
+    /// whose codes are their places, and how many values the first part
+    /// of a code has. The codes strict adds for `xsi:type` and
+    /// `xsi:nil` come after them, in [`table`](Self::table).
+    #[inline]
+    pub fn declared(&self) -> Option<Declared<'g>> {
+        if !self.opts.strict() || embedded(self.keep) != 0 {
+            return None;
+        }
+        let FrameKind::Informed {
+            ty,
+            state,
+            fresh,
+            empty: false,
+            nillable,
+            ..
+        } = self.stack.last()?.kind
+        else {
+            return None;
+        };
+        let td = self.schema?.ty(ty);
+        let prods = td.state(state);
+        let more = state == 0 && fresh && (td.castable || nillable);
+        Some(Declared { prods, count: prods.len() as u32 + more as u32 })
     }
 
     /// The code table of the current state.

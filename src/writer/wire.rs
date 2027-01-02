@@ -15,6 +15,7 @@ use crate::coding::body::BodyEncoder;
 use crate::coding::{Encoder, Sink, names};
 use crate::engine::{self, Prepared, WriteCode};
 use crate::grammar::Terminal;
+use crate::grammar::informed::IProd;
 use crate::{Name, NameId, Result};
 
 impl<'g, S: Sink> Writer<'g, S> {
@@ -59,7 +60,10 @@ impl<'g, S: Sink> Writer<'g, S> {
         Ok(())
     }
 
-    pub(super) fn find(&self, t: Terminal) -> Result<Option<WriteCode>> {
+    pub(super) fn find(&self, t: Terminal) -> Result<Option<WriteCode<'g>>> {
+        if let Some(c) = self.st.declared().and_then(|d| d.matched(t)) {
+            return Ok(Some(c));
+        }
         let table = self.st.table()?;
         Ok(table.matched(t))
     }
@@ -84,6 +88,34 @@ impl<'g, S: Sink> Writer<'g, S> {
         }
     }
 
+    /// The place among `prods` of the one that declares an element with
+    /// `se`, else an attribute. Comparing a few names is faster than
+    /// hashing one.
+    #[inline]
+    pub(super) fn declared_name(
+        &self,
+        prods: &[IProd],
+        uri: &str,
+        local: &str,
+        se: bool,
+    ) -> Option<usize> {
+        let id = |p: &IProd| match p.term {
+            Terminal::SE(id) if se => Some(id),
+            Terminal::AT(id) if !se => Some(id),
+            _ => None,
+        };
+        if prods.len() <= 8 {
+            let t = &self.tables;
+            let is_name = |id: NameId| {
+                t.local_str(id.uri, id.local) == Some(local)
+                    && t.uri_str(id.uri) == Some(uri)
+            };
+            return prods.iter().position(|p| id(p).is_some_and(is_name));
+        }
+        let name = self.schema_name(uri, local)?;
+        prods.iter().position(|p| id(p) == Some(name))
+    }
+
     /// The production for a name: SE or AT with the name, then its URI,
     /// then any name.
     pub(super) fn match_name(
@@ -91,7 +123,12 @@ impl<'g, S: Sink> Writer<'g, S> {
         uri: &str,
         local: &str,
         se: bool,
-    ) -> Result<Option<(Terminal, WriteCode)>> {
+    ) -> Result<Option<(Terminal, WriteCode<'g>)>> {
+        if let Some(d) = self.st.declared() {
+            if let Some(i) = self.declared_name(d.prods, uri, local, se) {
+                return Ok(Some((d.prods[i].term, d.code(i))));
+            }
+        }
         let table = self.st.table()?;
         let any = if se { Terminal::SeAny } else { Terminal::AtAny };
         // Nothing to look the name up for.
@@ -162,7 +199,7 @@ impl<'g, S: Sink> Writer<'g, S> {
         &self,
         t: Terminal,
         len: u8,
-    ) -> Result<Option<WriteCode>> {
+    ) -> Result<Option<WriteCode<'g>>> {
         let table = self.st.table()?;
         Ok(table.matched_with_len(t, len))
     }

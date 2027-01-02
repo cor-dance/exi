@@ -177,8 +177,8 @@ pub(crate) fn decode<D: Decoder, T: ReadTables + ?Sized>(
                     out.value_next = Some(next);
                     st.typed_slot(ty)
                 }
-                None if term == Terminal::CH => st.ch_slot(code),
-                None => st.at_slot(term, code, id),
+                None if term == Terminal::CH => st.ch_slot(code.into()),
+                None => st.at_slot(term, code.into(), id),
             };
             out.slot = Some(slot);
             if defer && slot.in_value_channel(id) {

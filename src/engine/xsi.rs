@@ -12,10 +12,10 @@
 //! element (EXI §8.5.4.4.1), so their values travel with the
 //! structure.
 
-use super::{FrameKind, Slot, State, XSI_NIL, XSI_TYPE, internal};
+use super::{Code, FrameKind, Slot, State, XSI_NIL, XSI_TYPE, internal};
 use crate::Result;
+use crate::grammar::Terminal;
 use crate::grammar::informed::TypeId;
-use crate::grammar::{EventCode, Terminal};
 
 impl<'g> State<'g> {
     /// True when the current state is an informed state 0 offering
@@ -59,7 +59,7 @@ impl<'g> State<'g> {
     pub fn on_xsi_type(
         &mut self,
         term: Terminal,
-        code: EventCode,
+        code: Code<'g>,
         ty: Option<TypeId>,
     ) -> Result<()> {
         match self.stack.last().map(|f| (f.kind, f.name)) {
