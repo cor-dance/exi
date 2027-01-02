@@ -17,6 +17,8 @@ mod emit;
 #[cfg(feature = "exi2")]
 mod exig2;
 mod prepare;
+#[cfg(feature = "exi2")]
+mod sensitive;
 mod typed;
 mod values;
 

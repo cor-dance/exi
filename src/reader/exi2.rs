@@ -20,6 +20,7 @@ use crate::coding::datatypes::read_uint;
 use crate::coding::{Channel, Decoder};
 use crate::engine::{Top, check_options, err};
 use crate::error::Position;
+use crate::exi2::sensitive::Masks;
 use crate::exi2::{
     GrammarFile, STREAM, Seed, StreamConfig, check, item, strings,
 };
@@ -39,6 +40,8 @@ pub(super) struct Item<'g> {
     embedded: Option<Vec<Option<&'g Grammars<'g>>>>,
     /// What the next document starts with.
     seed: Seed,
+    /// A key set for the next document, or left by the last one.
+    masks: Option<Masks>,
 }
 
 impl<'g, const N: usize> Reader<'g, N> {
@@ -51,6 +54,7 @@ impl<'g, const N: usize> Reader<'g, N> {
             sess.st.allow_embedded();
             sess.tables.allow_embedded();
         }
+        sess.tables.masks = item.masks.take();
         sess.tables.seed(&item.seed)
     }
 
@@ -317,6 +321,20 @@ impl<const N: usize> StreamReader<N> {
     /// ```
     pub fn seed_mut(&mut self) -> &mut Seed {
         &mut self.reader.exi2.get_or_insert_default().seed
+    }
+
+    /// Sets the key that sensitive values are masked with, from the
+    /// next document on: the one the writer has. The
+    /// [module](crate::exi2) has the rules.
+    ///
+    /// ```
+    /// use exi::exi2::{StreamConfig, StreamReader};
+    /// let mut r: StreamReader = StreamReader::new(StreamConfig::new())?;
+    /// r.set_sensitive_key([7; 32]);
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn set_sensitive_key(&mut self, key: [u8; 32]) {
+        self.reader.exi2.get_or_insert_default().masks = Some(Masks::new(key));
     }
 
     /// The grammar number of the current document, or of the last one
@@ -617,6 +635,14 @@ impl<const N: usize> StreamReader<N> {
         let Some(grammar) = grammar else {
             if let (Some(end), true) = (end, self.cfg.skip_missing) {
                 self.skip = end - r.pos;
+                // It may have had sensitive values, so the next key is
+                // not known.
+                if let Some(x) = &mut r.exi2 {
+                    x.masks = None;
+                }
+                if let Some(s) = &mut r.sess {
+                    s.tables.masks = None;
+                }
                 return Ok(false);
             }
             return Err(err(
@@ -626,6 +652,7 @@ impl<const N: usize> StreamReader<N> {
         };
         check(&options, exi2.embed, end.is_some())?;
         check_options(&options, grammar)?;
+        let last = r.sess.as_mut().and_then(|s| s.tables.masks.take());
         r.clear();
         r.cfg.grammars = grammar;
         let old = r.exi2.take().unwrap_or_default();
@@ -637,6 +664,7 @@ impl<const N: usize> StreamReader<N> {
                 .embed
                 .then(|| unsafe { self.grammars.all() }.collect()),
             seed: old.seed,
+            masks: old.masks.or(last),
         });
         self.document = Some(exi2);
         Ok(true)

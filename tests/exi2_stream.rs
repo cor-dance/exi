@@ -26,8 +26,8 @@ use exi::grammar::informed::{
 use exi::strings::{GlobalConfig, GlobalStrings};
 use exi::xml::{XmlConfig, XmlReader};
 use exi::{
-    Coding, ErrorKind, EventSink, Limits, Name, Options, OwnedEvent,
-    OwnedName, OwnedValue, Preserve, Result, Step, Value,
+    BinaryKind, Coding, ErrorKind, Event, EventSink, Limits, Name, Options,
+    OwnedEvent, OwnedName, OwnedValue, Preserve, Result, Step, Value,
 };
 
 const CASES: &str = include_str!("../fixtures/exi2-stream/kilo.tsv");
@@ -709,8 +709,24 @@ fn the_schema_of_exig_2_is_current() {
     let path =
         |end| format!("{}/schemas/exig-2.{end}", env!("CARGO_MANIFEST_DIR"));
     let xsd = std::fs::read(path("xsd")).unwrap();
-    let file = GrammarSet::from_xsd(&xsd).unwrap().to_exig().unwrap();
-    assert!(file == std::fs::read(path("exig")).unwrap());
+    let compile =
+        |xsd: &[u8]| GrammarSet::from_xsd(xsd).unwrap().to_exig().unwrap();
+    assert!(compile(&xsd) == std::fs::read(path("exig")).unwrap());
+
+    // Draft 4 has one more simple type, the last.
+    let last = r#"<xs:element name="yearMonthDuration" type="g:Empty"/>"#;
+    let sensitive = r#"<xs:element name="sensitive"><xs:complexType>
+        <xs:attribute name="type" type="xs:unsignedInt" use="required"/>
+        </xs:complexType></xs:element>"#;
+    let xsd = String::from_utf8(xsd).unwrap();
+    assert_eq!(xsd.matches(last).count(), 1);
+    let file =
+        compile(xsd.replace(last, &[last, sensitive].concat()).as_bytes());
+    let path = path("exig").replace(".exig", "-sensitive.exig");
+    if std::env::var_os("EXIG_REGEN").is_some() {
+        std::fs::write(&path, &file).unwrap();
+    }
+    assert!(file == std::fs::read(path).unwrap());
 }
 
 /// What kilo's `XMPP.md` says to remember of a message.
@@ -823,4 +839,145 @@ fn a_seed_over_a_limit() {
     *w.seed_mut() = Seed::default();
     w.start_document(plain()).unwrap();
     w.start_element("a").unwrap();
+}
+
+/// `<a t="string">binary</a>`, both sensitive.
+fn sensitive() -> GrammarFile {
+    let mut b = GrammarSet::builder();
+    let string = b.simple_type(None, Representation::String { charset: None });
+    let base64 =
+        b.simple_type(None, Representation::Binary(BinaryKind::Base64));
+    let t = b.simple_type(None, Representation::Sensitive(string));
+    let v = b.simple_type(None, Representation::Sensitive(base64));
+    let ty = b.complex_type(
+        None,
+        vec![
+            vec![Prod::At { name: OwnedName::new("", "t"), ty: t, next: 1 }],
+            vec![Prod::Ch { ty: v, next: 2 }],
+            vec![Prod::EE],
+        ],
+    );
+    let a = b.element(OwnedName::new("", "a"), ty, false);
+    b.global(a);
+    let octets = b.build().unwrap().to_exig().unwrap();
+    let file = GrammarFile::new(&octets).unwrap();
+    assert_eq!(file.grammars().to_exig().unwrap(), octets);
+    file
+}
+
+const KEY: [u8; 32] = {
+    let mut key = [0; 32];
+    let mut i = 0;
+    while i < 32 {
+        key[i] = i as u8;
+        i += 1;
+    }
+    key
+};
+const TEXT: &str = "pass word €";
+
+fn write_sensitive(
+    w: &mut StreamWriter<Vec<u8>>,
+    options: &Options,
+    octets: &[u8],
+) -> Result<Vec<u8>> {
+    let start = w.sink().len();
+    w.start_document(DocumentConfig::new(options.clone()).grammar(1))?;
+    w.start_element("a")?;
+    w.attribute("t", TEXT)?;
+    w.text(Value::Binary(octets, BinaryKind::Base64))?;
+    w.end_element()?;
+    w.end_document()?;
+    Ok(w.sink()[start..].to_vec())
+}
+
+/// Masks, and keys that go on from document to document, in every
+/// coding and in any pieces.
+#[test]
+fn sensitive_values() {
+    let octets: Vec<u8> = (100..140).collect();
+    let strict = || Options::builder().strict(true);
+    for (options, known) in [
+        // The masked values as Python's hmac makes them.
+        (strict().coding(Coding::ByteAligned), true),
+        (strict(), false),
+        (strict().preserve(Preserve::LEXICAL_VALUES), false),
+        #[cfg(feature = "compression")]
+        (strict().coding(Coding::Compression), false),
+        #[cfg(feature = "compression")]
+        (strict().coding(Coding::PreCompression), false),
+    ] {
+        let options = options.build().unwrap();
+        let file = sensitive();
+        let mut w = StreamWriter::new(Vec::new()).unwrap();
+        w.grammar(&file).unwrap();
+        w.set_sensitive_key(KEY);
+        let first = write_sensitive(&mut w, &options, &octets).unwrap();
+        // Taken back, so its keys are used for the next.
+        w.start_document(DocumentConfig::new(options.clone()).grammar(1))
+            .unwrap();
+        w.start_element("a").unwrap();
+        w.attribute("t", TEXT).unwrap();
+        w.cancel_document().unwrap();
+        let second = write_sensitive(&mut w, &options, &octets).unwrap();
+        assert_ne!(first, second);
+        if known {
+            let want = hex(MASKED);
+            let two = [&first[..], &second].concat();
+            let split = want.len() - TEXT.len() - 1;
+            assert!(two.windows(split).any(|o| o == &want[..split]));
+            assert!(two.windows(14).any(|o| o == &want[split..]));
+        }
+        for size in [1, 7, 1000] {
+            let mut r = StreamReader::<64>::new(StreamConfig::new()).unwrap();
+            r.set_sensitive_key(KEY);
+            let mut values = Vec::new();
+            for piece in w.sink().chunks(size) {
+                let mut rest = piece;
+                loop {
+                    rest = &rest[r.feed(rest)..];
+                    match r.next().unwrap() {
+                        Step::Event(Event::Attribute(_, v), _)
+                        | Step::Event(Event::Characters(v), _) => {
+                            values.push(v.to_owned())
+                        }
+                        Step::NeedInput if rest.is_empty() => break,
+                        _ => {}
+                    }
+                }
+            }
+            let t = OwnedValue::Str(TEXT.into());
+            let v = OwnedValue::Binary(octets[..].into(), BinaryKind::Base64);
+            assert_eq!(values, [t.clone(), v.clone(), t, v]);
+        }
+    }
+}
+const MASKED: &str = "0d45ec5c4de48f6ef4a3ec64a75628d121962891bdf30d3a666a37e5182870600c5e01674fd2909bf2cfa5509a85aa03d9faadd06539dc0d7a4ca73f84a919191af730b4d8";
+
+/// Without a key, and for a value the type cannot hold, nothing is
+/// sent.
+#[test]
+fn sensitive_values_that_are_refused() {
+    let options = Options::builder().build().unwrap();
+    let mut w = StreamWriter::new(Vec::new()).unwrap();
+    w.grammar(&sensitive()).unwrap();
+    let len = w.sink().len();
+    let e = write_sensitive(&mut w, &options, b"x").unwrap_err();
+    assert_eq!((e.kind(), w.sink().len()), (ErrorKind::State, len));
+    w.cancel_document().unwrap();
+
+    w.set_sensitive_key(KEY);
+    w.start_document(DocumentConfig::new(options).grammar(1)).unwrap();
+    w.start_element("a").unwrap();
+    w.attribute("t", TEXT).unwrap();
+    // Not as plain text either, which a stream without strict has.
+    let e = w.text("not Base64!").unwrap_err();
+    assert_eq!((e.kind(), w.sink().len()), (ErrorKind::Arg, len));
+    w.cancel_document().unwrap();
+
+    let mut b = GrammarSet::builder();
+    let string = b.simple_type(None, Representation::String { charset: None });
+    let t = b.simple_type(None, Representation::Sensitive(string));
+    b.simple_type(None, Representation::List(t));
+    assert_eq!(b.build().unwrap_err().kind(), ErrorKind::Schema);
 }

@@ -14,6 +14,8 @@
 
 use super::{Code, Frame, FrameKind, State, XSI_NIL, XSI_TYPE};
 use crate::NameId;
+#[cfg(feature = "exi2")]
+use crate::grammar::informed::Representation;
 use crate::grammar::informed::{ElementId, IProd, SimpleTypeId};
 use crate::grammar::{EventCode, Terminal};
 
@@ -151,6 +153,14 @@ impl<'g> State<'g> {
     }
 
     pub(super) fn typed_slot(&self, ty: SimpleTypeId) -> Slot {
+        // A sensitive value is never a string of the tables.
+        #[cfg(feature = "exi2")]
+        if self
+            .schema
+            .is_some_and(|s| matches!(s.rep(ty), Representation::Sensitive(_)))
+        {
+            return Slot::Typed(ty);
+        }
         if self.lexical() { Slot::Lexical(ty) } else { Slot::Typed(ty) }
     }
 

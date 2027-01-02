@@ -19,7 +19,27 @@ pub(super) fn check_rep(
     all: &[(Option<OwnedName>, Representation)],
 ) -> Result<()> {
     let valid = |t: &SimpleTypeId| (t.0 as usize) < all.len();
+    #[cfg(feature = "exi2")]
+    if rep.refs().iter().any(|t| {
+        let inner = all.get(t.0 as usize).map(|(_, r)| r);
+        matches!(inner, Some(Representation::Sensitive(_)))
+    }) {
+        return Err(schema_err("a sensitive value is a whole value"));
+    }
     match rep {
+        #[cfg(feature = "exi2")]
+        Representation::Sensitive(t)
+            if !matches!(
+                all.get(t.0 as usize),
+                Some((
+                    _,
+                    Representation::String { charset: None }
+                        | Representation::Binary(_)
+                ))
+            ) =>
+        {
+            Err(schema_err("sensitive: a string or binary type"))
+        }
         Representation::String { charset: Some(cs) }
             if cs.is_empty()
                 || cs.len() > 255

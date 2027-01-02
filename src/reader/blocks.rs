@@ -241,7 +241,11 @@ impl<'g, const N: usize> Reader<'g, N> {
             input.value(sess, slot, name, &mut dec.text)
         })?;
         let Some(value) = value else { return Ok(false) };
-        let sess = self.sess.as_ref().expect("a block has a session");
+        let sess = self.sess.as_mut().expect("a block has a session");
+        #[cfg(feature = "exi2")]
+        if let Some(m) = &mut sess.tables.masks {
+            m.advance();
+        }
         let value =
             sess.retain_value(value, &self.dec.text, &mut self.str_buf);
         match self.queue.get_mut(qi) {

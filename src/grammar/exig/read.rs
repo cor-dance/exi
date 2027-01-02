@@ -238,6 +238,10 @@ fn simple_of(s: &Node) -> Result<(Representation, WhiteSpace)> {
             signed: s.flag("signed"),
         },
         #[cfg(feature = "exi2")]
+        "sensitive" => {
+            Representation::Sensitive(SimpleTypeId(s.uint("type")?))
+        }
+        #[cfg(feature = "exi2")]
         "union" => Representation::Union(
             s.each(|m| Ok(SimpleTypeId(m.uint("type")?)))?,
         ),

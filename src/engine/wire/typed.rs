@@ -158,6 +158,10 @@ pub(super) fn prepare_typed<'a>(
         Representation::Union(members) => {
             super::exig2::prepare_union(schema, members, &text()?)
         }
+        #[cfg(feature = "exi2")]
+        Representation::Sensitive(inner) => {
+            super::sensitive::prepare(schema, *inner, v)
+        }
         Representation::Enumeration { values, base } => {
             let n = values.len() as u32;
             match v {
@@ -216,7 +220,8 @@ fn enum_value(
         #[cfg(feature = "exi2")]
         Representation::Number { .. }
         | Representation::Pieces(_)
-        | Representation::Union(_) => find(values, s, |s| {
+        | Representation::Union(_)
+        | Representation::Sensitive(_) => find(values, s, |s| {
             let v = prepare_typed(schema, base, &Value::Str(s)).ok()?;
             Some(v.into_owned())
         }),

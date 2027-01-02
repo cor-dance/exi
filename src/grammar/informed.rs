@@ -266,6 +266,10 @@ pub enum Representation {
     /// EXI 2 preview: the first member that takes the value codes it.
     #[cfg(feature = "exi2")]
     Union(Vec<SimpleTypeId>),
+    /// EXI 2 preview: a string or binary value that the string tables
+    /// never hold, and that is masked. [`exi2`](crate::exi2) says how.
+    #[cfg(feature = "exi2")]
+    Sensitive(SimpleTypeId),
 }
 
 /// Text in typed pieces, from state 0 to an end (EXI 2 preview).
@@ -337,6 +341,8 @@ impl Representation {
     ) -> Representation {
         match &mut self {
             Self::List(t) | Self::Enumeration { base: t, .. } => *t = f(*t),
+            #[cfg(feature = "exi2")]
+            Self::Sensitive(t) => *t = f(*t),
             #[cfg(feature = "exi2")]
             Self::Union(members) => {
                 members.iter_mut().for_each(|t| *t = f(*t))

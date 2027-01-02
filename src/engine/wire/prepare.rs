@@ -63,6 +63,9 @@ pub(crate) enum Prepared<'a> {
         crate::grammar::informed::SimpleTypeId,
         alloc::boxed::Box<Prepared<'static>>,
     ),
+    /// The octets of a sensitive value, not yet masked.
+    #[cfg(feature = "exi2")]
+    Sensitive(Vec<u8>),
 }
 
 impl Prepared<'_> {
@@ -76,6 +79,8 @@ impl Prepared<'_> {
             Self::Pieces(text, _) => text.is_empty(),
             #[cfg(feature = "exi2")]
             Self::Union(.., v) => v.is_empty(),
+            #[cfg(feature = "exi2")]
+            Self::Sensitive(octets) => octets.is_empty(),
             _ => false,
         }
     }
@@ -103,6 +108,8 @@ impl Prepared<'_> {
             Self::Pieces(s, v) => Prepared::Pieces(s, v),
             #[cfg(feature = "exi2")]
             Self::Union(i, n, ty, v) => Prepared::Union(i, n, ty, v),
+            #[cfg(feature = "exi2")]
+            Self::Sensitive(octets) => Prepared::Sensitive(octets),
         }
     }
 
@@ -176,6 +183,11 @@ impl Prepared<'_> {
             Self::Pieces(text, _) => OwnedValue::Str(text.into()),
             #[cfg(feature = "exi2")]
             Self::Union(_, _, ty, v) => v.into_value(schema, ty),
+            #[cfg(feature = "exi2")]
+            Self::Sensitive(octets) => {
+                super::sensitive::value(schema, ty, octets)
+                    .expect("prepared from a value of the type")
+            }
             Self::Enum(ord, _) => {
                 let text = match rep {
                     Representation::Enumeration { values, .. } => {

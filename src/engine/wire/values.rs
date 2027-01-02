@@ -77,6 +77,10 @@ pub(crate) fn decode_value<D: Decoder, T: ReadTables + ?Sized>(
                     )?))
                 }
                 #[cfg(feature = "exi2")]
+                Representation::Sensitive(_) => Ok(DVal::Typed(
+                    super::sensitive::read(schema, d, t, ch, ty, &limits)?,
+                )),
+                #[cfg(feature = "exi2")]
                 _ if super::exig2::is_new(schema, ty) => Ok(DVal::Typed(
                     super::exig2::read(schema, d, t, name, ty, &limits)?,
                 )),
@@ -141,7 +145,8 @@ pub(super) fn decode_typed<D: Decoder>(
         #[cfg(feature = "exi2")]
         Representation::Number { .. }
         | Representation::Pieces(_)
-        | Representation::Union(_) => {
+        | Representation::Union(_)
+        | Representation::Sensitive(_) => {
             return Err(internal("exig2 reads the types of EXIG 2"));
         }
         Representation::Boolean { pattern: false } => {

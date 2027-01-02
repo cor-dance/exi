@@ -21,6 +21,11 @@ ABI. Versions follow [Semantic Versioning]; before
   start with. Both ends of a connection keep the same one, through
   `StreamWriter::seed_mut` and `StreamReader::seed_mut`, so small
   messages can use strings of earlier messages.
+- EXI 2 (preview): `Representation::Sensitive` marks string and binary
+  values that the string tables never hold, and that are sent masked
+  with a key used once. `set_sensitive_key` of `StreamWriter` and
+  `StreamReader` takes the first. Grammars with them are written as a
+  new draft of EXIG, `urn:exig:draft-4`; other files do not change.
 - `grammar::exig::grammars_of` gives the grammars that read an `.exig`
   file as a document. `exi exig` prints files of EXIG 2.
 

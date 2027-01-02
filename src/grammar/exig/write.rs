@@ -26,6 +26,8 @@ fn rep_name(r: &Representation) -> &'static str {
         Representation::Pieces(_) => "pieces",
         #[cfg(feature = "exi2")]
         Representation::Union(_) => "union",
+        #[cfg(feature = "exi2")]
+        Representation::Sensitive(_) => "sensitive",
         r => PLAIN.iter().find(|(_, p)| p == r).expect("listed").0,
     }
 }
@@ -119,6 +121,8 @@ pub(super) fn write_doc(
                     w.attribute("signed", true)?;
                 }
             }
+            #[cfg(feature = "exi2")]
+            Representation::Sensitive(t) => int(&mut w, "type", t.0)?,
             #[cfg(feature = "exi2")]
             Representation::Union(members) => {
                 for m in members {

@@ -84,8 +84,10 @@
 //! | `number` | [`Number`]: a decimal as one integer |
 //! | `pieces` | [`Pieces`]: text in typed pieces |
 //! | `union` | [`Union`]: the first member that takes the text codes it |
+//! | `sensitive` | [`Sensitive`]: a string or binary value, masked |
 //!
-//! Its `schemaId` is `urn:exig:draft-3`. Files with `urn:exig:draft-2`
+//! Its `schemaId` is `urn:exig:draft-3`, or `urn:exig:draft-4` with
+//! `sensitive`, which is a proposal. Files with `urn:exig:draft-2`
 //! are older and have other event codes: make them again.
 //!
 //! A member takes the values XSD 1.0 allows, so `+INF` is not a float
@@ -96,6 +98,34 @@
 //! [`Number`]: crate::grammar::informed::Representation::Number
 //! [`Pieces`]: crate::grammar::informed::Representation::Pieces
 //! [`Union`]: crate::grammar::informed::Representation::Union
+//! [`Sensitive`]: crate::grammar::informed::Representation::Sensitive
+//!
+//! # Sensitive values
+//!
+//! An attacker who can have text sent next to a secret, and sees the
+//! length of what is sent, can guess the secret where strings are
+//! shared or compressed together. A value of a `sensitive` type is
+//! never in the string tables, and what is sent of it looks random:
+//!
+//! 1. It is coded as its length in octets, an Unsigned Integer, and its
+//!    octets, masked. Those of a string are UTF-8. Binary values are
+//!    raw octets; only XML has them in Base64.
+//! 2. Octets 32*n* to 32*n* + 31 are XORed with HMAC-SHA-256(key,
+//!    `"mask"` + *n* as 4 octets, the highest first).
+//! 3. After each sensitive value the key becomes HMAC-SHA-256(key,
+//!    `"next"`), so none is used twice. Keys go on from document to
+//!    document, in the order the values are written.
+//! 4. The application gives both ends the first key, 32 random octets,
+//!    another for each direction
+//!    ([`set_sensitive_key`](StreamWriter::set_sensitive_key)). Send it
+//!    over TLS before anything is shared or compressed. Without one,
+//!    sensitive values are refused with `ErrorKind::State`.
+//!
+//! The length of a value still shows. This is not a cipher for data
+//! that others can change or read on the way: that is what TLS is for.
+//! Without `strict`, a declared name in a place the grammar does not
+//! expect can be coded as plain text. A reader that skips a document
+//! for a missing grammar needs a new key.
 //!
 //! A reader and a writer can move between threads, for servers. Each
 //! has its own string pool.
@@ -159,6 +189,7 @@ use crate::strings::{GlobalConfig, GlobalStrings};
 use crate::{Error, ErrorKind, Limits, Options, OwnedName, Result};
 
 mod seed;
+pub(crate) mod sensitive;
 
 pub use self::seed::Seed;
 pub use crate::reader::exi2::StreamReader;

@@ -67,6 +67,10 @@ impl<'g> Session<'g> {
     }
 
     pub(super) fn apply(&mut self, dec: &mut Decoded) -> Result<()> {
+        #[cfg(feature = "exi2")]
+        if let Some(m) = &mut self.tables.masks {
+            m.advance();
+        }
         let term = dec.term.expect("decoded terminal");
         if let Some(next) = dec.value_next {
             return self.st.follow_value(next, term != Terminal::CH);

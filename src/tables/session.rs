@@ -37,6 +37,9 @@ pub struct SessionTables<'a> {
     pub(super) last_uri: Cell<u32>,
     #[cfg(feature = "exi2")]
     pub(super) embedding: super::embed::Embedding<'a>,
+    /// What masks the next sensitive value.
+    #[cfg(feature = "exi2")]
+    pub(crate) masks: Option<crate::exi2::sensitive::Masks>,
 }
 
 impl<'a> SessionTables<'a> {
@@ -59,6 +62,8 @@ impl<'a> SessionTables<'a> {
             last_uri: Cell::new(0),
             #[cfg(feature = "exi2")]
             embedding: Default::default(),
+            #[cfg(feature = "exi2")]
+            masks: None,
         }
     }
 

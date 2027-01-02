@@ -57,6 +57,10 @@ pub(crate) fn emit_value<E: Encoder>(
             write_enum(e, ch, *i, *n)?;
             emit_value(e, t, name, v, prefixes)
         }
+        #[cfg(feature = "exi2")]
+        Prepared::Sensitive(octets) => {
+            super::sensitive::emit(e, t, ch, octets)
+        }
         other => emit_typed(e, ch, other),
     }
 }
@@ -67,7 +71,10 @@ fn emit_typed<E: Encoder>(e: &mut E, ch: Channel, v: &Prepared) -> Result<()> {
             Err(internal("emit_value writes strings, lists and QNames"))
         }
         #[cfg(feature = "exi2")]
-        Prepared::Number(..) | Prepared::Pieces(..) | Prepared::Union(..) => {
+        Prepared::Number(..)
+        | Prepared::Pieces(..)
+        | Prepared::Union(..)
+        | Prepared::Sensitive(_) => {
             Err(internal("emit_value writes the types of EXIG 2"))
         }
         Prepared::Bool(b) => write_bool(e, ch, *b),

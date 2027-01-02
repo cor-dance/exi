@@ -18,6 +18,7 @@ use crate::coding::bits::BitEncoder;
 use crate::coding::datatypes::write_uint;
 use crate::coding::{Channel, Encoder, Sink};
 use crate::engine::{Top, WriteCode, err};
+use crate::exi2::sensitive::Masks;
 use crate::exi2::{
     DocumentConfig, GrammarFile, STREAM, Seed, check, item, strings,
 };
@@ -114,6 +115,7 @@ pub struct StreamWriter<K: Sink> {
     sink: K,
     limits: Limits,
     seed: Seed,
+    masks: Option<Masks>,
     /// The sink failed, or a document broke off after some of it was
     /// sent.
     broken: bool,
@@ -129,6 +131,8 @@ struct Document {
     /// The item's first octet, and its options.
     tag: u8,
     options: Vec<u8>,
+    /// The key it started with.
+    masks: Option<Masks>,
 }
 
 impl Document {
@@ -162,6 +166,7 @@ impl<K: Sink> StreamWriter<K> {
             sink,
             limits: Limits::new(),
             seed: Seed::default(),
+            masks: None,
             broken: false,
         };
         w.send(&[STREAM])?;
@@ -194,6 +199,22 @@ impl<K: Sink> StreamWriter<K> {
     /// ```
     pub fn seed_mut(&mut self) -> &mut Seed {
         &mut self.seed
+    }
+
+    /// Sets the key that sensitive values are masked with, from the
+    /// next document on. Each direction of a connection needs one of
+    /// its own, never used before. The [module](crate::exi2) has the
+    /// rules.
+    ///
+    /// ```
+    /// use exi::exi2::StreamWriter;
+    /// let mut w = StreamWriter::new(Vec::new())?;
+    /// w.set_sensitive_key([7; 32]);
+    /// assert_eq!(w.sink(), &[0x91]);                       // it is not sent
+    /// # Ok::<(), exi::Error>(())
+    /// ```
+    pub fn set_sensitive_key(&mut self, key: [u8; 32]) {
+        self.masks = Some(Masks::new(key));
     }
 
     /// Sends a grammar and returns its number.
@@ -275,6 +296,8 @@ impl<K: Sink> StreamWriter<K> {
             self.document = None;
             return Err(e);
         }
+        d.masks = self.masks.take();
+        d.writer.tables.masks = d.masks.clone();
         if d.cfg.streamed {
             let start = [&[d.tag], &d.options[..]].concat();
             self.send(&start)?;
@@ -315,7 +338,7 @@ impl<K: Sink> StreamWriter<K> {
             .limits(self.limits);
         let mut writer = Writer::new(Vec::new(), config)?;
         writer.embeds = embeds;
-        Ok(Document { writer, cfg, tag, options })
+        Ok(Document { writer, cfg, tag, options, masks: None })
     }
 
     /// Ends the document and sends what is left of it.
@@ -360,6 +383,7 @@ impl<K: Sink> StreamWriter<K> {
         self.open = false;
         self.broken |= d.cfg.streamed;
         d.writer.reset(Vec::new());
+        self.masks = self.masks.take().or(d.masks.take());
         self.usable()
     }
 
@@ -451,8 +475,12 @@ impl<K: Sink> EventSink for StreamWriter<K> {
             return Ok(());
         }
         let mut body = match done {
-            // Lets go of the document's strings too.
-            true => d.writer.reset(Vec::new()),
+            true => {
+                let last = d.writer.tables.masks.take();
+                self.masks = self.masks.take().or(last);
+                // Lets go of the document's strings too.
+                d.writer.reset(Vec::new())
+            }
             false => core::mem::take(d.writer.sink_mut()),
         };
         self.open = !done;
